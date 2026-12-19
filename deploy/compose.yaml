@@ -4,7 +4,7 @@
 name: x-pxe
 
 x-hardening: &hardening
-  image: x-pxe:${XPXE_VERSION:?请在 .env 中设置 XPXE_VERSION}
+  image: ${XPXE_IMAGE:-x-pxe}:${XPXE_VERSION:?请在 .env 中设置 XPXE_VERSION}
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]

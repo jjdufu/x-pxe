@@ -167,7 +167,7 @@ export function PlanEditorPage() {
   const id = Number(params.id);
   const catalog = useInitModules();
   return (
-    <Section title="编辑初始化计划" description="20 个模块按执行顺序排列；右侧是本模块脚本与整份计划。">
+    <Section title="编辑初始化计划" description="按执行顺序配置初始化模块并实时预览脚本与整份计划">
       <AsyncView query={catalog}>{(data) => <Editor key={id} id={id} catalog={data} />}</AsyncView>
     </Section>
   );

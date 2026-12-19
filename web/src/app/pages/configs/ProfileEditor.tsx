@@ -1,4 +1,4 @@
-// Profile 编辑器（step-12 §3.4）：左表单（Accordion 分组）+ 右侧实时预览；300 ms 去抖。
+// 装机配置编辑器（step-12 §3.4）：左表单（Accordion 分组）+ 右侧实时预览；300 ms 去抖。
 import { useState } from "react";
 import { useParams } from "react-router";
 import { Accordion } from "../../../components/ui/accordion";
@@ -100,7 +100,7 @@ function ProfileForm({ doc, set, errors }: { doc: Doc; set: (path: string[], val
             }}
             options={[
               { value: "official", title: "官方", sub: "security.debian.org" },
-              { value: "mirror", title: "镜像", sub: "自建 security 镜像" },
+              { value: "mirror", title: "镜像", sub: "自建安全镜像" },
               { value: "disabled", title: "关闭", sub: "离线环境" },
             ]}
           />
@@ -265,7 +265,7 @@ export function ProfileEditorPage() {
   const params = useParams();
   const id = Number(params.id);
   return (
-    <Section title="编辑 Profile" description="左侧修改，右侧 preseed / iPXE 实时预览；保存前可查看差异。">
+    <Section title="编辑装机配置" description="实时预览 preseed 与 iPXE 渲染结果">
       <Editor key={id} id={id} />
     </Section>
   );

@@ -22,9 +22,12 @@ const KINDS = [
   { kind: "ipxe_efi_x64", title: "iPXE UEFI（ipxe.efi）" },
   { kind: "ipxe_snponly_x64", title: "iPXE UEFI（snponly.efi）" },
   { kind: "ipxe_undionly", title: "iPXE BIOS（undionly.kpxe）" },
-  { kind: "debian_netboot_amd64", title: "Debian netboot（amd64）" },
+  { kind: "debian_netboot_amd64", title: "Debian 网络引导（amd64）" },
   { kind: "debian_firmware_cpio", title: "Debian 非自由固件（firmware.cpio.gz）" },
 ] as const;
+
+const KIND_LABEL: Record<string, string> = Object.fromEntries(KINDS.map((item) => [item.kind, item.title]));
+const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;
 
 const SOURCE_LABEL: Record<string, string> = {
   official: "官方源",
@@ -213,7 +216,7 @@ function MirrorFetchDialog({ kind, onClose }: { kind: string; onClose: () => voi
       }
     >
       <div className="page-stack">
-        <Field label="镜像根地址" hint="含协议与目录；存在装机 Profile 时自动填充" required>
+        <Field label="镜像根地址" hint="含协议与目录；存在装机配置时自动填充" required>
           <Input
             value={mirror}
             placeholder="mirror.internal/debian"
@@ -391,7 +394,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
       >
         <FileDrop
           key={pending?.type === "upload" ? pending.kind : "none"}
-          label="选择或拖入文件"
+          label="资产文件"
           maxBytes={pending?.type === "upload" ? uploadMaxBytes(pending.kind) : 4 * 1024 * 1024}
           onFiles={setFiles}
         />
@@ -439,7 +442,7 @@ function NetbootAssets() {
         isEmpty={(view) => view === null || view.assets.length === 0}
         empty={{
           title: "尚未获取任何资产",
-          description: "首次部署需先获取 iPXE 与 Debian netboot，激活后节点才能引导。",
+          description: "首次部署需先获取 iPXE 与 Debian 网络引导，激活后节点才能引导。",
           action: (
             <Button
               variant="primary"
@@ -466,10 +469,10 @@ function NetbootAssets() {
                 label="资产版本"
                 rows={view.assets}
                 rowKey={(row) => String(row.id)}
-                searchText={(row) => `${row.kind} ${row.label} ${row.sha256} ${SOURCE_LABEL[row.source] ?? row.source}`}
+                searchText={(row) => `${row.kind} ${kindLabel(row.kind)} ${row.label} ${row.sha256} ${SOURCE_LABEL[row.source] ?? row.source}`}
                 filter={{ label: "种类", options: KINDS.map((item) => ({ value: item.kind, label: item.title })), match: (row, value) => row.kind === value }}
                 columns={[
-                  { id: "kind", header: "种类", cell: (row) => row.kind, sortValue: (row) => row.kind },
+                  { id: "kind", header: "种类", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
                   { id: "label", header: "标签", cell: (row) => row.label, hideable: false },
                   { id: "sha", header: "SHA-256", cell: (row) => <Sha value={row.sha256} />, data: true },
                   { id: "size", header: "大小", cell: (row) => fmtBytes(row.size), sortValue: (row) => row.size, data: true },
@@ -515,13 +518,13 @@ function NetbootAssets() {
 export function AssetsPage() {
   const [tab, setTab] = useState("netboot");
   return (
-    <Section title="资产" description="iPXE 与 Debian netboot 的版本、校验与激活；手动网络引导用的安装 ISO。">
+    <Section title="资产" description="iPXE 与 Debian 网络引导的版本、校验与激活；手动网络引导用的安装 ISO。">
       <Tabs
         label="资产类别"
         value={tab}
         onChange={setTab}
         items={[
-          { value: "netboot", label: "iPXE 与 netboot", content: <NetbootAssets /> },
+          { value: "netboot", label: "iPXE 与网络引导", content: <NetbootAssets /> },
           { value: "iso", label: "ISO 镜像", content: <IsoTab /> },
         ]}
       />

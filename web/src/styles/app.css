@@ -1,4 +1,4 @@
-/* 样式入口：Tailwind v4 唯一样式引擎；Token 绑定见 step-11 第 3.6 节。 */
+/* 样式入口：Tailwind v4 唯一样式引擎；Token 绑定与无障碍降级守卫。 */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./components.css" layer(components);
@@ -12,6 +12,7 @@
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
   --color-border-input: var(--border-input);
   --color-text: var(--text);
   --color-muted: var(--text-muted);
@@ -26,12 +27,84 @@
   --radius-card: min(var(--radius-lg), 24px);
 }
 
-[hidden] { display: none !important; }   /* 规范 §3 HIDDEN，同参考实现 styles.css 第 2 节 */
+[hidden] { display: none !important; }
 .tabular { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: none; box-shadow: var(--ring); }
-:is(.ui-dropdown-menu, .ui-select-menu, .combobox-dropdown, .ui-dialog, .ui-drawer, .cmd-dialog):focus-visible {
-  box-shadow: var(--shadow-md);
+:is(.ui-dropdown-menu, .ui-select-menu, .combobox-dropdown, .ui-popover, .ui-menu):focus-visible {
+  box-shadow: var(--glass-popover-shadow);
 }
-.ui-drawer-body:focus-visible {
+:is(.ui-dialog, .ui-drawer, .cmd-dialog):focus-visible {
+  box-shadow: var(--glass-dialog-shadow);
+}
+.ui-drawer-body:focus-visible,
+.cmd-input-wrap input:focus-visible {
   box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .ui-backdrop,
+  .modal-backdrop,
+  .ui-dialog,
+  .ui-drawer,
+  .cmd-dialog,
+  .toast,
+  .skeleton,
+  .section-title,
+  .ui-title-enter,
+  .ui-backdrop-enter,
+  .ui-modal-enter,
+  .ui-drawer-enter,
+  .ui-icon-pop,
+  .ui-shake {
+    animation: none !important;
+  }
+  .stat-card,
+  .ui-switch-thumb,
+  .sidebar {
+    transition: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app-shell,
+  .login-wrap {
+    background-image: none !important;
+  }
+  .app-shell > .main-wrap:not(:has(> .app-main)),
+  .app-main {
+    background: var(--bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .topbar[data-scrolled="true"] {
+    background: var(--bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .ui-card,
+  .stat-card,
+  .login-card,
+  .save-bar,
+  .ui-dialog,
+  .ui-drawer,
+  .cmd-dialog,
+  .ui-dropdown-menu,
+  .ui-select-menu,
+  .combobox-dropdown,
+  .popover-panel,
+  .hover-card-panel,
+  .ui-popover,
+  .ui-menu {
+    background-color: var(--bg) !important;
+    background-image: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .ui-backdrop,
+  .modal-backdrop,
+  .sidebar-backdrop.open {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }

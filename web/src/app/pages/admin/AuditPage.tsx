@@ -1,4 +1,4 @@
-// 审计日志（step-12 §3.9）：服务端分页与筛选（操作者、动作、结果、时间范围）、哈希链校验、导出 JSON Lines。
+// 审计日志（step-12 §3.9）：服务端分页与筛选（操作者、动作、结果、时间范围）、哈希链校验、导出 JSONL。
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "../../../components/ui/button";
@@ -73,7 +73,7 @@ export function AuditPage() {
             校验哈希链
           </Button>
           <a className="ui-btn ui-btn-outline ui-btn-sm" href={exportHref} download="xpxe-audit.jsonl">
-            导出 JSON Lines
+            导出 JSONL
           </a>
         </div>
       }

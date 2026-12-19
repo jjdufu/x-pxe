@@ -69,9 +69,9 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
       }}
     >
       <Portal>
-        <ArkDialog.Backdrop className="ui-backdrop" />
+        <ArkDialog.Backdrop className="ui-backdrop ui-backdrop-enter" />
         <ArkDialog.Positioner className="dialog-positioner">
-          <ArkDialog.Content className={cx("ui-dialog", size !== undefined && size !== "sm" && `ui-dialog-${size}`)}>
+          <ArkDialog.Content className={cx("ui-dialog ui-modal-enter", size !== undefined && size !== "sm" && `ui-dialog-${size}`)}>
             <Header title={title} description={description} closable={closable} />
             <div className="ui-dialog-body" ref={bodyRef}>
               <InlineLayer.Provider value>{children}</InlineLayer.Provider>
@@ -107,9 +107,9 @@ export function AlertDialog({ open, onOpenChange, title, description, children, 
       }}
     >
       <Portal>
-        <ArkDialog.Backdrop className="ui-backdrop" />
+        <ArkDialog.Backdrop className="ui-backdrop ui-backdrop-enter" />
         <ArkDialog.Positioner className="dialog-positioner">
-          <ArkDialog.Content className="ui-dialog">
+          <ArkDialog.Content className="ui-dialog ui-modal-enter">
             <Header title={title} description={description} closable={false} />
             {children !== undefined && <div className="ui-dialog-body">
               <InlineLayer.Provider value>{children}</InlineLayer.Provider>
@@ -135,7 +135,7 @@ export interface DrawerProps extends BaseProps {
   size?: "md" | "lg";
 }
 
-/** 侧边抽屉（节点详情、Theme Editor）。 */
+/** 侧边抽屉（节点详情、主题设置）。 */
 export function Drawer({ open, onOpenChange, title, description, children, footer, size = "md" }: DrawerProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   return (
@@ -147,9 +147,9 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
       }}
     >
       <Portal>
-        <ArkDialog.Backdrop className="ui-backdrop" />
+        <ArkDialog.Backdrop className="ui-backdrop ui-backdrop-enter" />
         <ArkDialog.Positioner className="dialog-positioner drawer-positioner">
-          <ArkDialog.Content className={cx("ui-drawer", size === "lg" && "ui-drawer-lg")}>
+          <ArkDialog.Content className={cx("ui-drawer ui-drawer-enter", size === "lg" && "ui-drawer-lg")}>
             <Header title={title} description={description} closable />
             <div className="ui-drawer-body" ref={bodyRef} tabIndex={-1}>
               <InlineLayer.Provider value>{children}</InlineLayer.Provider>

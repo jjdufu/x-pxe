@@ -79,12 +79,12 @@ export const routes: RouteObject[] = [
       { path: "nodes", element: <NodesPage /> },
       {
         path: "profiles",
-        element: <ConfigListPage kind="profile" title="装机 Profile" description="Debian 安装参数（preseed）的版本链。" route="/profiles" emptyTitle="还没有 Profile" blank={PROFILE_BLANK} />,
+        element: <ConfigListPage kind="profile" title="装机配置" description="Debian 安装参数版本链" route="/profiles" emptyTitle="暂无装机配置" blank={PROFILE_BLANK} />,
       },
       { path: "profiles/:id", element: <ProfileEditorPage /> },
       {
         path: "init-plans",
-        element: <ConfigListPage kind="init_plan" title="初始化计划" description="装机完成后由 agent 执行的初始化模块组合。" route="/init-plans" emptyTitle="还没有初始化计划" blank={{ name: "", modules: {} }} />,
+        element: <ConfigListPage kind="init_plan" title="初始化计划" description="装机完成后执行的初始化模块组合" route="/init-plans" emptyTitle="暂无初始化计划" blank={{ name: "", modules: {} }} />,
       },
       { path: "init-plans/:id", element: <PlanEditorPage /> },
       { path: "boot-network", element: <BootNetworkPage /> },

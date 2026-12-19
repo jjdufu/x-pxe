@@ -20,9 +20,9 @@ import { DEFAULT_THEME, exportTheme } from "./state";
 import { useTheme } from "./ThemeProvider";
 
 const MODE_OPTIONS = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "System" },
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
+  { value: "system", label: "跟随系统" },
 ];
 
 function Ratio({ label, value, min }: { label: string; value: number; min: number }) {
@@ -48,7 +48,7 @@ function AccentPicker({ hex, onChange }: { hex: string; onChange: (hex: string) 
       <ColorPicker.Label className="ui-label">自定义颜色</ColorPicker.Label>
       <ColorPicker.Control className="row-gap">
         <ColorPicker.ChannelInput channel="hex" className="ui-input color-hex mono" aria-label="自定义颜色十六进制值" />
-        <ColorPicker.Trigger className="icon-btn" aria-label="打开取色器">
+        <ColorPicker.Trigger className="icon-btn" aria-label="取色器">
           <ColorPicker.ValueSwatch className="token-swatch" />
         </ColorPicker.Trigger>
       </ColorPicker.Control>
@@ -80,9 +80,9 @@ function Preview() {
         <Button variant="primary">主按钮</Button>
         <Button variant="outline">描边按钮</Button>
         <Badge tone="success" dot>
-          Ready
+          就绪
         </Badge>
-        <Badge tone="danger">Failed</Badge>
+        <Badge tone="danger">失败</Badge>
       </div>
       <Field label="主机名">
         <Input defaultValue="node-01" />
@@ -99,7 +99,7 @@ function Preview() {
       />
       <Switch checked={on} onChange={setOn} label="启用模块" />
       <Alert tone="info" title="提示">
-        修改实时生效并保存在本浏览器。
+        修改实时生效，仅存于当前浏览器。
       </Alert>
       <div className="table-wrap">
         <table className="ui-table">
@@ -112,7 +112,7 @@ function Preview() {
           <tbody>
             <tr>
               <td className="mono tabular">52:54:00:12:34:56</td>
-              <td>Installing</td>
+              <td>安装中</td>
             </tr>
           </tbody>
         </table>
@@ -141,7 +141,7 @@ export function ThemeEditor() {
       open={editorOpen}
       onOpenChange={setEditorOpen}
       title="主题"
-      description="颜色模式、灰阶、圆角与 Accent。只保存在本浏览器。"
+      description="颜色模式、灰阶、圆角与强调色"
       footer={
         <>
           <Button
@@ -160,7 +160,7 @@ export function ThemeEditor() {
             }}
           >
             <Download size={14} aria-hidden="true" />
-            导出主题配置
+            导出配置
           </Button>
         </>
       }
@@ -228,8 +228,8 @@ export function ThemeEditor() {
         </div>
 
         <div className="form-field">
-          <span className="ui-label">Accent</span>
-          <div className="accent-swatches" role="group" aria-label="Accent 预设">
+          <span className="ui-label">强调色</span>
+          <div className="accent-swatches" role="group" aria-label="强调色预设">
             {ACCENT_PRESETS.map((name) => {
               const swatch = resolveAccent({ kind: "preset", name }, mode, prefs.gray);
               const active = prefs.accent.kind === "preset" && prefs.accent.name === name;
@@ -256,8 +256,8 @@ export function ThemeEditor() {
             }}
           />
           {resolved.adjusted && (
-            <Alert tone="warn" title="已自动加深以满足对比度">
-              Accent 已调整为 <span className="mono">{resolved.accent}</span>。
+            <Alert tone="warn" title="对比度已自动加深">
+              当前强调色为 <span className="mono">{resolved.accent}</span>。
             </Alert>
           )}
         </div>
@@ -267,7 +267,7 @@ export function ThemeEditor() {
           <Preview />
         </div>
 
-        <div className="token-bar" aria-label="当前 Token 与对比度">
+        <div className="token-bar" aria-label="当前变量与对比度">
           {(
             [
               ["--bg", tokens.bg],
@@ -284,15 +284,15 @@ export function ThemeEditor() {
               {name}: {value}
             </span>
           ))}
-          <Ratio label="text/bg" value={contrast(tokens.text, tokens.bg)} min={FG_MIN} />
-          <Ratio label="muted/surface-2" value={contrast(tokens.textMuted, tokens.surface2)} min={FG_MIN} />
-          <Ratio label="accent-fg/accent" value={contrast(resolved.accentFg, resolved.accent)} min={FG_MIN} />
-          <Ratio label="accent/bg" value={contrast(resolved.accent, tokens.bg)} min={RING_MIN} />
-          <Ratio label="border-input/bg" value={contrast(tokens.borderInput, tokens.bg)} min={3} />
+          <Ratio label="正文/背景" value={contrast(tokens.text, tokens.bg)} min={FG_MIN} />
+          <Ratio label="次文/表层" value={contrast(tokens.textMuted, tokens.surface2)} min={FG_MIN} />
+          <Ratio label="强调字/强调色" value={contrast(resolved.accentFg, resolved.accent)} min={FG_MIN} />
+          <Ratio label="强调色/背景" value={contrast(resolved.accent, tokens.bg)} min={RING_MIN} />
+          <Ratio label="边框/背景" value={contrast(tokens.borderInput, tokens.bg)} min={3} />
         </div>
 
         <div className="form-field">
-          <span className="ui-label">导出（Tailwind v4）</span>
+          <span className="ui-label">导出配置片段</span>
           <CodeBlock label="主题 JSON" code={exported.json} />
           <CodeBlock label="CSS 变量片段" code={exported.css} />
         </div>

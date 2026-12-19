@@ -20,12 +20,15 @@
   var dark = prefersDark();
   if (!stored || stored.v !== 1) {
     root.setAttribute("data-theme", dark ? "dark" : "light");
-    root.setAttribute("data-gray", "zinc");
+    root.setAttribute("data-gray", "slate");
+    root.style.setProperty("--radius-md", "6px");
+    root.style.setProperty("--accent", "#2563eb");
+    root.style.setProperty("--accent-fg", "#ffffff");
     return;
   }
   var mode = stored.mode === "system" ? (dark ? "dark" : "light") : stored.mode;
   root.setAttribute("data-theme", mode === "dark" ? "dark" : "light");
-  root.setAttribute("data-gray", String(stored.gray || "zinc"));
+  root.setAttribute("data-gray", String(stored.gray || "slate"));
   if (typeof stored.radius === "number") root.style.setProperty("--radius-md", stored.radius + "px");
   var applied = stored.applied && stored.applied[mode === "dark" ? "dark" : "light"];
   if (applied && /^#[0-9a-f]{6}$/i.test(applied.accent) && /^#[0-9a-f]{6}$/i.test(applied.accentFg)) {

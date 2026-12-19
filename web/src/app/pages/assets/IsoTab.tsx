@@ -50,7 +50,7 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
     <Card>
       <div className="page-stack">
         <CardLabel>上传 ISO</CardLabel>
-        <FileDrop label="选择或拖入 ISO" accept=".iso,application/x-iso9660-image" maxBytes={maxBytes} onFiles={setFiles} />
+        <FileDrop label="ISO 文件" accept=".iso,application/x-iso9660-image" maxBytes={maxBytes} onFiles={setFiles} />
         <Field label="标签" hint="留空时使用文件名">
           <Input
             value={label}
@@ -93,12 +93,12 @@ export function IsoTab() {
   const [pending, setPending] = useState<IsoItem | null>(null);
   return (
     <div className="page-stack">
-      {!admin && <Alert title="只读">上传与删除 ISO 需要 admin 角色。</Alert>}
+      {!admin && <Alert title="只读">需要管理员权限</Alert>}
       {admin && <Uploader maxBytes={query.data?.max_bytes ?? 16 * 1024 * 1024 * 1024} />}
       <AsyncView
         query={query}
         isEmpty={(view) => view === null || view.items.length === 0}
-        empty={{ title: "还没有 ISO", description: "上传安装 ISO 后，可在“手动引导菜单”中引用它。" }}
+        empty={{ title: "暂无 ISO 镜像", description: "上传安装 ISO 后，可在“手动引导菜单”中引用它。" }}
       >
         {(view) =>
           view === null ? null : (
@@ -133,7 +133,7 @@ export function IsoTab() {
                     cell: (row) => (
                       <span className="row-gap">
                         <Badge tone={row.iso.detected_family === "unknown" ? "neutral" : "success"}>{FAMILY_LABEL[row.iso.detected_family] ?? row.iso.detected_family}</Badge>
-                        {row.iso.hybrid && <Badge tone="outline">hybrid</Badge>}
+                        {row.iso.hybrid && <Badge tone="outline">混合镜像</Badge>}
                       </span>
                     ),
                   },

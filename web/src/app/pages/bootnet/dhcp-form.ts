@@ -256,6 +256,36 @@ export function formatObsArch(arch: string): string {
   return arch.trim();
 }
 
+export const BOOTNET_MODE_LABELS: Record<string, string> = {
+  none: "无",
+  proxy: "ProxyDHCP",
+  proxy_dhcp: "ProxyDHCP",
+  dhcp_server: "DHCP 服务器",
+  external: "外部 DHCP",
+  external_dhcp: "复用现有 DHCP",
+  redfish_only: "仅 Redfish",
+};
+
+/** 引导网络模式显示名，未知枚举安全回退原值。 */
+export function bootnetModeLabel(mode: string | null | undefined): string {
+  if (mode === null || mode === undefined || mode.trim() === "") return "—";
+  const key = mode.trim();
+  return BOOTNET_MODE_LABELS[key] ?? key;
+}
+
+export const OBS_KIND_LABELS: Record<string, string> = {
+  dhcp_reply: "DHCP 应答",
+  dhcp_ignore: "DHCP 忽略",
+  tftp: "TFTP 传输",
+  mode_changed: "模式变更",
+  probe: "探测",
+};
+
+/** 观测事件类型显示名，未知枚举安全回退原值。 */
+export function formatObsKind(kind: string): string {
+  return OBS_KIND_LABELS[kind] ?? kind;
+}
+
 const IGNORE_REASONS: Record<string, string> = {
   not_armed: "未武装",
   unknown_mac: "未登记 MAC",
@@ -294,8 +324,8 @@ export function formatObsDetail(kind: string, detail: string): string {
     return `${[stage, file].filter((item) => item !== "").join(" ")}${sizeText}`.trim() || "TFTP 传输";
   }
   if (tag === "mode_changed") {
-    const from = typeof parsed.from === "string" ? parsed.from : "—";
-    const to = typeof parsed.to === "string" ? parsed.to : "—";
+    const from = typeof parsed.from === "string" ? bootnetModeLabel(parsed.from) : "—";
+    const to = typeof parsed.to === "string" ? bootnetModeLabel(parsed.to) : "—";
     return `${from} → ${to}`;
   }
   if (tag === "probe") {

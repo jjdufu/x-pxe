@@ -23,7 +23,7 @@ export const NAV: NavGroup[] = [
   {
     label: "配置",
     items: [
-      { path: "/profiles", label: "装机 Profile", icon: HardDrive },
+      { path: "/profiles", label: "装机配置", icon: HardDrive },
       { path: "/init-plans", label: "初始化计划", icon: Workflow },
       { path: "/boot-network", label: "引导网络", icon: Network },
       { path: "/assets", label: "资产", icon: Boxes },

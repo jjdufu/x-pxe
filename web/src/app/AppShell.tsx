@@ -1,7 +1,7 @@
 // 应用外壳：取自参考实现 index.html 与 styles.css 第 2 节（.app-shell、.sidebar、.topbar、.canvas、移动端离屏抽屉）。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut, Menu as MenuIcon, Moon, Palette, Search, Sun } from "lucide-react";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Badge } from "../components/ui/feedback";
 import { CommandPalette, type Command } from "../components/ui/command-palette";
@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { onUnauthorized } from "../lib/auth-bus";
 import { cx } from "../lib/cx";
 import { roleLabel } from "../lib/format";
+import { onDismissOverlays } from "../lib/overlay-bus";
 import type { NodeRow } from "../lib/types";
 import { DefaultSkeleton } from "./AsyncView";
 import { useBootnetStatus, useMe } from "./data";
@@ -53,7 +54,7 @@ function SidebarFooter({ authed }: { authed: boolean }) {
       </div>
       <div className="sidebar-status">
         <Badge tone={healthy === undefined ? "outline" : healthy ? "success" : "danger"} dot>
-          bootnet {healthy === undefined ? "未知" : healthy ? "健康" : "异常"}
+          引导网络 {healthy === undefined ? "未知" : healthy ? "健康" : "异常"}
         </Badge>
       </div>
     </div>
@@ -64,12 +65,33 @@ export function AppShell() {
   const { mode, toggleMode, setEditorOpen } = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const me = useMe();
   const authed = me.isSuccess && me.data !== null && !me.data.user.must_change_password;
   const stream = useEventStream(authed);
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: () => api<NodeRow[]>("/nodes"), enabled: paletteOpen && authed });
+
+  useEffect(() => {
+    const mainEl = mainRef.current;
+    const canvasEl = canvasRef.current;
+    const update = () => {
+      const top = Math.max(mainEl?.scrollTop ?? 0, canvasEl?.scrollTop ?? 0, window.scrollY);
+      setScrolled(top > 4);
+    };
+    update();
+    const offWindow = onDismissOverlays(update);
+    mainEl?.addEventListener("scroll", update, { passive: true });
+    canvasEl?.addEventListener("scroll", update, { passive: true });
+    return () => {
+      offWindow();
+      mainEl?.removeEventListener("scroll", update);
+      canvasEl?.removeEventListener("scroll", update);
+    };
+  }, [location.pathname]);
 
   useEffect(
     () =>
@@ -106,7 +128,7 @@ export function AppShell() {
       { id: "theme:toggle", label: mode === "dark" ? "切换到浅色模式" : "切换到深色模式", group: "主题", run: toggleMode },
       {
         id: "theme:editor",
-        label: "打开 Theme Editor",
+        label: "主题设置",
         group: "主题",
         run: () => {
           setEditorOpen(true);
@@ -127,10 +149,10 @@ export function AppShell() {
           ? [
               {
                 id: `arm:${String(node.id)}`,
-                label: `arm ${node.hostname}`,
+                label: `武装 ${node.hostname}`,
                 group: "节点操作",
                 keywords: node.mac,
-                hint: <kbd>arm</kbd>,
+                hint: <kbd>武装</kbd>,
                 run: () => {
                   void navigate(`/nodes?node=${String(node.id)}&action=arm`);
                 },
@@ -160,19 +182,6 @@ export function AppShell() {
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          className="cmd-trigger"
-          onClick={() => {
-            setPaletteOpen(true);
-          }}
-        >
-          <span className="cmd-trigger-left">
-            <Search size={14} aria-hidden="true" />
-            搜索或跳转
-          </span>
-          <kbd>⌘K</kbd>
-        </button>
         <nav className="sidebar-nav">
           {NAV.map((group) => (
             <div key={group.label}>
@@ -191,8 +200,8 @@ export function AppShell() {
         <SidebarFooter authed={authed} />
       </aside>
       <div className={cx("sidebar-backdrop", navOpen && "open")} onClick={closeNav} aria-hidden="true" />
-      <div className="main-wrap">
-        <header className="topbar">
+      <div className="main-wrap app-main" ref={mainRef}>
+        <header className="topbar" data-scrolled={scrolled ? "true" : undefined}>
           <div className="topbar-left">
             <button
               type="button"
@@ -215,10 +224,25 @@ export function AppShell() {
               </Badge>
             )}
           </div>
+          <button
+            type="button"
+            className="cmd-trigger topbar-search"
+            aria-label="搜索或跳转 ⌘K"
+            onClick={() => {
+              setPaletteOpen(true);
+            }}
+          >
+            <span className="cmd-trigger-left">
+              <Search size={14} aria-hidden="true" />
+              <span className="hide-sm">搜索或跳转</span>
+            </span>
+            <kbd className="hide-sm">⌘K</kbd>
+          </button>
           <div className="topbar-actions">
             <button
               type="button"
               className="ui-btn ui-btn-ghost ui-btn-sm"
+              aria-label="主题"
               onClick={() => {
                 setEditorOpen(true);
               }}
@@ -232,7 +256,7 @@ export function AppShell() {
             </button>
           </div>
         </header>
-        <main className="canvas" id="main">
+        <main className="canvas" id="main" ref={canvasRef}>
           {/* 强制改密期间不渲染页面（其接口会返回 403） */}
           {me.data?.user.must_change_password === true ? null : (
             <Suspense fallback={<DefaultSkeleton />}>

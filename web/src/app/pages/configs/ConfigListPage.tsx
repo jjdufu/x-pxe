@@ -1,4 +1,4 @@
-// Profile 与初始化计划列表（step-12 §3.4/3.5）：DataTable + 从预设或空白新建。
+// 装机配置与初始化计划列表（step-12 §3.4/3.5）：DataTable + 从预设或空白新建。
 import { useQueries } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -109,7 +109,7 @@ function CreateDialog({ spec, open, onOpenChange }: { spec: ListSpec; open: bool
           columns={3}
           value={chosen}
           onChange={setSource}
-          options={[...names.map((item) => ({ value: item, title: item, sub: "内置预设" })), { value: "blank", title: "空白", sub: "最小可用文档" }]}
+          options={[...names.map((item) => ({ value: item, title: item, sub: "内置预设" })), { value: "blank", title: "空白", sub: "最小可用模板" }]}
         />
       </div>
     </Dialog>
@@ -162,7 +162,7 @@ export function ConfigListPage(spec: ListSpec) {
   );
   return (
     <Section title={spec.title} description={spec.description}>
-      <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "从内置预设或空白文档新建。", ...(canOperate ? { action: newButton } : {}) }}>
+      <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "可从内置预设或空白模板新建", ...(canOperate ? { action: newButton } : {}) }}>
         {(items) => (
           <DataTable
             id={`configs-${spec.kind}`}

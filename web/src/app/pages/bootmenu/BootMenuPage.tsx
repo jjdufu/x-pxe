@@ -98,7 +98,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
   return (
     <div className="editor-2col">
       <div className="page-stack">
-        {!admin && <Alert title="只读">修改手动引导菜单需要 admin 角色。</Alert>}
+        {!admin && <Alert title="只读">需要管理员权限</Alert>}
         <Card>
           <div className="page-stack">
             <CardLabel>入口</CardLabel>
@@ -185,7 +185,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
           setPending(null);
         }}
       >
-        <p className="muted-text">确认后仍需点击“保存”生效；保存写入配置历史与审计。</p>
+        <p className="muted-text">确认后需保存生效；保存写入配置历史与审计。</p>
       </AlertDialog>
     </div>
   );

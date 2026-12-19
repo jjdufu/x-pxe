@@ -25,15 +25,15 @@ test("节点页：搜索 → 方向键选行 → 菜单 → arm → AlertDialog 
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("[role=menu][data-state=open] [role=menuitem][data-highlighted]")).toHaveText("arm");
+  await expect(page.locator("[role=menu][data-state=open] [role=menuitem][data-highlighted]")).toHaveText("武装");
   // 等焦点移入菜单再按 Enter，避免与 Ark 打开后的聚焦竞争
   await expect(page.locator(":focus")).toHaveAttribute("role", "menu");
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("alertdialog", { name: "确认 arm" });
+  const dialog = page.getByRole("alertdialog", { name: "确认武装" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(dialog.getByRole("button", { name: "arm" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "武装" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   expect(api.writes()).toContain("POST /api/v1/nodes/1/arm");

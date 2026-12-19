@@ -7,7 +7,7 @@ export type ApiState = "populated" | "empty" | "loading" | "error";
 export const PAGES: { path: string; name: string; endpoint: string }[] = [
   { path: "/", name: "总览", endpoint: "/api/v1/overview" },
   { path: "/nodes", name: "节点", endpoint: "/api/v1/nodes" },
-  { path: "/profiles", name: "装机 Profile", endpoint: "/api/v1/configs/profile" },
+  { path: "/profiles", name: "装机配置", endpoint: "/api/v1/configs/profile" },
   { path: "/init-plans", name: "初始化计划", endpoint: "/api/v1/configs/init_plan" },
   { path: "/boot-network", name: "引导网络", endpoint: "/api/v1/configs/boot_network" },
   { path: "/assets", name: "资产", endpoint: "/api/v1/assets" },

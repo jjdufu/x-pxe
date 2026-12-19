@@ -77,6 +77,11 @@ for (const viewport of VIEWPORTS) {
         expect(Math.abs(seam.sidebarBottom - seam.topbarBottom)).toBeLessThanOrEqual(1);
       }
       await expect(page.locator(".topbar .divider-v")).toHaveCount(0);
+      const mainBackdrop = await page.evaluate(() => {
+        const main = document.querySelector(".app-main");
+        return main === null ? "" : getComputedStyle(main).backdropFilter;
+      });
+      expect(mainBackdrop).toContain("blur(");
       expect(external).toHaveLength(0);
     });
 
@@ -235,10 +240,10 @@ for (const viewport of VIEWPORTS) {
       await page.goto("/settings");
       await expect(page.getByRole("button", { name: "修改密码" })).toBeVisible();
       await expect(page.getByRole("table", { name: "活动会话" })).toBeVisible();
-      await expect(page.getByRole("table", { name: "API Token" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "API 令牌" })).toBeVisible();
       await expect(page.getByRole("table", { name: "用户" })).toBeVisible();
       await expect(page.getByText("启动配置（只读）")).toBeVisible();
-      await expect(page.getByRole("button", { name: "打开主题编辑器" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "主题设置" })).toBeVisible();
       await expect(page.locator(".skeleton")).toHaveCount(0);
       await assertSectionGaps(page, 12, 5);
 

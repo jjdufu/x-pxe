@@ -17,7 +17,18 @@ import type { BootnetStatus, DhcpLease, DhcpServerConfig, Observation, ProbeRepo
 import { AsyncView } from "../../AsyncView";
 import { useAction, useBootnetLeases, useBootnetStatus, useObservations, useRole, useSnippets, useSystemInfo } from "../../data";
 import { SingletonSave, useSingleton } from "../configs/singleton";
-import { DEFAULT_LEASE_TTL, formatObsArch, formatObsDetail, leaseBadge, parseDnsList, readDhcpConfig, trimBootNetworkDoc, validateDhcpConfig } from "./dhcp-form";
+import {
+  bootnetModeLabel,
+  DEFAULT_LEASE_TTL,
+  formatObsArch,
+  formatObsDetail,
+  formatObsKind,
+  leaseBadge,
+  parseDnsList,
+  readDhcpConfig,
+  trimBootNetworkDoc,
+  validateDhcpConfig,
+} from "./dhcp-form";
 
 const MODES = [
   { value: "proxy_dhcp", title: "ProxyDHCP", sub: "补充引导信息" },
@@ -39,7 +50,7 @@ function StatusCard({ status }: { status: BootnetStatus | null }) {
     <Card>
       <CardLabel>守护状态</CardLabel>
       {beat === null ? (
-        <p className="muted-text">尚未收到 xpxe-bootnet 心跳</p>
+        <p className="muted-text">尚未收到引导网络服务心跳</p>
       ) : (
         <dl className="kv">
           <dt>健康</dt>
@@ -50,7 +61,7 @@ function StatusCard({ status }: { status: BootnetStatus | null }) {
             {beat.detail !== null && <span className="muted-text"> {beat.detail}</span>}
           </dd>
           <dt>模式</dt>
-          <dd>{beat.mode}</dd>
+          <dd>{bootnetModeLabel(beat.mode)}</dd>
           <dt>监听端口</dt>
           <dd className="mono">{beat.listening.join(", ") || "—"}</dd>
           <dt>心跳</dt>
@@ -173,12 +184,12 @@ function Observations() {
             label="DHCP 观测"
             rows={rows}
             rowKey={(row) => String(row.id)}
-            searchText={(row) => `${row.mac} ${formatObsArch(row.arch)} ${row.kind} ${formatObsDetail(row.kind, row.detail)}`}
+            searchText={(row) => `${row.mac} ${formatObsArch(row.arch)} ${row.kind} ${formatObsKind(row.kind)} ${formatObsDetail(row.kind, row.detail)}`}
             columns={[
               { id: "at", header: "时间", cell: (row) => fmtTime(row.at), sortValue: (row) => row.at, data: true },
               { id: "mac", header: "MAC", cell: (row) => row.mac || "—", data: true, hideable: false },
               { id: "arch", header: "架构", cell: (row) => formatObsArch(row.arch) },
-              { id: "kind", header: "类型", cell: (row) => <Badge>{row.kind}</Badge> },
+              { id: "kind", header: "类型", cell: (row) => <Badge>{formatObsKind(row.kind)}</Badge> },
               {
                 id: "detail",
                 header: "说明",
@@ -387,62 +398,66 @@ function LeasesSection({ showEmpty }: { showEmpty: boolean }) {
   const now = data?.now ?? 0;
   if (!showEmpty && pool === null && leases.length === 0) return null;
   return (
-    <Section title="地址池与租约">
-      <Card>
-        <div className="page-stack">
-          <div className="row-between">
-            <CardLabel>地址池</CardLabel>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={query.isFetching}
-              onClick={() => {
-                void query.refetch();
-              }}
-            >
-              刷新
-            </Button>
-          </div>
-          {pool !== null && (
-            <dl className="kv">
-              <dt>范围</dt>
-              <dd className="mono">
-                {pool.range_start} – {pool.range_end}
-              </dd>
-              <dt>容量</dt>
-              <dd className="tabular">
-                总计 {pool.total} / 活跃 {pool.active} / 隔离 {pool.declined} / 可用 {pool.available}
-              </dd>
-            </dl>
-          )}
-          {leases.length === 0 ? (
-            <p className="muted-text">暂无租约</p>
-          ) : (
-            <DataTable<DhcpLease>
-              id="dhcp-leases"
-              label="DHCP 租约"
-              rows={leases}
-              rowKey={(row) => row.ip}
-              searchText={(row) => `${row.ip} ${row.mac} ${row.hostname ?? ""}`}
-              columns={[
-                { id: "ip", header: "IP", cell: (row) => row.ip, data: true, hideable: false },
-                { id: "mac", header: "MAC", cell: (row) => row.mac, data: true },
-                { id: "hostname", header: "主机名", cell: (row) => row.hostname ?? "—" },
-                {
-                  id: "state",
-                  header: "状态",
-                  cell: (row) => {
-                    const badge = leaseBadge(row, now);
-                    return <Badge tone={badge.tone}>{badge.label}</Badge>;
-                  },
+    <Section
+      title="地址池与租约"
+      actions={
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={query.isFetching}
+          onClick={() => {
+            void query.refetch();
+          }}
+        >
+          刷新
+        </Button>
+      }
+    >
+      <div className="page-stack">
+        {pool !== null && (
+          <Card>
+            <div className="page-stack">
+              <CardLabel>地址池</CardLabel>
+              <dl className="kv">
+                <dt>范围</dt>
+                <dd className="mono">
+                  {pool.range_start} – {pool.range_end}
+                </dd>
+                <dt>容量</dt>
+                <dd className="tabular">
+                  总计 {pool.total} / 活跃 {pool.active} / 隔离 {pool.declined} / 可用 {pool.available}
+                </dd>
+              </dl>
+            </div>
+          </Card>
+        )}
+        {leases.length === 0 ? (
+          <p className="muted-text">暂无租约</p>
+        ) : (
+          <DataTable<DhcpLease>
+            id="dhcp-leases"
+            label="DHCP 租约"
+            rows={leases}
+            rowKey={(row) => row.ip}
+            searchText={(row) => `${row.ip} ${row.mac} ${row.hostname ?? ""}`}
+            columns={[
+              { id: "ip", header: "IP", cell: (row) => row.ip, data: true, hideable: false },
+              { id: "mac", header: "MAC", cell: (row) => row.mac, data: true },
+              { id: "hostname", header: "主机名", cell: (row) => row.hostname ?? "—" },
+              {
+                id: "state",
+                header: "状态",
+                cell: (row) => {
+                  const badge = leaseBadge(row, now);
+                  return <Badge tone={badge.tone}>{badge.label}</Badge>;
                 },
-                { id: "issued_at", header: "签发", cell: (row) => fmtTime(row.issued_at), sortValue: (row) => row.issued_at, data: true },
-                { id: "expires_at", header: "到期", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
-              ]}
-            />
-          )}
-        </div>
-      </Card>
+              },
+              { id: "issued_at", header: "签发", cell: (row) => fmtTime(row.issued_at), sortValue: (row) => row.issued_at, data: true },
+              { id: "expires_at", header: "到期", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
+            ]}
+          />
+        )}
+      </div>
     </Section>
   );
 }
@@ -475,7 +490,7 @@ function Editor() {
       isEmpty={(items) => items.length === 0 && !creating}
       empty={{
         title: "尚未配置引导网络",
-        description: "选择 DHCP 模式与监听网卡。",
+        description: "配置 DHCP 模式与监听网卡",
         ...(canOperate
           ? {
               action: (

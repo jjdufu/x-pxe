@@ -111,9 +111,9 @@ export function EntryList({ entries, status, defaultEntry, disabled = false, onC
       })}
       {entries.length === 0 && (
         <li className="muted-text">
-          还没有条目。
+          暂无条目。
           <Button variant="ghost" disabled={disabled} onClick={() => { onEdit(-1); }}>
-            添加第一个
+            添加条目
           </Button>
         </li>
       )}

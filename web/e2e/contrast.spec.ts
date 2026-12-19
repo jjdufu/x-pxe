@@ -36,7 +36,7 @@ for (const mode of MODES) {
     for (const path of [`/gallery.html?mode=${mode}`, "/nodes"]) {
       if (path === "/nodes") {
         await page.addInitScript((theme) => {
-          window.localStorage.setItem("xpxe.theme.v1", JSON.stringify({ v: 1, mode: theme, gray: "zinc", radius: 6, accent: { kind: "preset", name: "neutral" }, applied: { light: { accent: "#18181b", accentFg: "#ffffff" }, dark: { accent: "#fafafa", accentFg: "#09090b" } } }));
+          window.localStorage.setItem("xpxe.theme.v1", JSON.stringify({ v: 1, mode: theme, gray: "slate", radius: 6, accent: { kind: "preset", name: "blue" }, applied: { light: { accent: "#2563eb", accentFg: "#ffffff" }, dark: { accent: "#2563eb", accentFg: "#ffffff" } } }));
         }, mode);
       }
       await page.goto(path);

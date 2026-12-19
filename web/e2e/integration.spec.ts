@@ -87,7 +87,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
       await expect(dialog).toBeHidden();
     }
     // Debian netboot 由联调栈预置（无法在浏览器内上传 InRelease/SHA256SUMS 三件套），这里只激活
-    for (const kind of ["ipxe_undionly", "ipxe_efi_x64", "ipxe_snponly_x64", "debian_netboot_amd64"]) {
+    for (const kind of ["iPXE BIOS（undionly.kpxe）", "iPXE UEFI（ipxe.efi）", "iPXE UEFI（snponly.efi）", "Debian 网络引导（amd64）"]) {
       await rowAction(page, kind, "激活");
       const confirm = page.getByRole("alertdialog", { name: "激活资产" });
       await expect(confirm.getByRole("button", { name: "激活" })).toBeDisabled();
@@ -100,10 +100,10 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(row(page, "asset.activate").first()).toBeVisible();
   });
 
-  await test.step("3. 由 nexus-lvm 新建 Profile → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
-    await page.getByRole("link", { name: "装机 Profile" }).click();
+  await test.step("3. 由 nexus-lvm 新建装机配置 → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
+    await page.getByRole("link", { name: "装机配置" }).click();
     await page.getByRole("button", { name: "新建" }).first().click();
-    const dialog = page.getByRole("dialog", { name: "新建装机 Profile" });
+    const dialog = page.getByRole("dialog", { name: "新建装机配置" });
     await dialog.getByRole("textbox", { name: "名称" }).fill("web-lvm");
     await dialog.getByText("nexus-lvm", { exact: true }).click();
     await dialog.getByRole("button", { name: "新建" }).click();
@@ -162,7 +162,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
 
   await test.step("5. 引导网络选“复用现有 DHCP”→ 片段 Tabs 出现", async () => {
     await page.getByRole("link", { name: "引导网络" }).click();
-    await page.getByRole("button", { name: "开始配置" }).click();
+    await page.getByRole("button", { name: "配置" }).click();
     await page.getByText("复用现有 DHCP", { exact: true }).click();
     await expect(page.getByRole("tablist", { name: "DHCP 片段" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "kea" })).toBeVisible();
@@ -173,23 +173,23 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(save).toBeHidden();
   });
 
-  await test.step("6. 新建节点 → arm → 徽章 Armed、倒计时开始", async () => {
+  await test.step("6. 新建节点 → 武装 → 徽章已武装、倒计时开始", async () => {
     await page.getByRole("link", { name: "节点" }).click();
     await page.getByRole("button", { name: "新建节点" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建节点" });
     await dialog.getByRole("textbox", { name: "主机名" }).fill(HOST);
     await dialog.getByRole("textbox", { name: "MAC" }).fill(MAC);
-    await dialog.getByRole("combobox", { name: "装机 Profile" }).click();
+    await dialog.getByRole("combobox", { name: "装机配置" }).click();
     await page.getByRole("option", { name: "web-lvm" }).click();
     await dialog.getByRole("combobox", { name: "初始化计划" }).click();
     await page.getByRole("option", { name: "web-init" }).click();
     await dialog.getByRole("button", { name: "登记" }).click();
     await expect(dialog).toBeHidden();
-    await rowAction(page, HOST, "arm");
-    const confirm = page.getByRole("alertdialog", { name: "确认 arm" });
-    await confirm.getByRole("button", { name: "arm" }).click();
+    await rowAction(page, HOST, "武装");
+    const confirm = page.getByRole("alertdialog", { name: "确认武装" });
+    await confirm.getByRole("button", { name: "武装" }).click();
     await expect(confirm).toBeHidden();
-    await expect(row(page, HOST)).toContainText("Armed");
+    await expect(row(page, HOST)).toContainText("已武装");
     const countdown = row(page, HOST).getByTestId("countdown");
     const first = await countdown.textContent();
     await expect.poll(async () => countdown.textContent(), { timeout: 5000 }).not.toBe(first);
@@ -218,7 +218,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
         resolve(code);
       });
     });
-    for (const state of ["Installing", "Installed", "Configuring", "Ready"]) {
+    for (const state of ["安装中", "已安装", "初始化中", "就绪"]) {
       await expect(row(page, HOST).getByText(state, { exact: true }), `等待 ${state}`).toBeVisible({ timeout: 120_000 });
     }
     expect(await exited, output.join("")).toBe(0);

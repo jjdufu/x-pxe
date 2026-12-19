@@ -1,10 +1,10 @@
-// 参考实现：.dropzone（拖放或点击选择）。
+// 参考实现：.dropzone（拖放或选择文件）。
 import { FileUpload } from "@ark-ui/react/file-upload";
 import { Upload } from "lucide-react";
 import { useState } from "react";
 import { fmtBytes } from "../../lib/format";
 
-const PROMPT = "拖放文件到此处，或点击选择文件";
+const PROMPT = "拖放或选择文件";
 
 function rejectReason(file: File, errors: readonly string[], maxBytes?: number, accept?: string): string {
   if (errors.includes("FILE_TOO_LARGE")) {
@@ -21,7 +21,7 @@ function rejectReason(file: File, errors: readonly string[], maxBytes?: number, 
   return `文件「${file.name}」无法上传`;
 }
 
-/** 拖放区本身就是按钮（点击或 Enter/Space 打开文件选择），内部不再嵌套按钮。 */
+/** 拖放区本身就是按钮（鼠标或 Enter/Space 打开文件选择），内部不再嵌套按钮。 */
 export function FileDrop({ label, accept, maxBytes, onFiles }: { label: string; accept?: string; maxBytes?: number; onFiles: (files: File[]) => void }) {
   const [error, setError] = useState<string | null>(null);
   return (

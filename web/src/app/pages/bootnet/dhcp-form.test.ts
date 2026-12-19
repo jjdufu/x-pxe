@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  bootnetModeLabel,
   defaultDhcpConfig,
   formatObsArch,
   formatObsDetail,
+  formatObsKind,
   inferServerIp,
   leaseBadge,
   parseDnsList,
@@ -152,5 +154,13 @@ describe("dhcp-form", () => {
     expect(formatObsArch("x64-http")).toBe("UEFI HTTP x64");
     expect(formatObsDetail("dhcp_reply", JSON.stringify({ kind: "dhcp_reply", stage: "ACK", file: "ipxe.efi" }))).toBe("ACK · ipxe.efi");
     expect(formatObsDetail("dhcp_ignore", JSON.stringify({ kind: "dhcp_ignore", reason: "not_armed" }))).toBe("未武装");
+    expect(formatObsDetail("mode_changed", JSON.stringify({ kind: "mode_changed", from: "redfish_only", to: "dhcp_server" }))).toBe("仅 Redfish → DHCP 服务器");
+    expect(formatObsKind("probe")).toBe("探测");
+    expect(formatObsKind("mode_changed")).toBe("模式变更");
+    expect(formatObsKind("unknown_event")).toBe("unknown_event");
+    expect(bootnetModeLabel("dhcp_server")).toBe("DHCP 服务器");
+    expect(bootnetModeLabel("external")).toBe("外部 DHCP");
+    expect(bootnetModeLabel("custom_mode")).toBe("custom_mode");
+    expect(bootnetModeLabel(undefined)).toBe("—");
   });
 });

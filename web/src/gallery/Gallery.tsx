@@ -30,16 +30,16 @@ interface Row {
 }
 
 const ROWS: Row[] = [
-  { id: "1", host: "node-01", mac: "52:54:00:00:00:01", state: "Ready" },
-  { id: "2", host: "node-02", mac: "52:54:00:00:00:02", state: "Installing" },
-  { id: "3", host: "node-03", mac: "52:54:00:00:00:03", state: "Failed" },
-  { id: "4", host: "edge-01", mac: "52:54:00:00:00:04", state: "Ready" },
+  { id: "1", host: "node-01", mac: "52:54:00:00:00:01", state: "就绪" },
+  { id: "2", host: "node-02", mac: "52:54:00:00:00:02", state: "安装中" },
+  { id: "3", host: "node-03", mac: "52:54:00:00:00:03", state: "失败" },
+  { id: "4", host: "edge-01", mac: "52:54:00:00:00:04", state: "就绪" },
 ];
 
 const COLUMNS: Column<Row>[] = [
   { id: "host", header: "主机名", cell: (row) => row.host, sortValue: (row) => row.host, hideable: false },
   { id: "mac", header: "MAC", cell: (row) => row.mac, data: true },
-  { id: "state", header: "状态", cell: (row) => <Badge tone={row.state === "Ready" ? "success" : row.state === "Failed" ? "danger" : "warn"}>{row.state}</Badge> },
+  { id: "state", header: "状态", cell: (row) => <Badge tone={row.state === "就绪" ? "success" : row.state === "失败" ? "danger" : "warn"}>{row.state}</Badge> },
 ];
 
 const ZONES = [
@@ -70,7 +70,7 @@ export function Gallery() {
 
   return (
     <main className="canvas gallery" id="gallery">
-      <Section title="组件样例" description="Step 11 组件库全集；门禁在此页上做对比度与键盘检查。">
+      <Section title="组件样例" description="组件库全集；门禁在此页上做对比度与键盘检查。">
         <p className="muted-text" data-testid="last-action">
           最近操作：{lastAction}
         </p>
@@ -92,12 +92,12 @@ export function Gallery() {
           </IconButton>
           <Badge>默认</Badge>
           <Badge tone="success" dot>
-            Ready
+            就绪
           </Badge>
-          <Badge tone="warn">Installing</Badge>
-          <Badge tone="danger">Failed</Badge>
-          <Badge tone="outline">outline</Badge>
-          <Badge tone="solid">solid</Badge>
+          <Badge tone="warn">安装中</Badge>
+          <Badge tone="danger">失败</Badge>
+          <Badge tone="outline">描边</Badge>
+          <Badge tone="solid">实心</Badge>
         </div>
       </Section>
 
@@ -164,8 +164,8 @@ export function Gallery() {
               </Button>
             }
             entries={[
-              { kind: "item", value: "arm", label: "Arm", shortcut: "A" },
-              { kind: "item", value: "disarm", label: "Disarm" },
+              { kind: "item", value: "arm", label: "武装", shortcut: "A" },
+              { kind: "item", value: "disarm", label: "取消武装" },
               { kind: "divider", value: "d1" },
               { kind: "item", value: "delete", label: "删除", danger: true },
             ]}
@@ -209,26 +209,26 @@ export function Gallery() {
           <Button
             variant="outline"
             onClick={() => {
-              notify("已保存", "success", "Profile 版本 3");
+              notify("已保存", "success", "装机配置版本 3");
             }}
           >
-            Toast
+            消息提示
           </Button>
           <Tooltip content="SHA-256 全文">
-            <Button variant="ghost">Tooltip</Button>
+            <Button variant="ghost">文字提示</Button>
           </Tooltip>
           <HoverCard content={<span className="mono">52:54:00:00:00:01</span>}>
-            <Button variant="ghost">HoverCard</Button>
+            <Button variant="ghost">悬浮卡片</Button>
           </HoverCard>
-          <Popover title="字段说明" content="超时后节点回到 Failed。">
-            <Button variant="ghost">Popover</Button>
+          <Popover title="字段说明" content="超时后节点回到失败状态。">
+            <Button variant="ghost">气泡卡片</Button>
           </Popover>
         </div>
         <ContextMenu
           className="context-zone"
           entries={[
             { kind: "item", value: "copy", label: "复制 MAC", shortcut: "⌘C" },
-            { kind: "item", value: "arm", label: "Arm" },
+            { kind: "item", value: "arm", label: "武装" },
           ]}
           onSelect={(value) => {
             setLastAction(`右键 ${value}`);
@@ -264,7 +264,7 @@ export function Gallery() {
       </Section>
 
       <Section title="数据">
-        <DataTable id="gallery" label="样例节点" rows={ROWS} rowKey={(row) => row.id} columns={COLUMNS} selectable searchText={(row) => `${row.host} ${row.mac}`} filter={{ label: "状态", options: [{ value: "Ready", label: "Ready" }, { value: "Installing", label: "Installing" }, { value: "Failed", label: "Failed" }], match: (row, value) => row.state === value }} />
+        <DataTable id="gallery" label="样例节点" rows={ROWS} rowKey={(row) => row.id} columns={COLUMNS} selectable searchText={(row) => `${row.host} ${row.mac}`} filter={{ label: "状态", options: [{ value: "就绪", label: "就绪" }, { value: "安装中", label: "安装中" }, { value: "失败", label: "失败" }], match: (row, value) => row.state === value }} />
         <Grid cols={3}>
           <Card>
             <Progress label="下载" value={62} />
@@ -296,11 +296,11 @@ export function Gallery() {
           <Alert tone="info" title="信息">后台出现新版本。</Alert>
           <Alert tone="success" title="成功">哈希链校验通过。</Alert>
           <Alert tone="warn" title="警告">资产 ABI 未对齐。</Alert>
-          <Alert tone="danger" title="错误">bootnet 冲突。</Alert>
+          <Alert tone="danger" title="错误">引导网络冲突。</Alert>
         </Grid>
       </Section>
 
-      <Dialog open={dialog} onOpenChange={setDialog} title="新建 Profile" description="填写名称后保存。" footer={<Button variant="primary" onClick={() => { setDialog(false); setLastAction("对话框保存"); }}>保存</Button>}>
+      <Dialog open={dialog} onOpenChange={setDialog} title="新建装机配置" description="填写名称后保存。" footer={<Button variant="primary" onClick={() => { setDialog(false); setLastAction("对话框保存"); }}>保存</Button>}>
         <Field label="名称">
           <Input data-testid="dialog-input" />
         </Field>

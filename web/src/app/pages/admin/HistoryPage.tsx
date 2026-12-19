@@ -14,7 +14,7 @@ import { AsyncView } from "../../AsyncView";
 import { errorText, useAction, useHistory, useRole } from "../../data";
 import { DiffContent } from "../configs/shared";
 
-const KIND_LABEL: Record<string, string> = { profile: "Profile", init_plan: "初始化计划", boot_network: "引导网络", dhcp_rules: "DHCP 规则", timeouts: "装机超时", node_spec: "节点规格", boot_menu: "手动引导菜单" };
+const KIND_LABEL: Record<string, string> = { profile: "装机配置", init_plan: "初始化计划", boot_network: "引导网络", dhcp_rules: "DHCP 规则", timeouts: "装机超时", node_spec: "节点规格", boot_menu: "手动引导菜单" };
 const keyOf = (row: HistoryRow) => `${row.kind}:${String(row.object_id)}:${String(row.version)}`;
 
 function CompareDialog({ pair, onClose }: { pair: [HistoryRow, HistoryRow] | null; onClose: () => void }) {
@@ -57,7 +57,7 @@ export function HistoryPage() {
   const object = params.get("object") ?? "";
   return (
     <Section title="配置历史" description="所有配置对象的版本；勾选同一对象的两个版本即可对比。">
-      <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "暂无配置版本", description: "新建 Profile、初始化计划或引导网络后在这里查看历史。" }}>
+      <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "暂无历史版本", description: "" }}>
         {(rows) => (
           <DataTable<HistoryRow>
             id="history"

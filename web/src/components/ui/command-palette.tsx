@@ -2,8 +2,8 @@
 // 外壳（遮罩、焦点陷阱、ESC）用 Ark Dialog；列表为 combobox + listbox 模式（aria-activedescendant），↑↓ 移动高亮、Enter 执行。
 import { Dialog as ArkDialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
-import { Search } from "lucide-react";
-import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Search, X } from "lucide-react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "../../lib/cx";
 
 export interface Command {
@@ -24,6 +24,7 @@ export function filterCommands(commands: readonly Command[], query: string): Com
 export function CommandPalette({ open, onOpenChange, commands }: { open: boolean; onOpenChange: (open: boolean) => void; commands: readonly Command[] }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const items = useMemo(() => filterCommands(commands, query), [commands, query]);
   const current = Math.min(active, Math.max(0, items.length - 1));
@@ -53,6 +54,7 @@ export function CommandPalette({ open, onOpenChange, commands }: { open: boolean
 
   return (
     <ArkDialog.Root
+      initialFocusEl={() => inputRef.current}
       open={open}
       onOpenChange={(details) => {
         if (details.open) onOpenChange(true);
@@ -60,13 +62,14 @@ export function CommandPalette({ open, onOpenChange, commands }: { open: boolean
       }}
     >
       <Portal>
-        <ArkDialog.Backdrop className="ui-backdrop" />
+        <ArkDialog.Backdrop className="ui-backdrop ui-backdrop-enter" />
         <ArkDialog.Positioner className="dialog-positioner cmd-positioner">
-          <ArkDialog.Content className="cmd-dialog" aria-label="命令面板">
+          <ArkDialog.Content className="cmd-dialog ui-modal-enter" aria-label="命令面板">
             <ArkDialog.Title className="sr-only">命令面板</ArkDialog.Title>
             <div className="cmd-input-wrap">
               <Search size={16} aria-hidden="true" />
               <input
+                ref={inputRef}
                 role="combobox"
                 aria-expanded="true"
                 aria-controls={listId}
@@ -81,7 +84,9 @@ export function CommandPalette({ open, onOpenChange, commands }: { open: boolean
                 }}
                 onKeyDown={onKeyDown}
               />
-              <kbd>ESC</kbd>
+              <button type="button" className="icon-btn cmd-close" aria-label="关闭" onClick={close}>
+                <X size={15} aria-hidden="true" />
+              </button>
             </div>
             <ul className="cmd-list" id={listId} role="listbox" aria-label="命令">
               {items.length === 0 && <li className="cmd-empty muted-text">没有匹配的命令</li>}
@@ -114,6 +119,19 @@ export function CommandPalette({ open, onOpenChange, commands }: { open: boolean
                 );
               })}
             </ul>
+            <div className="cmd-footer row-between muted-text" aria-hidden="true">
+              <span className="cmd-footer-hints row-gap">
+                <span className="cmd-footer-hint">
+                  <kbd>↑↓</kbd> 切换
+                </span>
+                <span className="cmd-footer-hint">
+                  <kbd>↵</kbd> 执行
+                </span>
+              </span>
+              <span className="cmd-footer-hint">
+                <kbd>ESC</kbd> 关闭
+              </span>
+            </div>
           </ArkDialog.Content>
         </ArkDialog.Positioner>
       </Portal>

@@ -1,4 +1,4 @@
-// 设置（step-12 §3.10）：我的账户（改密、会话、API Token）、用户管理（admin）、装机超时、启动配置（只读）、外观。
+// 设置（step-12 §3.10）：我的账户（改密、会话、API 令牌）、用户管理（管理员）、装机超时、启动配置（只读）、外观。
 import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { CopyButton } from "../../../components/ui/code";
@@ -25,6 +25,7 @@ const ROLES = [
 ];
 const SCOPES = ["read", "operate", "admin"] as const;
 type Scope = (typeof SCOPES)[number];
+const SCOPE_LABEL: Record<string, string> = { read: "只读", operate: "操作", admin: "管理" };
 
 function allowedScopes(role: UserRole | null): readonly Scope[] {
   if (role === "admin") return SCOPES;
@@ -36,7 +37,7 @@ function Sessions() {
   const query = useSessions();
   const { perform } = useAction();
   return (
-    <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "没有活动会话", description: "" }}>
+    <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "暂无活动会话", description: "" }}>
       {(rows) => (
         <DataTable<SessionInfo>
           id="sessions"
@@ -86,24 +87,24 @@ function Tokens() {
         setOpen(true);
       }}
     >
-      创建 Token
+      创建令牌
     </Button>
   );
   return (
     <>
-      <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "还没有 API Token", description: "Token 用于脚本访问管理 API。", action: createButton }}>
+      <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "暂无 API 令牌", description: "用于脚本访问管理 API。", action: createButton }}>
         {(rows) => (
           <DataTable<TokenInfo>
             id="tokens"
-            label="API Token"
+            label="API 令牌"
             rows={rows}
             rowKey={(row) => String(row.id)}
-            searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.join(" ")}`}
+            searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
             primaryAction={createButton}
             columns={[
               { id: "name", header: "名称", cell: (row) => row.name, hideable: false },
               { id: "prefix", header: "前缀", cell: (row) => row.prefix ?? "—", data: true },
-              { id: "scopes", header: "作用域", cell: (row) => row.scopes.join(", ") },
+              { id: "scopes", header: "作用域", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
               { id: "expires", header: "过期时间", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
             ]}
             rowMenu={() => [{ kind: "item", value: "revoke", label: "吊销", danger: true }]}
@@ -118,7 +119,7 @@ function Tokens() {
         onOpenChange={(value) => {
           if (!value) close();
         }}
-        title="创建 API Token"
+        title="创建 API 令牌"
         footer={
           created === null ? (
             <>
@@ -158,7 +159,7 @@ function Tokens() {
               {availableScopes.map((scope) => (
                 <Checkbox
                   key={scope}
-                  label={scope}
+                  label={SCOPE_LABEL[scope] ?? scope}
                   checked={activeScopes.includes(scope)}
                   onChange={(checked) => {
                     setScopes(checked ? [...activeScopes, scope] : activeScopes.filter((item) => item !== scope));
@@ -170,10 +171,10 @@ function Tokens() {
           </div>
         ) : (
           <div className="page-stack">
-            <Alert tone="warn" title="只显示这一次">关闭后无法再次查看，请立即复制保存。</Alert>
+            <Alert tone="warn" title="令牌已创建">仅显示一次，关闭后不可查看。</Alert>
             <div className="row-gap">
               <code className="mono token-once">{created}</code>
-              <CopyButton value={created} label="复制 Token" />
+              <CopyButton value={created} label="复制令牌" />
             </div>
           </div>
         )}
@@ -184,7 +185,7 @@ function Tokens() {
           if (!value) setRevoke(null);
         }}
         title={`吊销 ${revoke?.name ?? ""}`}
-        description="吊销后使用该 Token 的脚本立即失效。"
+        description="吊销后使用该令牌的脚本立即失效。"
         confirmLabel="吊销"
         busy={busy}
         onConfirm={() => {
@@ -304,10 +305,10 @@ function Users() {
 }
 
 const TIMEOUTS = [
-  { key: "arm_secs", label: "等待引导（Armed）", fallback: 7200 },
-  { key: "install_secs", label: "安装（Installing）", fallback: 5400 },
-  { key: "firstboot_secs", label: "首次启动（Installed）", fallback: 1800 },
-  { key: "configure_secs", label: "初始化（Configuring）", fallback: 3600 },
+  { key: "arm_secs", label: "等待引导（已武装）", fallback: 7200 },
+  { key: "install_secs", label: "安装（安装中）", fallback: 5400 },
+  { key: "firstboot_secs", label: "首次启动（已安装）", fallback: 1800 },
+  { key: "configure_secs", label: "初始化（初始化中）", fallback: 3600 },
 ] as const;
 
 function Timeouts() {
@@ -405,7 +406,7 @@ function Account({ me }: { me: Me }) {
             setEditorOpen(true);
           }}
         >
-          打开主题编辑器
+          主题设置
         </Button>
       </Section>
     </div>

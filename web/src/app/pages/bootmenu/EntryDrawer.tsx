@@ -53,7 +53,7 @@ function KernelFields({ kind, errors, onChange }: { kind: Extract<EntryKind, { t
       <Field label="内核命令行" hint="只允许字母、数字、空格与 . _ , : = / + @ % ~ -" {...(errors["cmdline"] === undefined ? {} : { error: errors["cmdline"] })}>
         <Textarea className="mono" rows={3} value={kind.cmdline} onChange={(event) => { onChange({ ...kind, cmdline: event.target.value }); }} />
       </Field>
-      <Switch label="把 ISO 打包进 initrd（PVE 安装器需要）" checked={kind.embed_iso} onChange={(checked) => { onChange({ ...kind, embed_iso: checked, iso_name: checked ? kind.iso_name ?? "proxmox.iso" : null }); }} />
+      <Switch label="把 ISO 打包进 initrd（Proxmox VE 安装器需要）" checked={kind.embed_iso} onChange={(checked) => { onChange({ ...kind, embed_iso: checked, iso_name: checked ? kind.iso_name ?? "proxmox.iso" : null }); }} />
       {kind.embed_iso && (
         <>
           <Field label="initrd 内 ISO 文件名">

@@ -79,7 +79,7 @@ function LogTab({ events }: { events: EventDetail[] }) {
       const body = typeof payload.log_tail === "string" ? payload.log_tail : JSON.stringify(event.payload, null, 2);
       return `# ${event.kind} ${fmtTime(event.at)}\n${body}`;
     });
-  if (lines.length === 0) return <p className="muted-text">没有失败上报或 agent 日志</p>;
+  if (lines.length === 0) return <p className="muted-text">暂无失败上报或代理日志</p>;
   return <CodeBlock label="装机日志" code={lines.join("\n\n")} />;
 }
 
@@ -267,7 +267,7 @@ function SessionTab({ node, sessionId }: { node: NodeRow; sessionId: string | nu
     queryFn: () => api<SessionDetail>(`/nodes/${String(node.id)}/sessions/${sessionId ?? ""}`),
     enabled: sessionId !== null,
   });
-  if (sessionId === null) return <p className="muted-text">节点还没有会话</p>;
+  if (sessionId === null) return <p className="muted-text">暂无会话</p>;
   const data = detail.data;
   if (data === undefined) return <p className="muted-text">加载中…</p>;
   return (

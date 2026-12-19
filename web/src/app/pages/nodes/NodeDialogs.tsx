@@ -290,7 +290,7 @@ export function SpecFields({
           <span className="row-gap">
             {noProfiles && (
               <Link to="/profiles" className="ui-btn ui-btn-outline ui-btn-sm">
-                装机 Profile
+                装机配置
               </Link>
             )}
             {noPlans && (
@@ -424,7 +424,7 @@ export function SpecFields({
       )}
       <div className="field-grid">
         <Select
-          label="装机 Profile"
+          label="装机配置"
           disabled={disabled}
           options={options(profiles.data)}
           value={draft.profileId === "" ? null : draft.profileId}
@@ -532,9 +532,9 @@ export function ImportDialog({ open, onOpenChange, known, onPick }: { open: bool
   const seen = new Map<string, Observation>();
   for (const item of observations.data ?? []) if (!known.includes(item.mac) && item.mac !== "" && !seen.has(item.mac)) seen.set(item.mac, item);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="从观测导入" description="bootnet 看到但尚未登记的 MAC。">
+    <Dialog open={open} onOpenChange={onOpenChange} title="从观测导入" description="引导网络观测到但尚未登记的 MAC。">
       {seen.size === 0 ? (
-        <p className="muted-text">没有未登记的 MAC</p>
+        <p className="muted-text">暂无未登记的 MAC</p>
       ) : (
         <ul className="list-plain list-divided">
           {[...seen.values()].map((item) => (
@@ -561,12 +561,12 @@ export function ImportDialog({ open, onOpenChange, known, onPick }: { open: bool
 export type Pending = { kind: "arm" | "disarm" | "rearm" | "deploy" | "eject" | "reset" | "delete"; nodes: NodeRow[] } | null;
 
 const TITLES: Record<NonNullable<Pending>["kind"], string> = {
-  arm: "确认 arm",
-  disarm: "确认 disarm",
+  arm: "确认武装",
+  disarm: "确认取消武装",
   rearm: "重新装机",
   deploy: "Redfish 部署",
   eject: "弹出虚拟介质",
-  reset: "重置为 Idle",
+  reset: "重置为空闲",
   delete: "删除节点",
 };
 
@@ -587,6 +587,7 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
   const nodes = pending?.nodes ?? [];
   const single = nodes.length === 1 ? nodes[0] : undefined;
   const needsName = kind === "rearm" || kind === "delete";
+  const actionLabel = TITLES[kind].replace(/^确认\s*/u, "");
   const confirm = async () => {
     for (const node of nodes) {
       if (kind === "delete") {
@@ -598,8 +599,8 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
         });
       } else {
         await perform({
-          success: `${node.hostname}：${TITLES[kind]}完成`,
-          failure: `${node.hostname}：${TITLES[kind]}失败`,
+          success: `${node.hostname}：${actionLabel}完成`,
+          failure: `${node.hostname}：${actionLabel}失败`,
           invalidate: [["nodes"], ["overview"]],
           run: () => api(`/nodes/${String(node.id)}/${PATHS[kind]}`, { method: "POST", body: needsName ? { confirmation: typed } : {} }),
         });
@@ -619,7 +620,7 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
       }}
       title={TITLES[kind]}
       description={single === undefined ? `将对 ${String(nodes.length)} 个节点执行此操作。` : `目标：${single.hostname}（${single.mac}）`}
-      confirmLabel={kind === "delete" ? "删除" : kind === "rearm" ? "重新装机" : TITLES[kind].replace("确认 ", "")}
+      confirmLabel={kind === "delete" ? "删除" : kind === "rearm" ? "重新装机" : actionLabel}
       busy={busy}
       confirmDisabled={needsName && (single === undefined || typed !== single.hostname)}
       onConfirm={() => {

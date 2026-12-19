@@ -6,21 +6,22 @@ import { fmtTime, shortSha, stateLabel } from "../../lib/format";
 import type { AssetsView, BootnetStatus, Overview } from "../../lib/types";
 import { AsyncView } from "../AsyncView";
 import { useAssets, useBootnetStatus, useOverview } from "../data";
+import { bootnetModeLabel } from "./bootnet/dhcp-form";
 
 const ASSET_KINDS = [
   { kind: "ipxe_undionly", label: "iPXE BIOS（undionly.kpxe）" },
   { kind: "ipxe_efi_x64", label: "iPXE UEFI（ipxe.efi）" },
   { kind: "ipxe_snponly_x64", label: "iPXE UEFI（snponly.efi）" },
-  { kind: "debian_netboot_amd64", label: "Debian netboot" },
+  { kind: "debian_netboot_amd64", label: "Debian 网络引导" },
   { kind: "debian_firmware_cpio", label: "Debian 非自由固件" },
 ];
 
 const COUNTERS: { key: string; label: string; tone: "outline" | "neutral" | "warn" | "success" | "danger"; states: string[] }[] = [
-  { key: "idle", label: "Idle", tone: "outline", states: ["idle"] },
-  { key: "armed", label: "Armed", tone: "neutral", states: ["armed"] },
+  { key: "idle", label: stateLabel("idle"), tone: "outline", states: ["idle"] },
+  { key: "armed", label: stateLabel("armed"), tone: "neutral", states: ["armed"] },
   { key: "active", label: "进行中", tone: "warn", states: ["installing", "installed", "configuring"] },
-  { key: "ready", label: "Ready", tone: "success", states: ["ready"] },
-  { key: "failed", label: "Failed", tone: "danger", states: ["failed"] },
+  { key: "ready", label: stateLabel("ready"), tone: "success", states: ["ready"] },
+  { key: "failed", label: stateLabel("failed"), tone: "danger", states: ["failed"] },
 ];
 
 /** 近 30 天：无装机记录的日子标为 empty。 */
@@ -55,7 +56,7 @@ function BootnetCard({ status }: { status: BootnetStatus | null | undefined }) {
           </Badge>
         </dd>
         <dt>模式</dt>
-        <dd>{beat?.mode ?? "—"}</dd>
+        <dd>{bootnetModeLabel(beat?.mode)}</dd>
         <dt>指令版本</dt>
         <dd className="tabular">{status?.rev ?? "—"}</dd>
         <dt>最近心跳</dt>

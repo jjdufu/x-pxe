@@ -21,12 +21,12 @@ const DELETABLE_STATES = new Set(["idle", "ready", "failed"]);
 
 function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean }): MenuEntry[] {
   return [
-    { kind: "item", value: "arm", label: "arm", disabled: !role.canOperate || !canArm(node) },
-    { kind: "item", value: "disarm", label: "disarm", disabled: !role.canOperate || !canDisarm(node) },
+    { kind: "item", value: "arm", label: "武装", disabled: !role.canOperate || !canArm(node) },
+    { kind: "item", value: "disarm", label: "取消武装", disabled: !role.canOperate || !canDisarm(node) },
     { kind: "item", value: "rearm", label: "重新装机", danger: true, disabled: !role.canOperate || node.state !== "ready" },
     { kind: "item", value: "deploy", label: "Redfish 部署", danger: true, disabled: !role.canOperate || node.channel.type !== "redfish" || node.state !== "armed" },
     { kind: "item", value: "eject", label: "弹出介质", disabled: !role.canOperate || node.channel.type !== "redfish" },
-    { kind: "item", value: "reset", label: "重置为 Idle", disabled: !role.canOperate || node.state !== "failed" },
+    { kind: "item", value: "reset", label: "重置为空闲", disabled: !role.canOperate || node.state !== "failed" },
     { kind: "divider", value: "d1" },
     { kind: "item", value: "copy", label: "复制 MAC" },
     { kind: "item", value: "open", label: "打开详情", shortcut: "Enter" },
@@ -74,7 +74,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
     }
   };
 
-  // 命令面板 “arm <主机名>” 跳转：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
+  // 命令面板 “武装 <主机名>” 跳转：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
   const action = params.get("action");
   const shown: Pending = pending ?? (action === "arm" && openNode !== undefined ? { kind: "arm", nodes: [openNode] } : null);
 
@@ -90,7 +90,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
     { id: "mac", header: "MAC", cell: (row) => row.mac, sortValue: (row) => row.mac, data: true },
     { id: "channel", header: "通道", cell: (row) => <Badge tone="outline">{row.channel.type === "redfish" ? "Redfish" : "LAN"}</Badge> },
     { id: "firmware", header: "固件", cell: (row) => row.firmware.toUpperCase() },
-    { id: "profile", header: "Profile", cell: (row) => names.get(`p${String(row.profile_id)}`) ?? `#${String(row.profile_id)}` },
+    { id: "profile", header: "装机配置", cell: (row) => names.get(`p${String(row.profile_id)}`) ?? `#${String(row.profile_id)}` },
     { id: "plan", header: "初始化计划", cell: (row) => names.get(`i${String(row.init_plan_id)}`) ?? `#${String(row.init_plan_id)}` },
     { id: "state", header: "状态", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state, hideable: false },
     { id: "deadline", header: "截止", cell: (row) => <Countdown deadline={row.deadline_at} />, data: true },
@@ -114,7 +114,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
     <>
       {rows.length === 0 ? (
         <EmptyState
-          title="还没有节点"
+          title="暂无节点"
           description="登记第一台目标机后，它会出现在这里。"
           {...(role.canOperate
             ? {
@@ -186,7 +186,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                         setPending({ kind: "arm", nodes: selected.filter(canArm) });
                       }}
                     >
-                      批量 arm ({selected.filter(canArm).length})
+                      批量武装 ({selected.filter(canArm).length})
                     </Button>
                     <Button
                       size="sm"
@@ -196,7 +196,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                         setPending({ kind: "disarm", nodes: selected.filter(canDisarm) });
                       }}
                     >
-                      批量 disarm ({selected.filter(canDisarm).length})
+                      批量取消武装 ({selected.filter(canDisarm).length})
                     </Button>
                   </>
                 ),

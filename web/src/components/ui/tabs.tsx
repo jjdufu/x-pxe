@@ -3,6 +3,7 @@ import { SegmentGroup } from "@ark-ui/react/segment-group";
 import { Tabs as ArkTabs } from "@ark-ui/react/tabs";
 import { ToggleGroup as ArkToggleGroup } from "@ark-ui/react/toggle-group";
 import type { ReactNode } from "react";
+import { cx } from "../../lib/cx";
 import type { Option } from "./select";
 
 export interface TabItem {
@@ -11,7 +12,19 @@ export interface TabItem {
   content: ReactNode;
 }
 
-export function Tabs({ items, value, onChange, label }: { items: readonly TabItem[]; value: string; onChange: (value: string) => void; label: string }) {
+export function Tabs({
+  items,
+  value,
+  onChange,
+  label,
+  variant = "underline",
+}: {
+  items: readonly TabItem[];
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  variant?: "underline" | "segmented";
+}) {
   return (
     <ArkTabs.Root
       value={value}
@@ -19,7 +32,7 @@ export function Tabs({ items, value, onChange, label }: { items: readonly TabIte
         onChange(details.value);
       }}
     >
-      <ArkTabs.List className="tabs-bar" aria-label={label}>
+      <ArkTabs.List className={cx("tabs-bar", variant === "segmented" ? "segmented" : "tabs-underline")} data-variant={variant} aria-label={label}>
         {items.map((item) => (
           <ArkTabs.Trigger key={item.value} value={item.value} className="tab-btn">
             {item.label}

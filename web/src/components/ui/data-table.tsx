@@ -222,7 +222,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
   return (
     <div className="data-table">
       <div className="table-toolbar row-between">
-        <div className="row-gap">
+        <div className="table-toolbar-left row-gap">
           {searchText !== undefined && (
             <label className="input-group table-search">
               <span className="input-addon">
@@ -270,7 +270,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
             </span>
           )}
         </div>
-        <div className="row-gap">
+        <div className="table-toolbar-right row-gap">
           {bulkActions?.(actionable)}
           {columnEntries.length > 0 && (
             <Menu
@@ -415,7 +415,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
             {!loading && visible.length === 0 && (
               <tr>
                 <td colSpan={shown.length + (canSelect ? 1 : 0) + (hasMenu ? 1 : 0)} className="table-empty">
-                  <span className="muted-text">没有匹配的行</span>
+                  <span className="muted-text">没有匹配的行</span>{" "}
                   <Button variant="ghost" size="sm" onClick={resetFilters}>
                     重置筛选
                   </Button>

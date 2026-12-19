@@ -20,9 +20,9 @@ export interface StoredTheme extends ThemePrefs {
 
 export const DEFAULT_THEME: ThemePrefs = {
   mode: "system",
-  gray: "zinc",
+  gray: "slate",
   radius: 6,
-  accent: { kind: "preset", name: "neutral" },
+  accent: { kind: "preset", name: "blue" },
 };
 
 function isAccent(value: unknown): value is AccentChoice {

@@ -86,7 +86,7 @@ export function issueMap(issues: readonly FieldIssue[] | undefined): Record<stri
   return out;
 }
 
-/** 顶部汇总：点击跳到对应字段。 */
+/** 顶部汇总：聚焦到对应字段。 */
 export function IssuesAlert({ issues, title = "校验未通过" }: { issues: readonly FieldIssue[]; title?: string }) {
   if (issues.length === 0) return null;
   return (

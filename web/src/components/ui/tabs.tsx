@@ -35,23 +35,37 @@ export function Tabs({ items, value, onChange, label }: { items: readonly TabIte
   );
 }
 
-export function Segmented({ options, value, onChange, label }: { options: readonly Option[]; value: string; onChange: (value: string) => void; label: string }) {
+export function Segmented({
+  options,
+  value,
+  onChange,
+  label,
+  hideLabel = false,
+}: {
+  options: readonly Option[];
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  hideLabel?: boolean;
+}) {
   return (
     <SegmentGroup.Root
-      className="tabs-bar segmented"
+      {...(hideLabel ? {} : { className: "form-field" })}
       value={value}
-      aria-label={label}
       onValueChange={(details) => {
         if (details.value !== null) onChange(details.value);
       }}
     >
-      {options.map((option) => (
-        <SegmentGroup.Item key={option.value} value={option.value} className="tab-btn">
-          <SegmentGroup.ItemText>{option.label}</SegmentGroup.ItemText>
-          <SegmentGroup.ItemControl />
-          <SegmentGroup.ItemHiddenInput />
-        </SegmentGroup.Item>
-      ))}
+      <SegmentGroup.Label className={hideLabel ? "sr-only" : "ui-label"}>{label}</SegmentGroup.Label>
+      <div className="tabs-bar segmented">
+        {options.map((option) => (
+          <SegmentGroup.Item key={option.value} value={option.value} className="tab-btn">
+            <SegmentGroup.ItemText>{option.label}</SegmentGroup.ItemText>
+            <SegmentGroup.ItemControl />
+            <SegmentGroup.ItemHiddenInput />
+          </SegmentGroup.Item>
+        ))}
+      </div>
     </SegmentGroup.Root>
   );
 }

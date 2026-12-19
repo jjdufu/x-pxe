@@ -1,5 +1,5 @@
 // 总览（step-12 §3.2）：状态计数、引导网络健康、资产就绪、近 30 天装机结果、最近事件。
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Alert, Badge, Timeline, Tracker, type TrackerDay } from "../../components/ui/feedback";
 import { Card, CardLabel, Section } from "../../components/ui/layout";
 import { fmtTime, shortSha, stateLabel } from "../../lib/format";
@@ -12,6 +12,7 @@ const ASSET_KINDS = [
   { kind: "ipxe_efi_x64", label: "iPXE UEFI（ipxe.efi）" },
   { kind: "ipxe_snponly_x64", label: "iPXE UEFI（snponly.efi）" },
   { kind: "debian_netboot_amd64", label: "Debian netboot" },
+  { kind: "debian_firmware_cpio", label: "Debian 非自由固件" },
 ];
 
 const COUNTERS: { key: string; label: string; tone: "outline" | "neutral" | "warn" | "success" | "danger"; states: string[] }[] = [
@@ -22,14 +23,15 @@ const COUNTERS: { key: string; label: string; tone: "outline" | "neutral" | "war
   { key: "failed", label: "Failed", tone: "danger", states: ["failed"] },
 ];
 
-/** 近 30 天：没有装机的日子记为正常。 */
+/** 近 30 天：无装机记录的日子标为 empty。 */
 export function trackerDays(outcomes: Overview["outcomes"], now: number): TrackerDay[] {
   const byDay = new Map(outcomes.map((item) => [item.day, item]));
   return Array.from({ length: 30 }, (_, index) => {
     const date = new Date((now - (29 - index) * 86_400) * 1000).toISOString().slice(0, 10);
     const day = byDay.get(date);
     const total = (day?.ready ?? 0) + (day?.failed ?? 0);
-    const ratio = total === 0 ? 1 : (day?.ready ?? 0) / total;
+    if (total === 0) return { date, ratio: 0, status: "empty" };
+    const ratio = (day?.ready ?? 0) / total;
     return { date, ratio, status: ratio === 1 ? "ok" : ratio === 0 ? "down" : "degraded" };
   });
 }
@@ -42,7 +44,7 @@ function BootnetCard({ status }: { status: BootnetStatus | null | undefined }) {
       <CardLabel>引导网络</CardLabel>
       {conflicts.length > 0 && (
         <Alert tone="danger" title="现网存在冲突的 DHCP 服务器">
-          {conflicts.join("、")}，<a href="/boot-network">前往引导网络页处理</a>
+          {conflicts.join("、")}，<Link to="/boot-network" className="ui-link">前往引导网络页处理</Link>
         </Alert>
       )}
       <dl className="kv">
@@ -94,7 +96,7 @@ function OverviewBody({ data }: { data: Overview }) {
     states.reduce((sum, state) => sum + (data.states.by_state[state as keyof Overview["states"]["by_state"]] ?? 0), 0);
   return (
     <div className="page-stack">
-      <div className="grid-4">
+      <div className="grid-5">
         {COUNTERS.map((counter) => (
           <button
             key={counter.key}

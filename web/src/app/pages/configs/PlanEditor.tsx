@@ -85,7 +85,7 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
               <Select label="模块" value={info.id} onChange={setSelected} options={catalog.modules.map((item) => ({ value: item.id, label: `${String(item.order)}. ${item.title}` }))} />
             </div>
             <div className="editor-3col">
-              <nav className="module-list" aria-label="模块">
+              <nav className="module-list desktop" aria-label="模块">
                 {catalog.modules.map((item) => {
                   const slot = slotOf(doc, item);
                   return (
@@ -102,7 +102,7 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                         <span>{item.title}</span>
                         <span className={cx("status-dot", hasError(item.id) ? "is-danger" : slot.enabled ? "is-success" : "is-muted")} aria-hidden="true" />
                       </button>
-                      <Switch label={`启用 ${item.title}`} checked={slot.enabled} onChange={(value) => { update(["modules", item.id, "enabled"], value); }} />
+                      <Switch hideLabel label={`启用 ${item.title}`} checked={slot.enabled} onChange={(value) => { update(["modules", item.id, "enabled"], value); }} />
                     </div>
                   );
                 })}
@@ -117,8 +117,9 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                 <div className="field-grid">
                   <Switch label="失败后继续" checked={slotOf(doc, info).continue_on_error} onChange={(value) => { update(["modules", info.id, "continue_on_error"], value); }} />
                   <NumberField
-                    label={`超时（0 = 默认 ${String(info.default_timeout_s)} 秒）`}
+                    label="超时"
                     unit="秒"
+                    hint={`0 表示使用默认 ${String(info.default_timeout_s)} 秒`}
                     min={0}
                     max={86400}
                     value={slotOf(doc, info).timeout_s ?? 0}

@@ -30,7 +30,7 @@ describe("selectAllState", () => {
 describe("DataTable 全选与半选", () => {
   it("全选只作用于过滤后的可见行，过滤变化立即重算，隐藏的已选行保持选中", async () => {
     const user = userEvent.setup();
-    render(<DataTable id="t1" label="节点" rows={ROWS} rowKey={(item) => item.id} columns={COLUMNS} searchText={(item) => item.host} />);
+    render(<DataTable id="t1" label="节点" rows={ROWS} rowKey={(item) => item.id} columns={COLUMNS} searchText={(item) => item.host} selectable />);
     await user.click(row("3"));
     expect(header().indeterminate).toBe(true);
     expect(screen.getByText(/已选 1 行/u)).toBeTruthy();
@@ -61,9 +61,25 @@ describe("DataTable 全选与半选", () => {
     const table = screen.getByRole("table", { name: "节点" });
     expect(within(table).getAllByRole("row")).toHaveLength(5);
     unmount();
-    render(<DataTable id="t3" label="节点" rows={ROWS} rowKey={(item) => item.id} columns={COLUMNS} searchText={(item) => item.host} />);
+    render(<DataTable id="t3" label="节点" rows={ROWS} rowKey={(item) => item.id} columns={COLUMNS} searchText={(item) => item.host} selectable />);
     await user.type(screen.getByRole("searchbox", { name: "搜索节点" }), "zzz");
     await user.click(screen.getByRole("button", { name: "重置筛选" }));
     expect(screen.getAllByRole("checkbox")).toHaveLength(4);
+  });
+
+  it("未传 searchText 隐藏搜索框，未传 selectable 且无 bulkActions 隐藏复选框列，列菜单忽略空表头", async () => {
+    const user = userEvent.setup();
+    const columns: Column<Row>[] = [
+      { id: "host", header: "主机名", cell: (item) => item.host },
+      { id: "flag", header: "   ", cell: () => "当前" },
+    ];
+    render(<DataTable id="t4" label="只读表" rows={ROWS} rowKey={(item) => item.id} columns={columns} />);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/已选/u)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "显示列" }));
+    const items = await screen.findAllByRole("menuitemcheckbox");
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain("主机名");
   });
 });

@@ -11,11 +11,11 @@ import { Card, CardLabel, Section } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
-import type { Me, SessionInfo, SystemInfo, TokenInfo, UserSummary } from "../../../lib/types";
+import type { Me, SessionInfo, SystemInfo, TokenInfo, UserRole, UserSummary } from "../../../lib/types";
 import { useTheme } from "../../../theme/ThemeProvider";
 import { AsyncView } from "../../AsyncView";
 import { PasswordForm } from "../../PasswordForm";
-import { useAction, useMe, useSessions, useSystemInfo, useTokens, useUsers } from "../../data";
+import { useAction, useMe, useRole, useSessions, useSystemInfo, useTokens, useUsers } from "../../data";
 import { SingletonSave, useSingleton } from "../configs/singleton";
 
 const ROLES = [
@@ -24,6 +24,13 @@ const ROLES = [
   { value: "viewer", label: "只读" },
 ];
 const SCOPES = ["read", "operate", "admin"] as const;
+type Scope = (typeof SCOPES)[number];
+
+function allowedScopes(role: UserRole | null): readonly Scope[] {
+  if (role === "admin") return SCOPES;
+  if (role === "operator") return ["read", "operate"];
+  return ["read"];
+}
 
 function Sessions() {
   const query = useSessions();
@@ -36,11 +43,12 @@ function Sessions() {
           label="活动会话"
           rows={rows}
           rowKey={(row) => row.key}
+          searchText={(row) => `${row.ip} ${row.user_agent}`}
           columns={[
             { id: "ip", header: "IP", cell: (row) => row.ip, data: true, hideable: false },
             { id: "ua", header: "客户端", cell: (row) => <span className="truncate-cell">{row.user_agent}</span> },
             { id: "seen", header: "最近活动", cell: (row) => fmtTime(row.last_seen_at), sortValue: (row) => row.last_seen_at, data: true },
-            { id: "current", header: "", cell: (row) => (row.current ? <Badge tone="success">当前</Badge> : null) },
+            { id: "current", header: "", cell: (row) => (row.current ? <Badge tone="success">当前</Badge> : null), hideable: false },
           ]}
           rowMenu={(row) => [{ kind: "item", value: "revoke", label: "注销", danger: true, disabled: row.current }]}
           onRowMenu={(row) => {
@@ -54,6 +62,8 @@ function Sessions() {
 
 function Tokens() {
   const query = useTokens();
+  const { role } = useRole();
+  const availableScopes = allowedScopes(role);
   const { perform, busy } = useAction();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -61,6 +71,7 @@ function Tokens() {
   const [ttl, setTtl] = useState(90);
   const [created, setCreated] = useState<string | null>(null);
   const [revoke, setRevoke] = useState<TokenInfo | null>(null);
+  const activeScopes = scopes.filter((scope): scope is Scope => (availableScopes as readonly string[]).includes(scope));
   const close = () => {
     setOpen(false);
     setCreated(null);
@@ -87,6 +98,7 @@ function Tokens() {
             label="API Token"
             rows={rows}
             rowKey={(row) => String(row.id)}
+            searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.join(" ")}`}
             primaryAction={createButton}
             columns={[
               { id: "name", header: "名称", cell: (row) => row.name, hideable: false },
@@ -109,17 +121,22 @@ function Tokens() {
         title="创建 API Token"
         footer={
           created === null ? (
-            <Button
-              variant="primary"
-              disabled={busy || name.trim() === "" || scopes.length === 0}
-              onClick={() => {
-                void perform({ success: "已创建", failure: "创建失败", invalidate: [["me", "tokens"]], run: () => api<{ token: string }>("/me/tokens", { method: "POST", body: { name: name.trim(), scopes, ttl_days: ttl } }) }).then((reply) => {
-                  if (reply !== undefined) setCreated(reply.token);
-                });
-              }}
-            >
-              创建
-            </Button>
+            <>
+              <Button variant="outline" onClick={close}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy || name.trim() === "" || activeScopes.length === 0}
+                onClick={() => {
+                  void perform({ success: "已创建", failure: "创建失败", invalidate: [["me", "tokens"]], run: () => api<{ token: string }>("/me/tokens", { method: "POST", body: { name: name.trim(), scopes: activeScopes, ttl_days: ttl } }) }).then((reply) => {
+                    if (reply !== undefined) setCreated(reply.token);
+                  });
+                }}
+              >
+                创建
+              </Button>
+            </>
           ) : (
             <Button variant="primary" onClick={close}>
               完成
@@ -138,13 +155,13 @@ function Tokens() {
               />
             </Field>
             <div className="row-gap" role="group" aria-label="作用域">
-              {SCOPES.map((scope) => (
+              {availableScopes.map((scope) => (
                 <Checkbox
                   key={scope}
                   label={scope}
-                  checked={scopes.includes(scope)}
+                  checked={activeScopes.includes(scope)}
                   onChange={(checked) => {
-                    setScopes(checked ? [...scopes, scope] : scopes.filter((item) => item !== scope));
+                    setScopes(checked ? [...activeScopes, scope] : activeScopes.filter((item) => item !== scope));
                   }}
                 />
               ))}
@@ -233,20 +250,30 @@ function Users() {
         onOpenChange={setOpen}
         title="新建用户"
         footer={
-          <Button
-            variant="primary"
-            disabled={busy || username.trim() === "" || password.length < 12}
-            onClick={() => {
-              void perform({ success: "已创建", failure: "创建失败", invalidate: [["users"]], run: () => api("/users", { method: "POST", body: { username: username.trim(), password, role } }) }).then((reply) => {
-                if (reply === undefined) return;
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
                 setOpen(false);
-                setUsername("");
-                setPassword("");
-              });
-            }}
-          >
-            创建
-          </Button>
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || username.trim() === "" || password.length < 12}
+              onClick={() => {
+                void perform({ success: "已创建", failure: "创建失败", invalidate: [["users"]], run: () => api("/users", { method: "POST", body: { username: username.trim(), password, role } }) }).then((reply) => {
+                  if (reply === undefined) return;
+                  setOpen(false);
+                  setUsername("");
+                  setPassword("");
+                });
+              }}
+            >
+              创建
+            </Button>
+          </>
         }
       >
         <div className="page-stack">
@@ -285,6 +312,7 @@ const TIMEOUTS = [
 
 function Timeouts() {
   const state = useSingleton("timeouts");
+  const { canOperate } = useRole();
   const doc = state.doc ?? Object.fromEntries(TIMEOUTS.map((item) => [item.key, item.fallback]));
   return (
     <Card>
@@ -301,6 +329,7 @@ function Timeouts() {
                 unit="分钟"
                 min={1}
                 max={1440}
+                disabled={!canOperate}
                 value={Math.round(secs / 60)}
                 onChange={(value) => {
                   state.setDoc({ ...doc, [item.key]: value * 60 });
@@ -309,9 +338,11 @@ function Timeouts() {
             );
           })}
         </div>
-        <div className="row-end">
-          <SingletonSave kind="timeouts" state={state} fallback={doc} />
-        </div>
+        {canOperate && (
+          <div className="row-end">
+            <SingletonSave kind="timeouts" state={state} fallback={doc} />
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -340,13 +371,16 @@ function StartupConfig({ info }: { info: SystemInfo }) {
 function Account({ me }: { me: Me }) {
   const system = useSystemInfo();
   const { setEditorOpen } = useTheme();
-  const admin = me.role === "admin";
+  const { isAdmin } = useRole();
+  const admin = isAdmin || me.role === "admin";
   return (
     <div className="page-stack">
       <Section title="我的账户" description={`${me.user.username} · ${ROLES.find((item) => item.value === me.role)?.label ?? me.role}`}>
         <Card>
           <CardLabel>修改密码</CardLabel>
-          <PasswordForm />
+          <div className="narrow-form">
+            <PasswordForm />
+          </div>
         </Card>
         <Sessions />
         <Tokens />

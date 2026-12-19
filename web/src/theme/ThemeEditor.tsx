@@ -166,19 +166,14 @@ export function ThemeEditor() {
       }
     >
       <div className="theme-editor">
-        <div className="form-field">
-          <span className="ui-label" id="theme-mode-label">
-            颜色模式
-          </span>
-          <Segmented
-            label="颜色模式"
-            options={MODE_OPTIONS}
-            value={prefs.mode}
-            onChange={(value) => {
-              setPrefs({ ...prefs, mode: value as ModeChoice });
-            }}
-          />
-        </div>
+        <Segmented
+          label="颜色模式"
+          options={MODE_OPTIONS}
+          value={prefs.mode}
+          onChange={(value) => {
+            setPrefs({ ...prefs, mode: value as ModeChoice });
+          }}
+        />
 
         <RadioCards
           label="灰阶"

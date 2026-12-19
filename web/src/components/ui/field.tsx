@@ -18,7 +18,11 @@ export function Field({ label, hint, error, required = false, children, classNam
     <ArkField.Root invalid={error !== undefined} required={required} className={cx("form-field", className)}>
       <ArkField.Label className="ui-label">
         {label}
-        {required && <span aria-hidden="true"> *</span>}
+        {required && (
+          <span className="ui-required" aria-hidden="true">
+            *
+          </span>
+        )}
       </ArkField.Label>
       {children}
       {hint !== undefined && error === undefined && <ArkField.HelperText className="ui-hint">{hint}</ArkField.HelperText>}

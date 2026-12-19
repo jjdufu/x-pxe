@@ -6,9 +6,11 @@ import { Field, Input } from "../components/ui/field";
 import { Dialog } from "../components/ui/dialog";
 import { notify } from "../components/ui/toast";
 import { api } from "../lib/api";
-import { errorText } from "./data";
+import { errorText, useMe } from "./data";
 
-export function PasswordForm({ onDone }: { onDone?: () => void }) {
+export function PasswordForm({ username, onDone }: { username?: string | undefined; onDone?: () => void }) {
+  const me = useMe();
+  const account = username ?? me.data?.user.username ?? "";
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -41,6 +43,7 @@ export function PasswordForm({ onDone }: { onDone?: () => void }) {
         void submit(event);
       }}
     >
+      <input type="text" name="username" autoComplete="username" value={account} readOnly hidden />
       <Field label="当前密码" required>
         <Input
           type="password"
@@ -81,10 +84,10 @@ export function PasswordForm({ onDone }: { onDone?: () => void }) {
 }
 
 /** 首次登录强制改密：不可关闭。 */
-export function ForcedPasswordDialog({ open }: { open: boolean }) {
+export function ForcedPasswordDialog({ open, username }: { open: boolean; username?: string | undefined }) {
   return (
     <Dialog open={open} onOpenChange={() => undefined} closable={false} title="请修改初始密码" description="首次登录必须先修改密码才能继续使用。">
-      <PasswordForm />
+      <PasswordForm username={username} />
     </Dialog>
   );
 }

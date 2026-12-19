@@ -9,9 +9,9 @@ import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
 import { fmtTime, stateLabel } from "../../../lib/format";
 import type { EventDetail, NodeRow, SessionDetail } from "../../../lib/types";
-import { useAction, useTimeline } from "../../data";
+import { useAction, useBmcs, useRole, useTimeline } from "../../data";
 import { Countdown, StateBadge } from "./common";
-import { draftOf, fieldErrors, SpecFields, specOf, type SpecDraft } from "./NodeDialogs";
+import { BMC_PROFILES, BmcFormDialog, draftOf, fieldErrors, SpecFields, specOf, type SpecDraft } from "./NodeDialogs";
 
 const FLOW = ["armed", "installing", "installed", "configuring", "ready"];
 const FLOW_LABELS = FLOW.map(stateLabel);
@@ -88,6 +88,7 @@ function SpecTab({ node }: { node: NodeRow }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const spec = useQuery({ queryKey: ["nodes", node.id, "spec"], queryFn: () => api<{ version: { version: number } }>(`/nodes/${String(node.id)}/spec`) });
   const { perform, busy } = useAction();
+  const { canOperate } = useRole();
   const editable = ["idle", "ready", "failed"].includes(node.state);
   const save = async () => {
     let failure: unknown = null;
@@ -113,12 +114,12 @@ function SpecTab({ node }: { node: NodeRow }) {
           装机结束后才能修改规格。
         </Alert>
       )}
-      <SpecFields draft={draft} onChange={setDraft} locked errors={errors} />
-      <div className="row-gap">
+      <SpecFields draft={draft} onChange={setDraft} locked disabled={!editable || !canOperate} errors={errors} />
+      <div className="row-between">
         <span className="muted-text tabular">规格版本 v{spec.data?.version.version ?? "—"}</span>
         <Button
           variant="primary"
-          disabled={!editable || busy}
+          disabled={!editable || !canOperate || busy}
           onClick={() => {
             void save();
           }}
@@ -128,12 +129,6 @@ function SpecTab({ node }: { node: NodeRow }) {
       </div>
     </div>
   );
-}
-
-interface BmcItem {
-  id: number;
-  name: string;
-  document: { endpoint: string; username: string; pin?: string | null; fingerprint?: string | null };
 }
 
 interface ProbeResult {
@@ -146,13 +141,37 @@ interface ProbeResult {
 }
 
 function BmcTab({ node }: { node: NodeRow }) {
-  const bmcs = useQuery({ queryKey: ["bmcs"], queryFn: () => api<BmcItem[]>("/bmcs") });
+  const bmcs = useBmcs(node.channel.type === "redfish");
+  const { canOperate } = useRole();
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [trustOpen, setTrustOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const { perform, busy } = useAction();
   const bmc = (bmcs.data ?? []).find((item) => item.name === node.channel.bmc);
   if (node.channel.type !== "redfish") return <p className="muted-text">LAN 通道节点没有 BMC。把通道改为 Redfish 并登记 BMC 后可在此探测与固定证书。</p>;
-  if (bmc === undefined) return <p className="muted-text">未找到名为 {node.channel.bmc ?? "—"} 的 BMC 登记。</p>;
+  if (bmc === undefined) {
+    return (
+      <div className="page-stack">
+        <p className="muted-text">未找到名为 {node.channel.bmc ?? "—"} 的 BMC 登记。</p>
+        {canOperate && (
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setCreateOpen(true);
+              }}
+            >
+              登记 BMC
+            </Button>
+          </div>
+        )}
+        <BmcFormDialog open={createOpen} onOpenChange={setCreateOpen} />
+      </div>
+    );
+  }
+  const profileLabel = BMC_PROFILES.find((item) => item.value === (bmc.document.profile ?? ""))?.label ?? bmc.document.profile ?? "自动识别";
   return (
     <div className="page-stack">
       <dl className="kv">
@@ -162,11 +181,24 @@ function BmcTab({ node }: { node: NodeRow }) {
         <dd>{bmc.document.username}</dd>
         <dt>密码</dt>
         <dd>已设置（只写不读）</dd>
+        <dt>厂商画像</dt>
+        <dd>{profileLabel}</dd>
+        <dt>证书指纹</dt>
+        <dd className="mono">{bmc.document.pin ?? "未固定"}</dd>
       </dl>
       <div className="row-gap">
         <Button
           variant="outline"
-          disabled={busy}
+          disabled={busy || !canOperate}
+          onClick={() => {
+            setEditOpen(true);
+          }}
+        >
+          编辑 BMC
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy || !canOperate}
           onClick={() => {
             void perform({ success: "探测完成", failure: "探测失败", run: () => api<ProbeResult>(`/bmcs/${String(bmc.id)}/probe`, { method: "POST" }) }).then((result) => {
               if (result !== undefined) setProbe(result);
@@ -177,7 +209,7 @@ function BmcTab({ node }: { node: NodeRow }) {
         </Button>
         <Button
           variant="primary"
-          disabled={probe === null}
+          disabled={probe === null || !canOperate}
           onClick={() => {
             setTrustOpen(true);
           }}
@@ -197,6 +229,15 @@ function BmcTab({ node }: { node: NodeRow }) {
           </dd>
         </dl>
       )}
+      <BmcFormDialog
+        key={`${String(bmc.id)}:${String(bmc.version.version)}`}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        existing={bmc}
+        onSaved={() => {
+          setProbe(null);
+        }}
+      />
       <AlertDialog
         open={trustOpen}
         onOpenChange={setTrustOpen}
@@ -214,7 +255,7 @@ function BmcTab({ node }: { node: NodeRow }) {
           });
         }}
       >
-        <p className="mono">{probe?.fingerprint}</p>
+        <p className="mono break-anywhere">{probe?.fingerprint}</p>
       </AlertDialog>
     </div>
   );
@@ -234,7 +275,10 @@ function SessionTab({ node, sessionId }: { node: NodeRow; sessionId: string | nu
       <dl className="kv">
         <dt>会话</dt>
         <dd className="mono">
-          {data.id} <CopyButton value={data.id} />
+          <span className="row-gap">
+            <span>{data.id}</span>
+            <CopyButton value={data.id} compact />
+          </span>
         </dd>
         <dt>结果</dt>
         <dd>{data.outcome ?? (data.closed_at === null ? "进行中" : "—")}</dd>

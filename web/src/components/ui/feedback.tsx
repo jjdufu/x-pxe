@@ -86,7 +86,7 @@ export function Timeline({ entries }: { entries: readonly TimelineEntry[] }) {
 
 export interface TrackerDay {
   date: string;
-  status: "ok" | "degraded" | "down";
+  status: "ok" | "degraded" | "down" | "empty";
   ratio: number;
 }
 
@@ -94,7 +94,11 @@ export function Tracker({ days, label }: { days: readonly TrackerDay[]; label: s
   return (
     <div className="tracker-bar" role="img" aria-label={label}>
       {days.map((day) => (
-        <span key={day.date} className={cx("tracker-cell", day.status !== "ok" && day.status)} title={`${day.date} ${String(Math.round(day.ratio * 100))}%`} />
+        <span
+          key={day.date}
+          className={cx("tracker-cell", day.status !== "ok" && day.status)}
+          title={day.status === "empty" ? `${day.date} 无装机` : `${day.date} ${String(Math.round(day.ratio * 100))}%`}
+        />
       ))}
     </div>
   );

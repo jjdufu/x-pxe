@@ -16,7 +16,7 @@ import { fmtBytes, fmtTime, shortSha } from "../../../lib/format";
 import type { IsoItem } from "../../../lib/types";
 import { uploadIso } from "../../../lib/upload";
 import { AsyncView } from "../../AsyncView";
-import { errorText, useAction, useIsos, useMe } from "../../data";
+import { errorText, useAction, useIsos, useRole } from "../../data";
 
 export const FAMILY_LABEL: Record<string, string> = { pve: "Proxmox VE 系", casper: "Ubuntu（casper）", live: "Debian Live", debian_installer: "Debian 安装器", unknown: "未识别" };
 const SHA_RE = /^[0-9a-fA-F]{64}$/u;
@@ -88,8 +88,7 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
 
 export function IsoTab() {
   const query = useIsos();
-  const me = useMe();
-  const admin = me.data?.role === "admin";
+  const { isAdmin: admin } = useRole();
   const { perform, busy } = useAction();
   const [pending, setPending] = useState<IsoItem | null>(null);
   return (

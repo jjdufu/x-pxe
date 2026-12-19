@@ -12,22 +12,26 @@ import { copyText } from "../../../lib/clipboard";
 import { fmtTime, stateLabel } from "../../../lib/format";
 import type { NodeRow } from "../../../lib/types";
 import { AsyncView, EmptyState } from "../../AsyncView";
-import { useConfigs, useNodes } from "../../data";
+import { useConfigs, useNodes, useRole } from "../../data";
 import { ACTIVE_STATES, canArm, canDisarm, Countdown, StateBadge, STATES } from "./common";
 import { ConfirmAction, ImportDialog, NewNodeDialog, type Pending } from "./NodeDialogs";
 import { NodeDrawer } from "./NodeDrawer";
 
-function rowMenu(node: NodeRow): MenuEntry[] {
+const DELETABLE_STATES = new Set(["idle", "ready", "failed"]);
+
+function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean }): MenuEntry[] {
   return [
-    { kind: "item", value: "arm", label: "arm", disabled: !canArm(node) },
-    { kind: "item", value: "disarm", label: "disarm", disabled: !canDisarm(node) },
-    { kind: "item", value: "rearm", label: "重新装机", danger: true, disabled: node.state !== "ready" },
-    { kind: "item", value: "deploy", label: "Redfish 部署", danger: true, disabled: node.channel.type !== "redfish" || node.state !== "armed" },
-    { kind: "item", value: "eject", label: "弹出介质", disabled: node.channel.type !== "redfish" },
-    { kind: "item", value: "reset", label: "重置为 Idle", disabled: node.state !== "failed" },
+    { kind: "item", value: "arm", label: "arm", disabled: !role.canOperate || !canArm(node) },
+    { kind: "item", value: "disarm", label: "disarm", disabled: !role.canOperate || !canDisarm(node) },
+    { kind: "item", value: "rearm", label: "重新装机", danger: true, disabled: !role.canOperate || node.state !== "ready" },
+    { kind: "item", value: "deploy", label: "Redfish 部署", danger: true, disabled: !role.canOperate || node.channel.type !== "redfish" || node.state !== "armed" },
+    { kind: "item", value: "eject", label: "弹出介质", disabled: !role.canOperate || node.channel.type !== "redfish" },
+    { kind: "item", value: "reset", label: "重置为 Idle", disabled: !role.canOperate || node.state !== "failed" },
     { kind: "divider", value: "d1" },
     { kind: "item", value: "copy", label: "复制 MAC" },
     { kind: "item", value: "open", label: "打开详情", shortcut: "Enter" },
+    { kind: "divider", value: "d2" },
+    { kind: "item", value: "delete", label: "删除节点", danger: true, disabled: !role.isAdmin || !DELETABLE_STATES.has(node.state) },
   ];
 }
 
@@ -35,6 +39,7 @@ const FILTER_STATES = [...STATES.map((state) => ({ value: state, label: stateLab
 
 function NodesTable({ rows }: { rows: NodeRow[] }) {
   const [params, setParams] = useSearchParams();
+  const role = useRole();
   const profiles = useConfigs("profile");
   const plans = useConfigs("init_plan");
   const [pending, setPending] = useState<Pending>(null);
@@ -44,6 +49,10 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
   const openId = params.get("node");
   const openNode = openId === null ? undefined : rows.find((row) => String(row.id) === openId);
   const initialState = params.get("state") ?? undefined;
+  const urlImport = params.get("import");
+  const urlImportMac = urlImport === null ? "" : urlImport.trim();
+  const createOpen = creating || (role.canOperate && urlImportMac !== "");
+  const initialMac = urlImportMac !== "" ? urlImportMac : importMac;
 
   const setOpen = (id: number | null) => {
     const next = new URLSearchParams(params);
@@ -51,6 +60,18 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
     else next.set("node", String(id));
     next.delete("action");
     setParams(next, { replace: true });
+  };
+
+  const handleCreateOpenChange = (open: boolean) => {
+    setCreating(open);
+    if (!open) {
+      setImportMac("");
+      if (urlImport !== null) {
+        const next = new URLSearchParams(params);
+        next.delete("import");
+        setParams(next, { replace: true });
+      }
+    }
   };
 
   // 命令面板 “arm <主机名>” 跳转：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
@@ -82,7 +103,9 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
       void copyText(row.mac).then((result) => {
         notify(result === "failed" ? "复制失败" : "已复制 MAC", result === "failed" ? "danger" : "success");
       });
-    } else if (["arm", "disarm", "rearm", "deploy", "eject", "reset"].includes(value)) {
+    } else if (["arm", "disarm", "rearm", "deploy", "eject", "reset", "delete"].includes(value)) {
+      if (value === "delete" && !role.isAdmin) return;
+      if (value !== "delete" && !role.canOperate) return;
       setPending({ kind: value as NonNullable<Pending>["kind"], nodes: [row] });
     }
   };
@@ -93,29 +116,33 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
         <EmptyState
           title="还没有节点"
           description="登记第一台目标机后，它会出现在这里。"
-          action={
-            <>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setCreating(true);
-                }}
-              >
-                <Plus size={14} aria-hidden="true" />
-                新建节点
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setImporting(true);
-                }}
-              >
-                从观测导入
-              </Button>
-            </>
-          }
+          {...(role.canOperate
+            ? {
+                action: (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setCreating(true);
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      新建节点
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setImporting(true);
+                      }}
+                    >
+                      从观测导入
+                    </Button>
+                  </>
+                ),
+              }
+            : {})}
         />
       ) : (
         <DataTable
@@ -141,60 +168,64 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
               match: (row, value) => row.channel.type === value,
             },
           ]}
-          rowMenu={rowMenu}
+          rowMenu={(row) => rowMenu(row, role)}
           onRowMenu={onMenu}
           onRowActivate={(row) => {
             setOpen(row.id);
           }}
           activeKey={openId}
-          bulkActions={(selected) => (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={selected.filter(canArm).length === 0}
-                onClick={() => {
-                  setPending({ kind: "arm", nodes: selected.filter(canArm) });
-                }}
-              >
-                批量 arm ({selected.filter(canArm).length})
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={selected.filter(canDisarm).length === 0}
-                onClick={() => {
-                  setPending({ kind: "disarm", nodes: selected.filter(canDisarm) });
-                }}
-              >
-                批量 disarm ({selected.filter(canDisarm).length})
-              </Button>
-            </>
-          )}
-          primaryAction={
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setImporting(true);
-                }}
-              >
-                <Radar size={14} aria-hidden="true" />
-                <span className="hide-sm">从观测导入</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  setCreating(true);
-                }}
-              >
-                <Plus size={14} aria-hidden="true" />
-                新建节点
-              </Button>
-            </>
-          }
+          {...(role.canOperate
+            ? {
+                bulkActions: (selected: NodeRow[]) => (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={selected.filter(canArm).length === 0}
+                      onClick={() => {
+                        setPending({ kind: "arm", nodes: selected.filter(canArm) });
+                      }}
+                    >
+                      批量 arm ({selected.filter(canArm).length})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={selected.filter(canDisarm).length === 0}
+                      onClick={() => {
+                        setPending({ kind: "disarm", nodes: selected.filter(canDisarm) });
+                      }}
+                    >
+                      批量 disarm ({selected.filter(canDisarm).length})
+                    </Button>
+                  </>
+                ),
+                primaryAction: (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setImporting(true);
+                      }}
+                    >
+                      <Radar size={14} aria-hidden="true" />
+                      <span className="hide-sm">从观测导入</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        setCreating(true);
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      新建节点
+                    </Button>
+                  </>
+                ),
+              }
+            : {})}
         />
       )}
       <NodeDrawer
@@ -214,7 +245,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
           }
         }}
       />
-      <NewNodeDialog open={creating} onOpenChange={setCreating} initialMac={importMac} />
+      <NewNodeDialog open={createOpen} onOpenChange={handleCreateOpenChange} initialMac={initialMac} />
       <ImportDialog
         open={importing}
         onOpenChange={setImporting}

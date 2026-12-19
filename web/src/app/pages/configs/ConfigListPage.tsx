@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../../../components/ui/button";
 import { DataTable, type Column } from "../../../components/ui/data-table";
-import { Dialog } from "../../../components/ui/dialog";
+import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Field, Input } from "../../../components/ui/field";
 import { Section } from "../../../components/ui/layout";
 import { RadioCards } from "../../../components/ui/controls";
@@ -13,7 +13,7 @@ import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
 import type { ConfigHead, ConfigObject } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
-import { useAction, useConfigs, useHistory, useNodes, usePresets } from "../../data";
+import { archiveConfig, useAction, useConfigs, useHistory, useNodes, usePresets, useRole } from "../../data";
 
 interface ListSpec {
   kind: "profile" | "init_plan";
@@ -72,6 +72,7 @@ function CreateDialog({ spec, open, onOpenChange }: { spec: ListSpec; open: bool
       open={open}
       onOpenChange={onOpenChange}
       title={`新建${spec.title}`}
+      size="md"
       footer={
         <>
           <Button
@@ -119,8 +120,11 @@ export function ConfigListPage(spec: ListSpec) {
   const query = useConfigs(spec.kind);
   const nodes = useNodes();
   const history = useHistory();
+  const { canOperate } = useRole();
+  const { perform, busy } = useAction();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const [archiving, setArchiving] = useState<Row | null>(null);
   const heads = useQueries({
     queries: (query.data ?? []).map((item) => ({
       queryKey: ["configs", spec.kind, item.id],
@@ -136,7 +140,7 @@ export function ConfigListPage(spec: ListSpec) {
     });
   const columns: Column<Row>[] = [
     { id: "name", header: "名称", cell: (row) => row.name, sortValue: (row) => row.name, hideable: false },
-    { id: "summary", header: spec.kind === "profile" ? "镜像源" : "模块", cell: (row) => <span className="mono">{row.summary}</span> },
+    { id: "summary", header: spec.kind === "profile" ? "镜像源" : "模块", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
     { id: "detail", header: spec.kind === "profile" ? "分区方案" : "关闭", cell: (row) => row.detail },
     { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true },
     { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true },
@@ -147,6 +151,7 @@ export function ConfigListPage(spec: ListSpec) {
     <Button
       size="sm"
       variant="primary"
+      disabled={!canOperate}
       onClick={() => {
         setCreating(true);
       }}
@@ -157,7 +162,7 @@ export function ConfigListPage(spec: ListSpec) {
   );
   return (
     <Section title={spec.title} description={spec.description}>
-      <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "从内置预设或空白文档新建。", action: newButton }}>
+      <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "从内置预设或空白文档新建。", ...(canOperate ? { action: newButton } : {}) }}>
         {(items) => (
           <DataTable
             id={`configs-${spec.kind}`}
@@ -167,12 +172,16 @@ export function ConfigListPage(spec: ListSpec) {
             columns={columns}
             searchText={(row) => `${row.name} ${row.summary}`}
             primaryAction={newButton}
-            rowMenu={() => [
+            rowMenu={(row) => [
               { kind: "item", value: "edit", label: "编辑", shortcut: "Enter" },
               { kind: "item", value: "history", label: "查看历史" },
+              { kind: "divider", value: "d1" },
+              { kind: "item", value: "archive", label: "归档", danger: true, disabled: !canOperate || row.refs > 0 },
             ]}
             onRowMenu={(row, value) => {
-              void navigate(value === "edit" ? `${spec.route}/${String(row.id)}` : `/history?object=${spec.kind}:${String(row.id)}`);
+              if (value === "edit") void navigate(`${spec.route}/${String(row.id)}`);
+              else if (value === "history") void navigate(`/history?object=${spec.kind}:${String(row.id)}`);
+              else if (value === "archive" && canOperate && row.refs === 0) setArchiving(row);
             }}
             onRowActivate={(row) => {
               void navigate(`${spec.route}/${String(row.id)}`);
@@ -181,6 +190,36 @@ export function ConfigListPage(spec: ListSpec) {
         )}
       </AsyncView>
       <CreateDialog spec={spec} open={creating} onOpenChange={setCreating} />
+      <AlertDialog
+        open={archiving !== null}
+        onOpenChange={(open) => {
+          if (!open) setArchiving(null);
+        }}
+        title={`归档${spec.title}`}
+        description="归档后将从列表与下拉选项隐藏；历史版本与既有装机记录保持可查。"
+        confirmLabel="归档"
+        busy={busy}
+        onConfirm={() => {
+          if (archiving === null || !canOperate) return;
+          void perform({
+            success: "已归档",
+            failure: "归档失败",
+            invalidate: [["configs", spec.kind], ["history"]],
+            run: () => archiveConfig(spec.kind, archiving.id),
+          }).then((result) => {
+            if (result !== undefined) setArchiving(null);
+          });
+        }}
+      >
+        {archiving !== null && (
+          <dl className="kv">
+            <dt>名称</dt>
+            <dd>{archiving.name}</dd>
+            <dt>头版本</dt>
+            <dd className="tabular">v{archiving.head_version}</dd>
+          </dl>
+        )}
+      </AlertDialog>
     </Section>
   );
 }

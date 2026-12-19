@@ -7,7 +7,7 @@ import { Alert } from "../../../components/ui/feedback";
 import { Field, Input, Textarea } from "../../../components/ui/field";
 import { Select } from "../../../components/ui/select";
 import type { BootMenuEntry, EntryKind, IsoItem } from "../../../lib/types";
-import { useIsoTree } from "../../data";
+import { useIsoTree, useRole } from "../../data";
 import { entryErrors, prefill, switchKind } from "./model";
 
 const TYPES = [
@@ -66,36 +66,48 @@ function KernelFields({ kind, errors, onChange }: { kind: Extract<EntryKind, { t
   );
 }
 
-function KindFields({ kind, isos, errors, onChange }: { kind: EntryKind; isos: readonly IsoItem[]; errors: Record<string, string>; onChange: (kind: EntryKind) => void }) {
+function KindFields({
+  kind,
+  isos,
+  errors,
+  disabled,
+  onChange,
+}: {
+  kind: EntryKind;
+  isos: readonly IsoItem[];
+  errors: Record<string, string>;
+  disabled: boolean;
+  onChange: (kind: EntryKind) => void;
+}) {
   if (kind.type === "exit") return null;
   if (kind.type === "chain") {
     return (
       <Field label="脚本 URL" hint="同源路径（/ 开头）或管理员配置的白名单前缀" {...(errors["url"] === undefined ? {} : { error: errors["url"] })}>
-        <Input className="mono" value={kind.url} onChange={(event) => { onChange({ ...kind, url: event.target.value }); }} />
+        <Input className="mono" disabled={disabled} value={kind.url} onChange={(event) => { onChange({ ...kind, url: event.target.value }); }} />
       </Field>
     );
   }
   const options = isos.map((item) => ({ value: item.iso.sha256, label: `${item.iso.label} · ${item.iso.sha256.slice(0, 12)}` }));
   return (
     <>
-      <Field label="ISO" {...(errors["iso"] === undefined ? {} : { error: errors["iso"] })}>
-        <Select
-          label="ISO"
-          hideLabel
-          options={options}
-          value={kind.iso === "" ? null : kind.iso}
-          onChange={(sha) => {
-            const detection = isos.find((item) => item.iso.sha256 === sha)?.iso.detection;
-            onChange(kind.type === "sanboot" ? { type: "sanboot", iso: sha } : prefill(sha, detection).type === "kernel_initrd" ? prefill(sha, detection) : { ...kind, iso: sha });
-          }}
-        />
-      </Field>
+      <Select
+        label="ISO"
+        disabled={disabled}
+        error={errors["iso"]}
+        options={options}
+        value={kind.iso === "" ? null : kind.iso}
+        onChange={(sha) => {
+          const detection = isos.find((item) => item.iso.sha256 === sha)?.iso.detection;
+          onChange(kind.type === "sanboot" ? { type: "sanboot", iso: sha } : prefill(sha, detection).type === "kernel_initrd" ? prefill(sha, detection) : { ...kind, iso: sha });
+        }}
+      />
       {kind.type === "kernel_initrd" && <KernelFields kind={kind} errors={errors} onChange={onChange} />}
     </>
   );
 }
 
 export function EntryDrawer({ entry, others, isos, onClose, onSave }: { entry: BootMenuEntry | null; others: readonly BootMenuEntry[]; isos: readonly IsoItem[]; onClose: () => void; onSave: (entry: BootMenuEntry) => void }) {
+  const { isAdmin } = useRole();
   const [draft, setDraft] = useState<BootMenuEntry | null>(entry);
   const current = draft ?? entry;
   if (current === null) return null;
@@ -111,32 +123,33 @@ export function EntryDrawer({ entry, others, isos, onClose, onSave }: { entry: B
       }}
       title="编辑菜单条目"
       footer={
-        <div className="row-end">
-          <Button onClick={onClose}>取消</Button>
+        <>
+          <Button variant="outline" onClick={onClose}>
+            取消
+          </Button>
           <Button
             variant="primary"
-            disabled={Object.keys(errors).length > 0}
+            disabled={!isAdmin || Object.keys(errors).length > 0}
             onClick={() => {
+              if (!isAdmin) return;
               onSave(current);
             }}
           >
             应用
           </Button>
-        </div>
+        </>
       }
     >
       <div className="page-stack">
         <Field label="标题" {...(errors["title"] === undefined ? {} : { error: errors["title"] })}>
-          <Input value={current.title} maxLength={64} onChange={(event) => { update({ title: event.target.value }); }} />
+          <Input disabled={!isAdmin} value={current.title} maxLength={64} onChange={(event) => { update({ title: event.target.value }); }} />
         </Field>
         <Field label="ID" hint="菜单标签与审计中使用" {...(errors["id"] === undefined ? {} : { error: errors["id"] })}>
-          <Input className="mono" value={current.id} maxLength={32} onChange={(event) => { update({ id: event.target.value }); }} />
+          <Input className="mono" disabled={!isAdmin} value={current.id} maxLength={32} onChange={(event) => { update({ id: event.target.value }); }} />
         </Field>
-        <Field label="固件">
-          <Select label="固件" hideLabel options={ARCHES} value={current.arch} onChange={(arch) => { update({ arch: arch as BootMenuEntry["arch"] }); }} />
-        </Field>
+        <Select label="固件" disabled={!isAdmin} options={ARCHES} value={current.arch} onChange={(arch) => { update({ arch: arch as BootMenuEntry["arch"] }); }} />
         <RadioCards label="条目类型" columns={2} options={TYPES} value={current.kind.type} onChange={(type) => { update({ kind: switchKind(current.kind, type as EntryKind["type"]) }); }} />
-        <KindFields kind={current.kind} isos={isos} errors={errors} onChange={(kind) => { update({ kind }); }} />
+        <KindFields kind={current.kind} isos={isos} errors={errors} disabled={!isAdmin} onChange={(kind) => { update({ kind }); }} />
       </div>
     </Drawer>
   );

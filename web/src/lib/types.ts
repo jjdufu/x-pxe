@@ -49,11 +49,58 @@ export interface EventDetail {
   payload: unknown;
 }
 
+export type ArchivableConfigKind = "profile" | "init_plan" | "bmc";
+
 export interface ConfigObject {
   id: number;
   kind: string;
   name: string;
   head_version: number;
+  archived_at?: number | null;
+}
+
+export interface BmcDoc {
+  endpoint: string;
+  username: string;
+  pin?: string | null;
+  profile?: string | null;
+  system_id?: string | null;
+}
+
+export interface BmcItem {
+  id: number;
+  name: string;
+  version: VersionRef;
+  document: BmcDoc;
+}
+
+export interface BmcCreateInput {
+  name: string;
+  endpoint: string;
+  username: string;
+  password: string;
+  profile?: string | null;
+  system_id?: string | null;
+}
+
+export interface BmcCreateResponse {
+  version: VersionRef;
+  document: BmcDoc;
+}
+
+export interface BmcUpdateInput {
+  endpoint: string;
+  username: string;
+  password?: string | null;
+  profile?: string | null;
+  system_id?: string | null;
+  expected_head?: number;
+}
+
+export interface BmcUpdateResponse {
+  id: number;
+  version: VersionRef;
+  document: BmcDoc;
 }
 
 export interface VersionRef {
@@ -169,7 +216,52 @@ export interface BootnetStatus {
   heartbeat: { heartbeat: Heartbeat; received_at: number } | null;
 }
 
+export interface StaticLease {
+  mac: string;
+  ip: string;
+}
+
+export interface DhcpServerConfig {
+  server_ip: string;
+  netmask: string;
+  range_start: string;
+  range_end: string;
+  router?: string | undefined;
+  dns_servers: string[];
+  lease_ttl_secs: number;
+  authoritative: boolean;
+  static_leases: StaticLease[];
+}
+
+export interface DhcpLease {
+  ip: string;
+  mac: string;
+  client_id?: string | null;
+  hostname?: string | null;
+  state: "active" | "declined";
+  issued_at: number;
+  expires_at: number;
+}
+
+export interface PoolSummary {
+  server_ip: string;
+  netmask: string;
+  range_start: string;
+  range_end: string;
+  total: number;
+  active: number;
+  declined: number;
+  available: number;
+}
+
+export interface BootnetLeasesView {
+  now: number;
+  pool: PoolSummary | null;
+  leases: DhcpLease[];
+}
+
 export interface Observation {
+  id: number;
   at: number;
   mac: string;
   arch: string;
@@ -214,6 +306,8 @@ export interface AuditPage {
   actors: string[];
   actions: string[];
 }
+
+export type UserRole = "admin" | "operator" | "viewer";
 
 export interface Me {
   user: { id: number; username: string; role: string; must_change_password: boolean };

@@ -20,6 +20,8 @@ export interface SelectProps {
   placeholder?: string;
   hideLabel?: boolean;
   disabled?: boolean;
+  hint?: string;
+  error?: string | undefined;
   className?: string;
 }
 
@@ -27,7 +29,7 @@ function build(options: readonly Option[]) {
   return createListCollection({ items: [...options], isItemDisabled: (item) => item.disabled === true });
 }
 
-export function Select({ label, options, value, onChange, placeholder = "请选择", hideLabel = false, disabled = false, className }: SelectProps) {
+export function Select({ label, options, value, onChange, placeholder = "请选择", hideLabel = false, disabled = false, hint, error, className }: SelectProps) {
   // 选项内容不变时沿用同一 collection：父组件每次渲染都可能传入新数组，换 collection 会让展开中的列表丢失高亮项
   const signature = options.map((item) => `${item.value}\u0000${item.label}\u0000${item.disabled === true ? "1" : "0"}`).join("\u0001");
   const [cache, setCache] = useState(() => ({ signature, collection: build(options) }));
@@ -42,18 +44,25 @@ export function Select({ label, options, value, onChange, placeholder = "请选�
         if (next !== undefined) onChange(next);
       }}
       disabled={disabled}
-      positioning={{ ...FIXED, sameWidth: true }}
+      invalid={error !== undefined}
+      positioning={FIXED}
       className={cx("ui-select", className)}
     >
       <ArkSelect.Label className={hideLabel ? "sr-only" : "ui-label"}>{label}</ArkSelect.Label>
       <ArkSelect.Control>
-        <ArkSelect.Trigger className="ui-select-trigger">
+        <ArkSelect.Trigger className={cx("ui-select-trigger", error !== undefined && "has-error")}>
           <ArkSelect.ValueText placeholder={placeholder} />
           <ArkSelect.Indicator className="ui-select-chevron">
             <ChevronDown size={14} aria-hidden="true" />
           </ArkSelect.Indicator>
         </ArkSelect.Trigger>
       </ArkSelect.Control>
+      {hint !== undefined && error === undefined && <span className="ui-hint">{hint}</span>}
+      {error !== undefined && (
+        <span className="ui-error-msg" role="alert">
+          {error}
+        </span>
+      )}
       <Layer>
         <ArkSelect.Positioner>
           <ArkSelect.Content className="ui-select-menu">

@@ -249,7 +249,7 @@ export function Gallery() {
           ]}
         />
         <div className="row-gap">
-          <Segmented label="结果" value={seg} onChange={setSeg} options={[{ value: "all", label: "全部" }, { value: "ok", label: "成功" }, { value: "fail", label: "失败" }]} />
+          <Segmented hideLabel label="结果" value={seg} onChange={setSeg} options={[{ value: "all", label: "全部" }, { value: "ok", label: "成功" }, { value: "fail", label: "失败" }]} />
           <ToggleGroup label="视图" value={view} onChange={setView} options={[{ value: "table", label: "表格" }, { value: "card", label: "卡片" }]} />
         </div>
         <Accordion
@@ -264,7 +264,7 @@ export function Gallery() {
       </Section>
 
       <Section title="数据">
-        <DataTable id="gallery" label="样例节点" rows={ROWS} rowKey={(row) => row.id} columns={COLUMNS} searchText={(row) => `${row.host} ${row.mac}`} filter={{ label: "状态", options: [{ value: "Ready", label: "Ready" }, { value: "Installing", label: "Installing" }, { value: "Failed", label: "Failed" }], match: (row, value) => row.state === value }} />
+        <DataTable id="gallery" label="样例节点" rows={ROWS} rowKey={(row) => row.id} columns={COLUMNS} selectable searchText={(row) => `${row.host} ${row.mac}`} filter={{ label: "状态", options: [{ value: "Ready", label: "Ready" }, { value: "Installing", label: "Installing" }, { value: "Failed", label: "Failed" }], match: (row, value) => row.state === value }} />
         <Grid cols={3}>
           <Card>
             <Progress label="下载" value={62} />

@@ -7,15 +7,15 @@ import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge, Steps } from "../../../components/ui/feedback";
 import { Field, Input, Textarea } from "../../../components/ui/field";
 import { FileDrop } from "../../../components/ui/file-drop";
-import { Card, CardLabel, Grid, Section } from "../../../components/ui/layout";
+import { Card, CardLabel, Section } from "../../../components/ui/layout";
 import { Tabs } from "../../../components/ui/tabs";
-import { Menu } from "../../../components/ui/menu";
+import { Menu, type MenuEntry } from "../../../components/ui/menu";
 import { HoverCard } from "../../../components/ui/overlay";
 import { api } from "../../../lib/api";
 import { fmtBytes, fmtTime, shortSha } from "../../../lib/format";
 import type { AssetRecord, AssetsView } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
-import { useAction, useAssets, useSystemInfo } from "../../data";
+import { useAction, useAssets, useConfigHead, useConfigs, useRole, useSystemInfo, type RoleInfo } from "../../data";
 import { IsoTab } from "./IsoTab";
 
 const KINDS = [
@@ -23,13 +23,48 @@ const KINDS = [
   { kind: "ipxe_snponly_x64", title: "iPXE UEFI（snponly.efi）" },
   { kind: "ipxe_undionly", title: "iPXE BIOS（undionly.kpxe）" },
   { kind: "debian_netboot_amd64", title: "Debian netboot（amd64）" },
+  { kind: "debian_firmware_cpio", title: "Debian 非自由固件（firmware.cpio.gz）" },
 ] as const;
+
+const SOURCE_LABEL: Record<string, string> = {
+  official: "官方源",
+  mirror: "镜像源",
+  url: "自定义 URL",
+  upload: "手动上传",
+};
+
+const STAGE_LABEL: Record<string, string> = {
+  active: "已激活",
+  verified: "已校验",
+  canary: "金丝雀",
+  fetched: "已获取",
+  failed: "失败",
+};
 
 const STAGE_TONE: Record<string, "success" | "warn" | "outline" | "neutral" | "danger"> = { active: "success", verified: "outline", canary: "warn", fetched: "neutral", failed: "danger" };
 const STEPS = ["获取", "校验", "金丝雀", "激活"];
 const stepOf = (stage: string) => ({ fetched: 1, verified: 2, canary: 3, active: 4 })[stage] ?? 0;
 
-type Pending = { type: "activate" | "delete" | "verify"; asset: AssetRecord } | { type: "rollback"; kind: string } | { type: "url" | "upload"; kind: string } | null;
+function uploadMaxBytes(kind: string): number {
+  return kind === "ipxe_undionly" ? 512 * 1024 : 4 * 1024 * 1024;
+}
+
+function mirrorFromProfile(doc: Record<string, unknown> | undefined): string {
+  const mirror = doc?.mirror as { scheme?: unknown; host_port?: unknown; directory?: unknown } | undefined;
+  if (mirror === undefined) return "";
+  const scheme = typeof mirror.scheme === "string" && mirror.scheme.trim() !== "" ? mirror.scheme.trim() : "http";
+  const hostPort = typeof mirror.host_port === "string" ? mirror.host_port.trim() : "";
+  if (hostPort === "") return "";
+  const rawDir = typeof mirror.directory === "string" ? mirror.directory.trim() : "";
+  const dir = rawDir === "" ? "" : rawDir.startsWith("/") ? rawDir : `/${rawDir}`;
+  return `${scheme}://${hostPort}${dir}`;
+}
+
+type Pending =
+  | { type: "activate" | "delete" | "verify"; asset: AssetRecord }
+  | { type: "rollback"; kind: string }
+  | { type: "url" | "upload" | "mirror"; kind: string }
+  | null;
 
 function Sha({ value }: { value: string }) {
   return (
@@ -39,7 +74,7 @@ function Sha({ value }: { value: string }) {
           {shortSha(value)}
         </span>
       </HoverCard>
-      <CopyButton value={value} label="复制 SHA-256" />
+      <CopyButton value={value} label="复制 SHA-256" compact />
     </span>
   );
 }
@@ -50,29 +85,51 @@ function versionLine(asset: AssetRecord): string {
   return asset.kernel_abi ?? asset.label;
 }
 
-function KindCard({ kind, title, view, offline, onPending }: { kind: string; title: string; view: AssetsView; offline: boolean; onPending: (pending: Pending) => void }) {
+function KindCard({
+  kind,
+  title,
+  view,
+  offline,
+  role,
+  onPending,
+}: {
+  kind: string;
+  title: string;
+  view: AssetsView;
+  offline: boolean;
+  role: RoleInfo;
+  onPending: (pending: Pending) => void;
+}) {
   const { perform, busy } = useAction();
   const channel = view.channels.channels[kind];
   const active = view.assets.find((asset) => asset.id === channel?.asset_id);
   const candidates = view.assets.filter((asset) => asset.kind === kind);
   const fetchOfficial = () => perform({ success: "已开始获取", failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body: { kind } }) });
+  const isNetboot = kind === "debian_netboot_amd64";
+  const entries: MenuEntry[] = isNetboot
+    ? [
+        { kind: "item", value: "official", label: "从官方源获取", disabled: offline || !role.canOperate },
+        { kind: "item", value: "mirror", label: "从镜像源获取", disabled: !role.canOperate },
+      ]
+    : [
+        { kind: "item", value: "official", label: "从官方源获取", disabled: offline || !role.canOperate },
+        { kind: "item", value: "url", label: "从 URL 获取", disabled: !role.canOperate },
+        { kind: "item", value: "upload", label: "上传文件", disabled: kind.startsWith("debian") || !role.canOperate },
+      ];
   return (
     <Card>
       <div className="row-between">
         <CardLabel>{title}</CardLabel>
         <Menu
           trigger={
-            <Button size="sm" variant="outline" disabled={busy}>
+            <Button size="sm" variant="outline" disabled={busy || !role.canOperate}>
               获取
             </Button>
           }
-          entries={[
-            { kind: "item", value: "official", label: "从官方源获取", disabled: offline },
-            { kind: "item", value: "url", label: "从 URL 获取", disabled: offline },
-            { kind: "item", value: "upload", label: "上传文件", disabled: kind.startsWith("debian") },
-          ]}
+          entries={entries}
           onSelect={(value) => {
             if (value === "official") void fetchOfficial();
+            else if (value === "mirror") onPending({ type: "mirror", kind });
             else onPending({ type: value === "url" ? "url" : "upload", kind });
           }}
         />
@@ -88,7 +145,7 @@ function KindCard({ kind, title, view, offline, onPending }: { kind: string; tit
             <Sha value={active.sha256} />
           </dd>
           <dt>来源</dt>
-          <dd>{active.source}</dd>
+          <dd>{SOURCE_LABEL[active.source] ?? active.source}</dd>
           <dt>日期</dt>
           <dd className="tabular">{fmtTime(active.created_at)}</dd>
           <dt>阶段</dt>
@@ -101,6 +158,7 @@ function KindCard({ kind, title, view, offline, onPending }: { kind: string; tit
         <Button
           size="sm"
           variant="ghost"
+          disabled={!role.isAdmin}
           onClick={() => {
             onPending({ type: "rollback", kind });
           }}
@@ -109,6 +167,72 @@ function KindCard({ kind, title, view, offline, onPending }: { kind: string; tit
         </Button>
       )}
     </Card>
+  );
+}
+
+function MirrorFetchDialog({ kind, onClose }: { kind: string; onClose: () => void }) {
+  const { perform, busy } = useAction();
+  const profiles = useConfigs("profile");
+  const firstProfileId = profiles.data?.[0]?.id ?? null;
+  const profileHead = useConfigHead<Record<string, unknown>>("profile", firstProfileId);
+  const [mirrorDraft, setMirrorDraft] = useState<string | null>(null);
+  const [suite, setSuite] = useState("trixie");
+
+  const mirror = mirrorDraft ?? mirrorFromProfile(profileHead.data?.document);
+
+  const submit = () => {
+    const trimmedMirror = mirror.trim();
+    const trimmedSuite = suite.trim() || "trixie";
+    if (trimmedMirror === "") return;
+    void perform({
+      success: "已开始获取",
+      failure: "获取失败",
+      invalidate: [["assets"]],
+      run: () => api("/assets/fetch", { method: "POST", body: { kind, mirror: trimmedMirror, suite: trimmedSuite } }),
+    }).then((result) => {
+      if (result !== undefined) onClose();
+    });
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title="从镜像源获取"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="primary" disabled={busy || mirror.trim() === ""} onClick={submit}>
+            获取
+          </Button>
+        </>
+      }
+    >
+      <div className="page-stack">
+        <Field label="镜像根地址" hint="含协议与目录；存在装机 Profile 时自动填充" required>
+          <Input
+            value={mirror}
+            placeholder="mirror.internal/debian"
+            onChange={(event) => {
+              setMirrorDraft(event.target.value);
+            }}
+          />
+        </Field>
+        <Field label="发行版套件" hint="默认 trixie">
+          <Input
+            value={suite}
+            placeholder="trixie"
+            onChange={(event) => {
+              setSuite(event.target.value);
+            }}
+          />
+        </Field>
+      </div>
+    </Dialog>
   );
 }
 
@@ -212,28 +336,34 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         }}
         title="从 URL 获取"
         footer={
-          <Button
-            variant="primary"
-            disabled={busy || url.trim() === ""}
-            onClick={() => {
-              if (pending?.type !== "url") return;
-              void perform({ success: "已获取", failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body: { kind: pending.kind, url: url.trim() } }) }).then(done);
-            }}
-          >
-            获取
-          </Button>
+          <>
+            <Button variant="outline" onClick={close}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || url.trim() === ""}
+              onClick={() => {
+                if (pending?.type !== "url") return;
+                void perform({ success: "已获取", failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body: { kind: pending.kind, url: url.trim() } }) }).then(done);
+              }}
+            >
+              获取
+            </Button>
+          </>
         }
       >
-        <Field label="下载地址" required>
+        <Field label="下载地址" hint="含协议与路径；离线模式支持内网地址" required>
           <Input
             value={url}
-            placeholder="以 http(s):// 开头的下载地址"
+            placeholder="mirror.internal/ipxe/ipxe.efi"
             onChange={(event) => {
               setUrl(event.target.value);
             }}
           />
         </Field>
       </Dialog>
+      {pending?.type === "mirror" && <MirrorFetchDialog kind={pending.kind} onClose={close} />}
       <Dialog
         open={pending?.type === "upload"}
         onOpenChange={(open) => {
@@ -241,20 +371,30 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         }}
         title="上传资产"
         footer={
-          <Button
-            variant="primary"
-            disabled={busy || files.length === 0}
-            onClick={() => {
-              const file = files[0];
-              if (pending?.type !== "upload" || file === undefined) return;
-              void perform({ success: "已上传并校验", failure: "上传失败", invalidate: [["assets"]], run: () => api(`/assets/upload?kind=${pending.kind}`, { method: "POST", raw: file }) }).then(done);
-            }}
-          >
-            上传
-          </Button>
+          <>
+            <Button variant="outline" onClick={close}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || files.length === 0}
+              onClick={() => {
+                const file = files[0];
+                if (pending?.type !== "upload" || file === undefined) return;
+                void perform({ success: "已上传并校验", failure: "上传失败", invalidate: [["assets"]], run: () => api(`/assets/upload?kind=${pending.kind}`, { method: "POST", raw: file }) }).then(done);
+              }}
+            >
+              上传
+            </Button>
+          </>
         }
       >
-        <FileDrop key={pending?.type === "upload" ? pending.kind : "none"} label="选择或拖入文件" maxBytes={512 * 1024 * 1024} onFiles={setFiles} />
+        <FileDrop
+          key={pending?.type === "upload" ? pending.kind : "none"}
+          label="选择或拖入文件"
+          maxBytes={pending?.type === "upload" ? uploadMaxBytes(pending.kind) : 4 * 1024 * 1024}
+          onFiles={setFiles}
+        />
         {files[0] !== undefined && (
           <p className="muted-text">
             {files[0].name} · {fmtBytes(files[0].size)}
@@ -268,12 +408,32 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
 function NetbootAssets() {
   const query = useAssets();
   const system = useSystemInfo();
+  const role = useRole();
   const offline = system.data?.offline === true;
   const [pending, setPending] = useState<Pending>(null);
+  const [fetchingAll, setFetchingAll] = useState(false);
   const { perform } = useAction();
+
+  const fetchAllOfficial = async () => {
+    if (fetchingAll || offline || !role.canOperate) return;
+    setFetchingAll(true);
+    try {
+      for (const item of KINDS) {
+        await perform({
+          success: `已开始获取 ${item.title}`,
+          failure: `获取 ${item.title} 失败`,
+          invalidate: [["assets"]],
+          run: () => api("/assets/fetch", { method: "POST", body: { kind: item.kind } }),
+        });
+      }
+    } finally {
+      setFetchingAll(false);
+    }
+  };
+
   return (
     <>
-      {offline && <Alert title="离线模式">XPXE_OFFLINE=true：只能上传，官方源与 URL 获取已禁用。</Alert>}
+      {offline && <Alert title="离线模式">XPXE_OFFLINE=true：已禁用官方源，可上传 iPXE 固件或从内网镜像源 / URL 获取。</Alert>}
       <AsyncView
         query={query}
         isEmpty={(view) => view === null || view.assets.length === 0}
@@ -283,12 +443,12 @@ function NetbootAssets() {
           action: (
             <Button
               variant="primary"
-              disabled={offline}
+              disabled={offline || !role.canOperate || fetchingAll}
               onClick={() => {
-                for (const item of KINDS) void perform({ success: `已开始获取 ${item.title}`, failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body: { kind: item.kind } }) });
+                void fetchAllOfficial();
               }}
             >
-              从官方源获取
+              {fetchingAll ? "获取中…" : "从官方源获取"}
             </Button>
           ),
         }}
@@ -296,30 +456,30 @@ function NetbootAssets() {
         {(view) =>
           view === null ? null : (
             <div className="page-stack">
-              <Grid cols={2}>
+              <div className="asset-kind-grid">
                 {KINDS.map((item) => (
-                  <KindCard key={item.kind} kind={item.kind} title={item.title} view={view} offline={offline} onPending={setPending} />
+                  <KindCard key={item.kind} kind={item.kind} title={item.title} view={view} offline={offline} role={role} onPending={setPending} />
                 ))}
-              </Grid>
+              </div>
               <DataTable<AssetRecord>
                 id="assets"
                 label="资产版本"
                 rows={view.assets}
                 rowKey={(row) => String(row.id)}
-                searchText={(row) => `${row.kind} ${row.label} ${row.sha256}`}
+                searchText={(row) => `${row.kind} ${row.label} ${row.sha256} ${SOURCE_LABEL[row.source] ?? row.source}`}
                 filter={{ label: "种类", options: KINDS.map((item) => ({ value: item.kind, label: item.title })), match: (row, value) => row.kind === value }}
                 columns={[
                   { id: "kind", header: "种类", cell: (row) => row.kind, sortValue: (row) => row.kind },
                   { id: "label", header: "标签", cell: (row) => row.label, hideable: false },
                   { id: "sha", header: "SHA-256", cell: (row) => <Sha value={row.sha256} />, data: true },
                   { id: "size", header: "大小", cell: (row) => fmtBytes(row.size), sortValue: (row) => row.size, data: true },
-                  { id: "source", header: "来源", cell: (row) => row.source },
+                  { id: "source", header: "来源", cell: (row) => SOURCE_LABEL[row.source] ?? row.source },
                   {
                     id: "stage",
                     header: "阶段",
                     cell: (row) => {
                       const live = view.channels.channels[row.kind]?.asset_id === row.id;
-                      return <Badge tone={live ? "success" : (STAGE_TONE[row.stage] ?? "neutral")}>{live ? "已激活" : row.stage}</Badge>;
+                      return <Badge tone={live ? "success" : (STAGE_TONE[row.stage] ?? "neutral")}>{live ? "已激活" : (STAGE_LABEL[row.stage] ?? row.stage)}</Badge>;
                     },
                   },
                   { id: "at", header: "时间", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
@@ -327,16 +487,20 @@ function NetbootAssets() {
                 rowMenu={(row) => {
                   const live = view.channels.channels[row.kind]?.asset_id === row.id;
                   return [
-                    { kind: "item", value: "verify", label: "重新校验" },
-                    { kind: "item", value: "activate", label: "激活", disabled: live },
+                    { kind: "item", value: "verify", label: "重新校验", disabled: !role.canOperate },
+                    { kind: "item", value: "activate", label: "激活", disabled: live || !role.isAdmin },
                     { kind: "divider", value: "d1" },
-                    { kind: "item", value: "delete", label: "删除", danger: true, disabled: live },
+                    { kind: "item", value: "delete", label: "删除", danger: true, disabled: live || !role.isAdmin },
                   ];
                 }}
                 onRowMenu={(row, value) => {
                   if (value === "verify") {
+                    if (!role.canOperate) return;
                     void perform({ success: "校验通过", failure: "校验失败", invalidate: [["assets"]], run: () => api(`/assets/${String(row.id)}/verify`, { method: "POST" }) });
-                  } else setPending({ type: value === "delete" ? "delete" : "activate", asset: row });
+                  } else {
+                    if (!role.isAdmin) return;
+                    setPending({ type: value === "delete" ? "delete" : "activate", asset: row });
+                  }
                 }}
               />
             </div>

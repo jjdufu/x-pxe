@@ -38,6 +38,8 @@ export interface DataTableProps<Row> {
   loading?: boolean;
   /** 批量操作：只收到“可见且选中”的行。 */
   bulkActions?: (rows: Row[]) => ReactNode;
+  /** 是否显示行复选框与已选计数；默认在传入 bulkActions 时启用。 */
+  selectable?: boolean;
   primaryAction?: ReactNode;
   /** 追加的筛选（如通道）。 */
   filters?: readonly TableFilter<Row>[];
@@ -91,7 +93,7 @@ function moveFocus(from: Element, delta: 1 | -1): boolean {
   return true;
 }
 
-export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, filter, loading = false, bulkActions, primaryAction, filters = [], initialFilter, rowMenu, onRowMenu, onRowActivate, activeKey = null }: DataTableProps<Row>) {
+export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, filter, loading = false, bulkActions, selectable, primaryAction, filters = [], initialFilter, rowMenu, onRowMenu, onRowActivate, activeKey = null }: DataTableProps<Row>) {
   const [prefs, setPrefs] = useState<TablePrefs>(() => readJson(prefsKey(id), isPrefs) ?? { hidden: [], sort: null });
   const [query, setQuery] = useState("");
   const [filterValue, setFilterValue] = useState(initialFilter ?? ALL);
@@ -212,27 +214,33 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
 
   const contextRow = contextKey === null ? undefined : visible.find((row) => rowKey(row) === contextKey);
   const hasMenu = rowMenu !== undefined;
+  const canSelect = selectable ?? bulkActions !== undefined;
+  const columnEntries = columns
+    .filter((column) => column.hideable !== false && column.header.trim() !== "")
+    .map((column) => ({ kind: "check" as const, value: column.id, label: column.header, checked: !prefs.hidden.includes(column.id) }));
 
   return (
     <div className="data-table">
       <div className="table-toolbar row-between">
         <div className="row-gap">
-          <label className="input-group table-search">
-            <span className="input-addon">
-              <Search size={14} aria-hidden="true" />
-            </span>
-            <input
-              className="table-search-input"
-              type="search"
-              aria-label={`搜索${label}`}
-              placeholder="搜索"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-              }}
-              onKeyDown={onSearchKey}
-            />
-          </label>
+          {searchText !== undefined && (
+            <label className="input-group table-search">
+              <span className="input-addon">
+                <Search size={14} aria-hidden="true" />
+              </span>
+              <input
+                className="table-search-input"
+                type="search"
+                aria-label={`搜索${label}`}
+                placeholder="搜索"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                }}
+                onKeyDown={onSearchKey}
+              />
+            </label>
+          )}
           {filter !== undefined && (
             <Select
               className="table-filter"
@@ -256,27 +264,29 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
               }}
             />
           ))}
-          <span className="muted-text tabular" aria-live="polite">
-            已选 {actionable.length} 行
-          </span>
+          {canSelect && (
+            <span className="muted-text tabular" aria-live="polite">
+              已选 {actionable.length} 行
+            </span>
+          )}
         </div>
         <div className="row-gap">
           {bulkActions?.(actionable)}
-          <Menu
-            trigger={
-              <Button variant="outline" size="sm" aria-label="显示列">
-                <Columns3 size={14} aria-hidden="true" />
-                <span className="hide-sm">列</span>
-              </Button>
-            }
-            entries={columns
-              .filter((column) => column.hideable !== false)
-              .map((column) => ({ kind: "check" as const, value: column.id, label: column.header, checked: !prefs.hidden.includes(column.id) }))}
-            onSelect={() => undefined}
-            onCheck={(value, checked) => {
-              updatePrefs({ ...prefs, hidden: checked ? prefs.hidden.filter((item) => item !== value) : [...prefs.hidden, value] });
-            }}
-          />
+          {columnEntries.length > 0 && (
+            <Menu
+              trigger={
+                <Button variant="outline" size="sm" aria-label="显示列">
+                  <Columns3 size={14} aria-hidden="true" />
+                  <span className="hide-sm">列</span>
+                </Button>
+              }
+              entries={columnEntries}
+              onSelect={() => undefined}
+              onCheck={(value, checked) => {
+                updatePrefs({ ...prefs, hidden: checked ? prefs.hidden.filter((item) => item !== value) : [...prefs.hidden, value] });
+              }}
+            />
+          )}
           {primaryAction}
         </div>
       </div>
@@ -292,17 +302,19 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
         <table className="ui-table" aria-label={label} aria-busy={loading}>
           <thead>
             <tr>
-              <th className="col-check">
-                <input
-                  ref={headerBox}
-                  type="checkbox"
-                  className="ui-checkbox"
-                  aria-label="全选可见行"
-                  checked={all.checked}
-                  disabled={loading || visible.length === 0}
-                  onChange={toggleAll}
-                />
-              </th>
+              {canSelect && (
+                <th className="col-check">
+                  <input
+                    ref={headerBox}
+                    type="checkbox"
+                    className="ui-checkbox"
+                    aria-label="全选可见行"
+                    checked={all.checked}
+                    disabled={loading || visible.length === 0}
+                    onChange={toggleAll}
+                  />
+                </th>
+              )}
               {shown.map((column) => {
                 const sorted = prefs.sort?.id === column.id ? prefs.sort.dir : null;
                 return (
@@ -347,9 +359,11 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
             {loading
               ? ["s1", "s2", "s3", "s4"].map((key) => (
                   <tr key={key}>
-                    <td className="col-check">
-                      <Skeleton width={16} height={16} />
-                    </td>
+                    {canSelect && (
+                      <td className="col-check">
+                        <Skeleton width={16} height={16} />
+                      </td>
+                    )}
                     {shown.map((column) => (
                       <td key={column.id}>
                         <Skeleton width="70%" />
@@ -365,16 +379,18 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                       key={key}
                       data-row={key}
                       tabIndex={-1}
-                      data-selected={selected.has(key) ? "" : undefined}
+                      data-selected={canSelect && selected.has(key) ? "" : undefined}
                       data-active={activeKey === key ? "" : undefined}
                       className={cx(onRowActivate !== undefined && "row-clickable")}
                       onClick={(event) => {
                         onRowClick(event, row);
                       }}
                     >
-                      <td className="col-check">
-                        <input type="checkbox" className="ui-checkbox" aria-label={`选择 ${key}`} data-row-key={key} checked={selected.has(key)} onChange={delegated} />
-                      </td>
+                      {canSelect && (
+                        <td className="col-check">
+                          <input type="checkbox" className="ui-checkbox" aria-label={`选择 ${key}`} data-row-key={key} checked={selected.has(key)} onChange={delegated} />
+                        </td>
+                      )}
                       {shown.map((column) => (
                         <td key={column.id} className={cx(column.data === true && "tabular mono")}>
                           {column.cell(row)}
@@ -398,7 +414,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                 })}
             {!loading && visible.length === 0 && (
               <tr>
-                <td colSpan={shown.length + (hasMenu ? 2 : 1)} className="table-empty">
+                <td colSpan={shown.length + (canSelect ? 1 : 0) + (hasMenu ? 1 : 0)} className="table-empty">
                   <span className="muted-text">没有匹配的行</span>
                   <Button variant="ghost" size="sm" onClick={resetFilters}>
                     重置筛选

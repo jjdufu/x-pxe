@@ -16,7 +16,7 @@ import { Select } from "../../../components/ui/select";
 import { api } from "../../../lib/api";
 import type { BootMenuDoc, BootMenuEntry } from "../../../lib/types";
 import { AsyncView, DefaultSkeleton } from "../../AsyncView";
-import { useBootMenuStatus, useIsos, useMe, useNodes, useObservations } from "../../data";
+import { useBootMenuStatus, useIsos, useNodes, useObservations, useRole } from "../../data";
 import { SingletonSave, useSingleton } from "../configs/singleton";
 import { EntryDrawer } from "./EntryDrawer";
 import { EntryList } from "./EntryList";
@@ -49,24 +49,26 @@ function usePreview(doc: BootMenuDoc) {
   });
 }
 
-function MacList({ doc, onAsk }: { doc: BootMenuDoc; onAsk: (pending: Pending) => void }) {
+function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean; onAsk: (pending: Pending) => void }) {
   const nodes = useNodes();
   const seen = useObservations();
   const [extra, setExtra] = useState("");
-  const known = new Set([...(nodes.data ?? []).map((node) => node.mac), ...(seen.data ?? []).map((row) => row.mac), ...doc.allow_macs]);
+  const known = new Set(
+    [...(nodes.data ?? []).map((node) => node.mac), ...(seen.data ?? []).map((row) => row.mac), ...doc.allow_macs].filter((mac) => mac !== ""),
+  );
   const candidate = extra.trim().toLowerCase().replaceAll("-", ":");
   const ask = (macs: string[]) => {
     onAsk({ title: "修改 MAC 白名单", description: `白名单内的机器在未武装时会看到手动引导菜单（共 ${String(macs.length)} 个）。`, next: { ...doc, allow_macs: macs } });
   };
   return (
     <div className="page-stack">
-      <MultiCombobox label="MAC 白名单" options={[...known].sort().map((mac) => ({ value: mac, label: mac }))} value={doc.allow_macs} onChange={ask} />
-      <div className="row-gap">
+      <MultiCombobox label="MAC 白名单" disabled={disabled} options={[...known].sort().map((mac) => ({ value: mac, label: mac }))} value={doc.allow_macs} onChange={ask} />
+      <div className="inline-field-row">
         <Field label="添加其他 MAC" {...(candidate !== "" && !MAC_RE.test(candidate) ? { error: "格式 aa:bb:cc:dd:ee:ff" } : {})}>
-          <Input className="mono" value={extra} onChange={(event) => { setExtra(event.target.value); }} />
+          <Input className="mono" disabled={disabled} value={extra} onChange={(event) => { setExtra(event.target.value); }} />
         </Field>
         <Button
-          disabled={!MAC_RE.test(candidate) || doc.allow_macs.includes(candidate)}
+          disabled={disabled || !MAC_RE.test(candidate) || doc.allow_macs.includes(candidate)}
           onClick={() => {
             ask([...doc.allow_macs, candidate]);
             setExtra("");
@@ -103,6 +105,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
             <Switch
               label="启用手动引导菜单"
               checked={doc.enabled}
+              disabled={!admin}
               onChange={(enabled) => {
                 if (enabled) setPending({ title: "启用手动引导菜单", description: "未武装且命中白名单的机器将看到菜单并可手动装机。", next: { ...doc, enabled } });
                 else setDoc({ ...doc, enabled });
@@ -111,25 +114,54 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
             <Switch
               label="对所有未知机器显示"
               checked={doc.show_unknown}
+              disabled={!admin}
               onChange={(show) => {
                 if (show) setPending({ title: "对所有未知机器显示", description: "任何未登记的机器 PXE 启动时都会看到菜单，请确认网络隔离。", next: { ...doc, show_unknown: show } });
                 else setDoc({ ...doc, show_unknown: show });
               }}
             />
-            <MacList doc={doc} onAsk={setPending} />
-            <Select label="默认条目" options={[{ value: "", label: "无（等待选择）" }, ...enabledEntries.map((entry) => ({ value: entry.id, label: entry.title }))]} value={doc.default_entry ?? ""} onChange={(value) => { setDoc({ ...doc, default_entry: value === "" ? null : value }); }} />
-            <NumberField label="倒计时" unit="秒（0 表示一直等待）" min={0} max={3600} value={doc.timeout_s} onChange={(timeout) => { setDoc({ ...doc, timeout_s: timeout }); }} />
+            <MacList doc={doc} disabled={!admin} onAsk={setPending} />
+            <Select
+              label="默认条目"
+              disabled={!admin}
+              options={[{ value: "", label: "无（等待选择）" }, ...enabledEntries.map((entry) => ({ value: entry.id, label: entry.title }))]}
+              value={doc.default_entry ?? ""}
+              onChange={(value) => {
+                setDoc({ ...doc, default_entry: value === "" ? null : value });
+              }}
+            />
+            <NumberField
+              label="倒计时"
+              unit="秒"
+              hint="0 表示一直等待"
+              min={0}
+              max={3600}
+              disabled={!admin}
+              value={doc.timeout_s}
+              onChange={(timeout) => {
+                setDoc({ ...doc, timeout_s: timeout });
+              }}
+            />
           </div>
         </Card>
         <Card>
           <div className="page-stack">
             <div className="row-between">
               <CardLabel>条目</CardLabel>
-              <Button onClick={() => { setEditing(-1); }}>
+              <Button disabled={!admin} onClick={() => { setEditing(-1); }}>
                 <Plus size={14} aria-hidden="true" /> 添加条目
               </Button>
             </div>
-            <EntryList entries={doc.entries} status={status.data ?? null} defaultEntry={doc.default_entry} onChange={(entries) => { setDoc(fixDefault({ ...doc, entries })); }} onEdit={setEditing} />
+            <EntryList
+              entries={doc.entries}
+              status={status.data ?? null}
+              defaultEntry={doc.default_entry}
+              disabled={!admin}
+              onChange={(entries) => {
+                setDoc(fixDefault({ ...doc, entries }));
+              }}
+              onEdit={setEditing}
+            />
           </div>
         </Card>
       </div>
@@ -161,8 +193,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
 
 export function BootMenuPage() {
   const state = useSingleton("boot_menu");
-  const me = useMe();
-  const admin = me.data?.role === "admin";
+  const { isAdmin: admin } = useRole();
   const [creating, setCreating] = useState(false);
   const doc = state.doc === null ? (creating ? EMPTY_MENU : null) : normalize(state.doc);
   return (

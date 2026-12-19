@@ -4,6 +4,7 @@ import { Dialog as ArkDialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
 import { X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
+import { cx } from "../../lib/cx";
 import { Button } from "./button";
 import { InlineLayer } from "./layer";
 
@@ -16,9 +17,10 @@ interface BaseProps {
   footer?: ReactNode;
 }
 
-interface DialogProps extends BaseProps {
+export interface DialogProps extends BaseProps {
   /** 为 false 时不可关闭（无关闭按钮，ESC 与遮罩点击无效），如强制改密。 */
   closable?: boolean;
+  size?: "sm" | "md" | "lg";
 }
 
 function Header({ title, description, closable }: { title: string; description?: string | undefined; closable: boolean }) {
@@ -39,13 +41,22 @@ function Header({ title, description, closable }: { title: string; description?:
   );
 }
 
-/** 打开后聚焦的元素：内容区第一个输入（参考实现 openModal），没有输入时交给 Ark 默认（第一个可聚焦元素）。 */
+/** 打开后聚焦的元素：内容区第一个可见且可用的输入控件（参考实现 openModal），没有输入时返回 null。 */
 function firstInput(container: HTMLElement | null): HTMLElement | null {
-  return container?.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled]), textarea, [role=combobox]") ?? null;
+  if (container === null) return null;
+  const selector =
+    "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [role=combobox]:not([disabled]):not([aria-disabled=true])";
+  for (const element of container.querySelectorAll<HTMLElement>(selector)) {
+    if (element.tabIndex < 0 || element.closest("[hidden], [aria-hidden=true]") !== null) continue;
+    const style = getComputedStyle(element);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    return element;
+  }
+  return null;
 }
 
 /** 对话框：打开后聚焦内容中第一个输入。 */
-export function Dialog({ open, onOpenChange, title, description, children, footer, closable = true }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, closable = true, size }: DialogProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   return (
     <ArkDialog.Root
@@ -60,7 +71,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
       <Portal>
         <ArkDialog.Backdrop className="ui-backdrop" />
         <ArkDialog.Positioner className="dialog-positioner">
-          <ArkDialog.Content className="ui-dialog">
+          <ArkDialog.Content className={cx("ui-dialog", size !== undefined && size !== "sm" && `ui-dialog-${size}`)}>
             <Header title={title} description={description} closable={closable} />
             <div className="ui-dialog-body" ref={bodyRef}>
               <InlineLayer.Provider value>{children}</InlineLayer.Provider>
@@ -120,10 +131,16 @@ export function AlertDialog({ open, onOpenChange, title, description, children, 
   );
 }
 
+export interface DrawerProps extends BaseProps {
+  size?: "md" | "lg";
+}
+
 /** 侧边抽屉（节点详情、Theme Editor）。 */
-export function Drawer({ open, onOpenChange, title, description, children, footer }: BaseProps) {
+export function Drawer({ open, onOpenChange, title, description, children, footer, size = "md" }: DrawerProps) {
+  const bodyRef = useRef<HTMLDivElement>(null);
   return (
     <ArkDialog.Root
+      initialFocusEl={() => firstInput(bodyRef.current) ?? bodyRef.current}
       open={open}
       onOpenChange={(details) => {
         onOpenChange(details.open);
@@ -132,9 +149,9 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
       <Portal>
         <ArkDialog.Backdrop className="ui-backdrop" />
         <ArkDialog.Positioner className="dialog-positioner drawer-positioner">
-          <ArkDialog.Content className="ui-drawer">
+          <ArkDialog.Content className={cx("ui-drawer", size === "lg" && "ui-drawer-lg")}>
             <Header title={title} description={description} closable />
-            <div className="ui-drawer-body">
+            <div className="ui-drawer-body" ref={bodyRef} tabIndex={-1}>
               <InlineLayer.Provider value>{children}</InlineLayer.Provider>
             </div>
             {footer !== undefined && <div className="ui-dialog-footer">{footer}</div>}

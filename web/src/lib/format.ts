@@ -47,3 +47,14 @@ export const STATE_LABEL: Record<string, string> = {
 export function stateLabel(state: string): string {
   return STATE_LABEL[state.toLowerCase()] ?? state;
 }
+
+/** 用户角色显示名。 */
+export const ROLE_LABEL: Record<string, string> = {
+  admin: "管理员",
+  operator: "操作员",
+  viewer: "只读",
+};
+
+export function roleLabel(role: string): string {
+  return ROLE_LABEL[role.toLowerCase()] ?? role;
+}

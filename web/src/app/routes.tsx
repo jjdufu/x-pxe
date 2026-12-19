@@ -1,7 +1,9 @@
 // 路由表：登录页在外壳之外；外壳内各业务页面按路由懒加载（外壳内有 Suspense 骨架）。
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, type RouteObject } from "react-router";
+import { createBrowserRouter, useNavigate, type RouteObject } from "react-router";
+import { Button } from "../components/ui/button";
 import { AppShell } from "./AppShell";
+import { EmptyState } from "./AsyncView";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage").then((module) => ({ default: module.OverviewPage })));
 const NodesPage = lazy(() => import("./pages/nodes/NodesPage").then((module) => ({ default: module.NodesPage })));
@@ -37,6 +39,29 @@ const PROFILE_BLANK = {
   extra_repos: [],
 };
 
+function NotFoundPage() {
+  const navigate = useNavigate();
+  return (
+    <div className="not-found-wrap">
+      <EmptyState
+        title="页面不存在"
+        description="当前路径未匹配任何页面。"
+        action={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              void navigate("/");
+            }}
+          >
+            返回总览
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
 export const routes: RouteObject[] = [
   {
     path: "/login",
@@ -68,6 +93,7 @@ export const routes: RouteObject[] = [
       { path: "history", element: <HistoryPage /> },
       { path: "audit", element: <AuditPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ];

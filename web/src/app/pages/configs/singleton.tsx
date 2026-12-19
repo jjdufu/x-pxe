@@ -10,22 +10,39 @@ import { api } from "../../../lib/api";
 import { errorText, useConfigHead, useConfigs } from "../../data";
 import type { Doc } from "./shared";
 
+export function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined || typeof value === "function" || typeof value === "symbol") return "null";
+  if (typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => (item === undefined ? "null" : canonicalJson(item))).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, item]) => item !== undefined)
+    .sort(([left], [right]) => left.localeCompare(right));
+  return `{${entries.map(([k, item]) => `${JSON.stringify(k)}:${canonicalJson(item)}`).join(",")}}`;
+}
+
+export function docsEqual(left: unknown, right: unknown): boolean {
+  return canonicalJson(left) === canonicalJson(right);
+}
+
 export function useSingleton(kind: string) {
   const list = useConfigs(kind);
   const first = list.data?.[0];
   const head = useConfigHead<Doc>(kind, first?.id ?? null);
   const [draft, setDraft] = useState<{ key: string; doc: Doc } | null>(null);
-  const key = `${String(first?.id ?? 0)}:${String(head.data?.version.version ?? 0)}`;
+  const versionKey = `${String(first?.id ?? 0)}:${String(head.data?.version.version ?? 0)}`;
   const stored = head.data?.document ?? null;
-  const doc = draft !== null && draft.key === key ? draft.doc : stored;
+  const hasDraft = draft !== null && draft.key === versionKey;
+  const doc = hasDraft ? draft.doc : stored;
+  const dirty = hasDraft && (stored === null || !docsEqual(draft.doc, stored));
   return {
     list,
     object: first ?? null,
     head,
     doc,
-    dirty: draft !== null && draft.key === key,
+    dirty,
+    versionKey,
     setDoc: (next: Doc) => {
-      setDraft({ key, doc: next });
+      setDraft({ key: versionKey, doc: next });
     },
     reset: () => {
       setDraft(null);
@@ -35,14 +52,29 @@ export function useSingleton(kind: string) {
 }
 
 /** 保存按钮 + 说明对话框。 */
-export function SingletonSave({ kind, state, name = "default", fallback }: { kind: string; state: ReturnType<typeof useSingleton>; name?: string; fallback?: Doc }) {
+export function SingletonSave({
+  kind,
+  state,
+  name = "default",
+  fallback,
+  disabled = false,
+  prepareDocument,
+}: {
+  kind: string;
+  state: ReturnType<typeof useSingleton>;
+  name?: string;
+  fallback?: Doc;
+  disabled?: boolean;
+  prepareDocument?: (doc: Doc) => Doc;
+}) {
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
   const save = async () => {
-    const document = state.doc ?? fallback;
-    if (document === undefined) return;
+    const raw = state.doc ?? fallback;
+    if (raw === undefined) return;
+    const document = prepareDocument === undefined ? raw : prepareDocument(raw);
     setBusy(true);
     try {
       if (state.object === null) {
@@ -70,7 +102,7 @@ export function SingletonSave({ kind, state, name = "default", fallback }: { kin
       {state.dirty && <Badge tone="warn">未保存</Badge>}
       <Button
         variant="primary"
-        disabled={!state.dirty && state.object !== null}
+        disabled={disabled || (!state.dirty && state.object !== null)}
         onClick={() => {
           setOpen(true);
         }}

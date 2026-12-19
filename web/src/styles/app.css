@@ -29,3 +29,9 @@
 [hidden] { display: none !important; }   /* 规范 §3 HIDDEN，同参考实现 styles.css 第 2 节 */
 .tabular { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: none; box-shadow: var(--ring); }
+:is(.ui-dropdown-menu, .ui-select-menu, .combobox-dropdown, .ui-dialog, .ui-drawer, .cmd-dialog):focus-visible {
+  box-shadow: var(--shadow-md);
+}
+.ui-drawer-body:focus-visible {
+  box-shadow: none;
+}

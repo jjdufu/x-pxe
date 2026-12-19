@@ -5,13 +5,14 @@ import { copyText } from "../../lib/clipboard";
 import { cx } from "../../lib/cx";
 import { notify } from "./toast";
 
-export function CopyButton({ value, label = "复制", className }: { value: string; label?: string; className?: string }) {
+export function CopyButton({ value, label = "复制", compact = false, className }: { value: string; label?: string; compact?: boolean; className?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       className={cx("code-copy-btn", className)}
       aria-label={label}
+      {...(compact ? { title: copied ? "已复制" : label } : {})}
       onClick={() => {
         void copyText(value).then((result) => {
           if (result === "failed") {
@@ -27,7 +28,7 @@ export function CopyButton({ value, label = "复制", className }: { value: stri
       }}
     >
       {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-      <span>{copied ? "已复制" : label}</span>
+      <span className={compact ? "sr-only" : undefined}>{copied ? "已复制" : label}</span>
     </button>
   );
 }

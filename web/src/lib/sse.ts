@@ -7,6 +7,11 @@ export const EVENT_KINDS = [
   "config.version",
   "bootnet.health",
   "bootnet.observations",
+  "bootnet.leases",
+  "iso.uploaded",
+  "iso.deleted",
+  "iso.extracted",
+  "iso.extract_failed",
 ] as const;
 
 export type EventKind = (typeof EVENT_KINDS)[number];

@@ -8,8 +8,10 @@ import { CommandPalette, type Command } from "../components/ui/command-palette";
 import { api } from "../lib/api";
 import { onUnauthorized } from "../lib/auth-bus";
 import { cx } from "../lib/cx";
+import { roleLabel } from "../lib/format";
 import type { NodeRow } from "../lib/types";
 import { DefaultSkeleton } from "./AsyncView";
+import { useBootnetStatus, useMe } from "./data";
 import { ForcedPasswordDialog } from "./PasswordForm";
 import { useTheme } from "../theme/ThemeProvider";
 import { ThemeEditor } from "../theme/ThemeEditor";
@@ -17,31 +19,25 @@ import { registerGlobalEvents } from "./global-events";
 import { ALL_PAGES, NAV, pageLabel } from "./nav";
 import { useEventStream } from "./use-event-stream";
 
-interface Me {
-  user: { username: string; role: string; must_change_password?: boolean };
-}
-
-interface BootnetStatus {
-  healthy: boolean;
-}
-
-function SidebarFooter() {
-  const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me | null>("/me"), retry: false });
+function SidebarFooter({ authed }: { authed: boolean }) {
+  const me = useMe();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const bootnet = useQuery({ queryKey: ["bootnet", "status"], queryFn: () => api<BootnetStatus | null>("/bootnet/status"), retry: false });
+  const bootnet = useBootnetStatus(authed);
   const user = me.data?.user;
   const healthy = bootnet.data?.healthy;
   return (
     <div className="sidebar-footer">
       <div className="sidebar-user">
-        <span className="ui-label">{user?.username ?? "未登录"}</span>
-        {user !== undefined && <span className="muted-text">{user.role}</span>}
+        <div className="sidebar-user-meta">
+          <span className="sidebar-username">{user?.username ?? "未登录"}</span>
+          {user !== undefined && <Badge tone="outline">{roleLabel(user.role)}</Badge>}
+        </div>
         {user !== undefined && (
           <button
             type="button"
             className="icon-btn"
-            aria-label="退出登录"
+            aria-label="退出"
             onClick={() => {
               void api("/auth/logout", { method: "POST" })
                 .catch(() => undefined)
@@ -55,9 +51,11 @@ function SidebarFooter() {
           </button>
         )}
       </div>
-      <Badge tone={healthy === undefined ? "outline" : healthy ? "success" : "danger"} dot>
-        bootnet {healthy === undefined ? "未知" : healthy ? "健康" : "异常"}
-      </Badge>
+      <div className="sidebar-status">
+        <Badge tone={healthy === undefined ? "outline" : healthy ? "success" : "danger"} dot>
+          bootnet {healthy === undefined ? "未知" : healthy ? "健康" : "异常"}
+        </Badge>
+      </div>
     </div>
   );
 }
@@ -68,9 +66,10 @@ export function AppShell() {
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const stream = useEventStream();
-  const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me | null>("/me"), retry: false });
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: () => api<NodeRow[]>("/nodes"), enabled: paletteOpen });
+  const me = useMe();
+  const authed = me.isSuccess && me.data !== null && !me.data.user.must_change_password;
+  const stream = useEventStream(authed);
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: () => api<NodeRow[]>("/nodes"), enabled: paletteOpen && authed });
 
   useEffect(
     () =>
@@ -189,7 +188,7 @@ export function AppShell() {
             </div>
           ))}
         </nav>
-        <SidebarFooter />
+        <SidebarFooter authed={authed} />
       </aside>
       <div className={cx("sidebar-backdrop", navOpen && "open")} onClick={closeNav} aria-hidden="true" />
       <div className="main-wrap">
@@ -209,7 +208,7 @@ export function AppShell() {
             <div className="breadcrumb">
               x-pxe / <strong>{pageLabel(location.pathname)}</strong>
             </div>
-            {stream !== "open" && (
+            {authed && stream !== "open" && (
               <Badge tone="warn" dot>
                 <span className="hide-sm">实时推送</span>
                 {stream === "connecting" ? "连接中" : "已断开"}
@@ -217,7 +216,6 @@ export function AppShell() {
             )}
           </div>
           <div className="topbar-actions">
-            <span className="divider-v" aria-hidden="true" />
             <button
               type="button"
               className="ui-btn ui-btn-ghost ui-btn-sm"
@@ -245,7 +243,7 @@ export function AppShell() {
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
       <ThemeEditor />
-      <ForcedPasswordDialog open={me.data?.user.must_change_password === true} />
+      <ForcedPasswordDialog open={me.data?.user.must_change_password === true} username={me.data?.user.username} />
     </div>
   );
 }

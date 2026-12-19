@@ -1,7 +1,9 @@
 /* Ark UI 部件的状态样式：把 Ark 的 data-state / data-highlighted / data-focus-visible 映射到参考实现的视觉（.active、.selected、.highlighted）。 */
 
 /* 浮层：Ark Positioner 负责定位，内容不再自行 absolute */
-.ui-select-menu, .combobox-dropdown, .ui-dropdown-menu { position: static; inset: auto; min-width: 180px; }
+.ui-select { display: flex; flex-direction: column; gap: 6px; }
+.ui-select-menu, .combobox-dropdown { position: static; inset: auto; min-width: min(var(--reference-width, 0px), calc(100vw - 32px)); max-width: min(360px, calc(100vw - 32px)); }
+.ui-dropdown-menu { position: static; inset: auto; min-width: 180px; max-width: calc(100vw - 32px); }
 .ui-select-option[data-highlighted], .combobox-option[data-highlighted], .ui-dropdown-item[data-highlighted] { background: var(--surface-2); }
 [data-part="item"][data-disabled] { opacity: 0.5; cursor: not-allowed; }
 .ui-select-option[data-state="checked"] { font-weight: 500; }
@@ -21,7 +23,6 @@
 .cmd-positioner { align-items: flex-start; }
 .ui-dialog { max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
 .ui-dialog-body { overflow-y: auto; }
-.ui-drawer { max-width: min(440px, 100vw); }
 .cmd-group { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .cmd-empty { padding: 12px; }
 
@@ -45,6 +46,7 @@
 /* Tabs / Segmented / ToggleGroup */
 .tab-btn[data-selected], .tab-btn[data-state="checked"] { background: var(--bg); color: var(--text); box-shadow: var(--shadow-xs); }
 .segmented { display: inline-flex; }
+.tabs-bar.segmented { align-self: flex-start; width: fit-content; }
 .segmented [data-part="item"] { position: relative; }
 .toggle-btn[data-state="on"] { background: var(--accent); color: var(--accent-fg); }
 .tabs-bar { flex-wrap: wrap; }
@@ -64,22 +66,30 @@
 .ui-switch[data-disabled] { opacity: 0.5; cursor: not-allowed; }
 
 /* Checkbox（Ark 控件） */
-.checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; user-select: none; margin-right: 12px; }
+.checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; user-select: none; }
 [data-part="control"].ui-checkbox { width: 16px; height: 16px; flex-shrink: 0; border-radius: 4px; border: 1px solid var(--border-input); background: var(--bg); color: var(--accent-fg); display: inline-grid; place-items: center; }
 [data-part="control"].ui-checkbox[data-state="checked"], [data-part="control"].ui-checkbox[data-state="indeterminate"] { background: var(--accent); border-color: var(--accent); }
 [data-part="control"].ui-checkbox[data-focus-visible] { box-shadow: var(--ring); }
 input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
 
 /* RadioCards */
+.radio-cards, .combobox-wrap { display: flex; flex-direction: column; gap: 6px; }
 .radio-card-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.radio-card-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .radio-card-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1024px) {
+  .radio-card-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .radio-card-grid.cols-2, .radio-card-grid.cols-3, .radio-card-grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
+}
 .radio-card[data-state="checked"] { border-color: var(--accent); background: var(--accent-soft); }
 .radio-card[data-focus-visible], .radio-card:has(input:focus-visible) { box-shadow: var(--ring); }
 .radio-card { display: flex; flex-direction: column; gap: 4px; }
 
 /* NumberField */
 .stepper button { display: inline-grid; place-items: center; color: var(--text); }
-.stepper-input { width: 64px; border: none; background: transparent; text-align: center; font-size: 13px; font-weight: 600; padding: 6px 0; }
+.stepper-input { min-width: 72px; width: 88px; border: none; background: transparent; text-align: center; font-size: 13px; font-weight: 600; padding: 0 4px; }
 .stepper:focus-within { box-shadow: var(--ring); }
 
 /* Slider */
@@ -108,6 +118,8 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
 .accent-swatch { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border-input); background: var(--bg); font-size: 12px; cursor: pointer; }
 .accent-swatch.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .gray-preview { display: inline-flex; gap: 3px; margin-bottom: 4px; }
+.color-picker { display: flex; flex-direction: column; gap: 6px; }
+.color-picker .icon-btn { width: 36px; height: 36px; border: 1px solid var(--border-input); }
 .color-hex { width: 120px; }
 .color-panel { display: flex; flex-direction: column; gap: 10px; width: 240px; }
 .color-area { position: relative; height: 140px; border-radius: var(--radius-sm); overflow: hidden; }
@@ -121,15 +133,17 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
 .theme-editor { display: flex; flex-direction: column; gap: 16px; }
 .theme-preview { display: flex; flex-direction: column; gap: 10px; }
 .radius-steps { margin-bottom: 8px; }
-.token-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: min(var(--radius-md), 14px); }
+.token-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: min(var(--radius-md), 14px); background: var(--surface); }
 .token-chip { font-size: 11.5px; color: var(--text); background: var(--bg); }
 .token-chip-fail { border-color: var(--danger); color: var(--danger); }
 
 /* 数据表 */
 .data-table { display: flex; flex-direction: column; gap: 10px; }
 .table-toolbar { flex-wrap: wrap; }
+.table-toolbar .input-group, .table-toolbar .ui-select-trigger, .table-toolbar .ui-btn-sm, .table-toolbar .icon-btn { height: 32px; }
 .table-search { width: 220px; max-width: 100%; }
 .table-search-input { flex: 1; min-width: 0; border: none; background: transparent; outline: none; padding: 7px 8px; font-size: 13px; }
+.table-toolbar .table-search-input { padding: 0 8px; height: 100%; }
 .table-filter { min-width: 150px; }
 .col-check { width: 36px; }
 .th-sort { display: inline-flex; align-items: center; gap: 4px; border: none; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; }
@@ -147,15 +161,17 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
 
 /* 外壳补充 */
 .sidebar-nav { flex: 1; overflow-y: auto; }
-.sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sidebar-user { display: flex; flex-direction: column; min-width: 0; }
-.cmd-trigger { margin: 12px 16px 4px; width: calc(100% - 32px); }
+.sidebar-footer { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.sidebar-user { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.sidebar-user-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sidebar-username { font-size: 13px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-status { display: flex; align-items: center; }
+.cmd-trigger { margin: 10px 12px 4px; width: calc(100% - 24px); }
 .main-wrap { min-width: 0; }
 .file-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .file-item { display: flex; justify-content: space-between; font-size: 12.5px; }
-.diff-view { display: flex; flex-direction: column; gap: 2px; }
-.gallery .showcase-section > * + * { margin-top: 12px; }
-.ui-card > * + * { margin-top: 10px; }
+.diff-view { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--border); border-radius: min(var(--radius-md), 14px); overflow: hidden; background: var(--bg); }
+.ui-card:not(.login-card):not(.stat-card) > * + * { margin-top: 10px; }
 .steps-bar, .timeline-list { list-style: none; margin: 0; }
 .steps-bar { padding: 0; }
 .step-item { display: flex; align-items: center; gap: 8px; cursor: default; font-size: 12.5px; }

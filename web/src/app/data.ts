@@ -4,9 +4,16 @@ import { useCallback } from "react";
 import { notify } from "../components/ui/toast";
 import { api, ApiError } from "../lib/api";
 import type {
+  ArchivableConfigKind,
   AssetsView,
-  BootMenuStatus,
   AuditPage,
+  BmcCreateInput,
+  BmcCreateResponse,
+  BmcItem,
+  BmcUpdateInput,
+  BmcUpdateResponse,
+  BootMenuStatus,
+  BootnetLeasesView,
   BootnetStatus,
   ConfigHead,
   ConfigObject,
@@ -24,10 +31,28 @@ import type {
   Snippets,
   SystemInfo,
   TokenInfo,
+  UserRole,
   UserSummary,
 } from "../lib/types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me | null>("/me"), retry: false });
+
+export interface RoleInfo {
+  role: UserRole | null;
+  canOperate: boolean;
+  isAdmin: boolean;
+}
+
+export function useRole(): RoleInfo {
+  const me = useMe();
+  const raw = me.data?.role ?? me.data?.user.role ?? null;
+  const role: UserRole | null = raw === "admin" || raw === "operator" || raw === "viewer" ? raw : null;
+  return {
+    role,
+    canOperate: role === "admin" || role === "operator",
+    isAdmin: role === "admin",
+  };
+}
 export const useSystemInfo = () => useQuery({ queryKey: ["system"], queryFn: () => api<SystemInfo | null>("/system/info") });
 export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => api<Overview | null>("/overview") });
 export const useNodes = () => useQuery({ queryKey: ["nodes"], queryFn: () => api<NodeRow[]>("/nodes") });
@@ -43,7 +68,10 @@ export const useAssets = () => useQuery({ queryKey: ["assets"], queryFn: () => a
 export const useIsos = () => useQuery({ queryKey: ["isos"], queryFn: () => api<IsoList | null>("/isos") });
 export const useIsoTree = (sha: string | null) => useQuery({ queryKey: ["isos", sha, "tree"], queryFn: () => api<IsoTree>(`/isos/${sha ?? ""}/tree`), enabled: sha !== null && sha !== "", staleTime: Infinity });
 export const useBootMenuStatus = () => useQuery({ queryKey: ["boot-menu", "status"], queryFn: () => api<BootMenuStatus | null>("/boot-menu/status") });
-export const useBootnetStatus = () => useQuery({ queryKey: ["bootnet", "status"], queryFn: () => api<BootnetStatus | null>("/bootnet/status") });
+export const useBootnetStatus = (enabled = true) =>
+  useQuery({ queryKey: ["bootnet", "status"], queryFn: () => api<BootnetStatus | null>("/bootnet/status"), enabled, retry: false });
+export const useBmcs = (enabled = true) => useQuery({ queryKey: ["bmcs"], queryFn: () => api<BmcItem[]>("/bmcs"), enabled });
+export const useBootnetLeases = () => useQuery({ queryKey: ["bootnet", "leases"], queryFn: () => api<BootnetLeasesView | null>("/bootnet/leases") });
 export const useObservations = () => useQuery({ queryKey: ["bootnet", "observations"], queryFn: () => api<Observation[]>("/bootnet/observations") });
 export const useSnippets = (enabled: boolean) => useQuery({ queryKey: ["bootnet", "snippets"], queryFn: () => api<Snippets | null>("/bootnet/snippets"), enabled });
 export const useHistory = () => useQuery({ queryKey: ["history"], queryFn: () => api<HistoryRow[]>("/history") });
@@ -51,6 +79,22 @@ export const useAudit = (params: string) => useQuery({ queryKey: ["audit", param
 export const useUsers = (enabled: boolean) => useQuery({ queryKey: ["users"], queryFn: () => api<UserSummary[]>("/users"), enabled });
 export const useSessions = () => useQuery({ queryKey: ["me", "sessions"], queryFn: () => api<SessionInfo[]>("/me/sessions") });
 export const useTokens = () => useQuery({ queryKey: ["me", "tokens"], queryFn: () => api<TokenInfo[]>("/me/tokens") });
+
+export async function deleteNode(id: number): Promise<void> {
+  await api(`/nodes/${String(id)}`, { method: "DELETE" });
+}
+
+export function archiveConfig(kind: ArchivableConfigKind, id: number): Promise<ConfigObject> {
+  return api<ConfigObject>(`/configs/${kind}/${String(id)}/archive`, { method: "POST" });
+}
+
+export function createBmc(input: BmcCreateInput): Promise<BmcCreateResponse> {
+  return api<BmcCreateResponse>("/bmcs", { method: "POST", body: input });
+}
+
+export function updateBmc(id: number, input: BmcUpdateInput): Promise<BmcUpdateResponse> {
+  return api<BmcUpdateResponse>(`/bmcs/${String(id)}`, { method: "PUT", body: input });
+}
 
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) return `${error.code}：${error.message}`;

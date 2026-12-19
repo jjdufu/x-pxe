@@ -14,6 +14,7 @@ export interface EntryListProps {
   entries: readonly BootMenuEntry[];
   status: BootMenuStatus | null;
   defaultEntry: string | null;
+  disabled?: boolean;
   onChange: (entries: BootMenuEntry[]) => void;
   onEdit: (index: number) => void;
 }
@@ -23,10 +24,11 @@ function reason(status: BootMenuStatus | null, id: string): string | null {
   return action?.type === "unavailable" ? (action.reason ?? "不可用") : null;
 }
 
-export function EntryList({ entries, status, defaultEntry, onChange, onEdit }: EntryListProps) {
+export function EntryList({ entries, status, defaultEntry, disabled = false, onChange, onEdit }: EntryListProps) {
   const [dragging, setDragging] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const shift = (index: number, delta: number) => {
+    if (disabled) return;
     onChange(move(entries, index, delta));
     const target = index + delta;
     requestAnimationFrame(() => {
@@ -34,6 +36,7 @@ export function EntryList({ entries, status, defaultEntry, onChange, onEdit }: E
     });
   };
   const onKey = (event: KeyboardEvent, index: number) => {
+    if (disabled) return;
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     shift(index, event.key === "ArrowUp" ? -1 : 1);
@@ -47,19 +50,28 @@ export function EntryList({ entries, status, defaultEntry, onChange, onEdit }: E
             key={entry.id}
             className="menu-entry"
             data-testid={`entry-${entry.id}`}
-            draggable
+            draggable={!disabled}
             onDragStart={() => {
-              setDragging(index);
+              if (!disabled) setDragging(index);
             }}
             onDragOver={(event) => {
               event.preventDefault();
             }}
             onDrop={() => {
-              if (dragging !== null && dragging !== index) onChange(move(entries, dragging, index - dragging));
+              if (!disabled && dragging !== null && dragging !== index) onChange(move(entries, dragging, index - dragging));
               setDragging(null);
             }}
           >
-            <button type="button" className="drag-handle" data-handle={index} aria-label={`移动 ${entry.title}（↑/↓）`} onKeyDown={(event) => { onKey(event, index); }}>
+            <button
+              type="button"
+              className="drag-handle"
+              data-handle={index}
+              disabled={disabled}
+              aria-label={`移动 ${entry.title}（↑/↓）`}
+              onKeyDown={(event) => {
+                onKey(event, index);
+              }}
+            >
               <GripVertical size={16} aria-hidden="true" />
             </button>
             <div className="menu-entry-main">
@@ -71,18 +83,26 @@ export function EntryList({ entries, status, defaultEntry, onChange, onEdit }: E
                 {broken !== null && entry.enabled && <Badge tone="danger">不可用：{broken}</Badge>}
               </span>
             </div>
-            <Switch label={<span className="sr-only">启用 {entry.title}</span>} checked={entry.enabled} onChange={(enabled) => { onChange(entries.map((item, at) => (at === index ? { ...item, enabled } : item))); }} />
+            <Switch
+              hideLabel
+              label={`启用 ${entry.title}`}
+              checked={entry.enabled}
+              disabled={disabled}
+              onChange={(enabled) => {
+                onChange(entries.map((item, at) => (at === index ? { ...item, enabled } : item)));
+              }}
+            />
             <span className="row-gap">
-              <IconButton label={`上移 ${entry.title}`} disabled={index === 0} onClick={() => { shift(index, -1); }}>
+              <IconButton label={`上移 ${entry.title}`} disabled={disabled || index === 0} onClick={() => { shift(index, -1); }}>
                 <ArrowUp size={14} />
               </IconButton>
-              <IconButton label={`下移 ${entry.title}`} disabled={index === entries.length - 1} onClick={() => { shift(index, 1); }}>
+              <IconButton label={`下移 ${entry.title}`} disabled={disabled || index === entries.length - 1} onClick={() => { shift(index, 1); }}>
                 <ArrowDown size={14} />
               </IconButton>
-              <IconButton label={`编辑 ${entry.title}`} onClick={() => { onEdit(index); }}>
+              <IconButton label={`编辑 ${entry.title}`} disabled={disabled} onClick={() => { onEdit(index); }}>
                 <Pencil size={14} />
               </IconButton>
-              <IconButton label={`删除 ${entry.title}`} onClick={() => { onChange(entries.filter((_, at) => at !== index)); }}>
+              <IconButton label={`删除 ${entry.title}`} disabled={disabled} onClick={() => { onChange(entries.filter((_, at) => at !== index)); }}>
                 <Trash2 size={14} />
               </IconButton>
             </span>
@@ -91,7 +111,10 @@ export function EntryList({ entries, status, defaultEntry, onChange, onEdit }: E
       })}
       {entries.length === 0 && (
         <li className="muted-text">
-          还没有条目。<Button variant="ghost" onClick={() => { onEdit(-1); }}>添加第一个</Button>
+          还没有条目。
+          <Button variant="ghost" disabled={disabled} onClick={() => { onEdit(-1); }}>
+            添加第一个
+          </Button>
         </li>
       )}
     </ol>

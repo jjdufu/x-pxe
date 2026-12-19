@@ -9,7 +9,7 @@ import { Field, Textarea } from "../../../components/ui/field";
 import { notify } from "../../../components/ui/toast";
 import { api, ApiError } from "../../../lib/api";
 import type { ConfigHead, FieldIssue, PreviewResult } from "../../../lib/types";
-import { errorText } from "../../data";
+import { errorText, useRole } from "../../data";
 
 export type Doc = Record<string, unknown>;
 
@@ -167,6 +167,7 @@ export interface SaveBarProps {
 
 /** 底部保存栏：头版本、未保存徽章、差异对话框、保存对话框（必填说明）、409 冲突处理。 */
 export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarProps) {
+  const { canOperate } = useRole();
   const [diffOpen, setDiffOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [comment, setComment] = useState("");
@@ -174,6 +175,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarPr
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
   const save = async () => {
+    if (!canOperate) return;
     setBusy(true);
     try {
       const reply = await api<{ version: number }>(`/configs/${kind}/${String(objectId)}`, {
@@ -237,7 +239,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarPr
           </Button>
           <Button
             variant="primary"
-            disabled={!draft.dirty || !valid}
+            disabled={!canOperate || !draft.dirty || !valid}
             onClick={() => {
               setSaveOpen(true);
             }}
@@ -246,7 +248,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarPr
           </Button>
         </div>
       </div>
-      <Dialog open={diffOpen} onOpenChange={setDiffOpen} title="与头版本的差异">
+      <Dialog open={diffOpen} onOpenChange={setDiffOpen} title="与头版本的差异" size="lg">
         <DiffContent preview={diffPreview} />
       </Dialog>
       <Dialog

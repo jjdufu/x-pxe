@@ -11,9 +11,10 @@ export interface MultiComboboxProps {
   value: readonly string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
+  disabled?: boolean;
 }
 
-export function MultiCombobox({ label, options, value, onChange, placeholder = "输入以筛选" }: MultiComboboxProps) {
+export function MultiCombobox({ label, options, value, onChange, placeholder = "输入以筛选", disabled = false }: MultiComboboxProps) {
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -26,6 +27,7 @@ export function MultiCombobox({ label, options, value, onChange, placeholder = "
       className="combobox-wrap"
       collection={collection}
       multiple
+      disabled={disabled}
       selectionBehavior="clear"
       inputBehavior="autohighlight"
       value={[...value]}
@@ -48,6 +50,7 @@ export function MultiCombobox({ label, options, value, onChange, placeholder = "
                 type="button"
                 className="badge-close"
                 aria-label={`移除 ${labelOf(key)}`}
+                disabled={disabled}
                 onClick={() => {
                   onChange(value.filter((item) => item !== key));
                 }}

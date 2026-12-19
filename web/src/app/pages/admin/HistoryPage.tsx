@@ -11,7 +11,7 @@ import { api } from "../../../lib/api";
 import { fmtTime, shortSha } from "../../../lib/format";
 import type { HistoryRow, PreviewResult } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
-import { errorText, useAction, useHistory } from "../../data";
+import { errorText, useAction, useHistory, useRole } from "../../data";
 import { DiffContent } from "../configs/shared";
 
 const KIND_LABEL: Record<string, string> = { profile: "Profile", init_plan: "初始化计划", boot_network: "引导网络", dhcp_rules: "DHCP 规则", timeouts: "装机超时", node_spec: "节点规格", boot_menu: "手动引导菜单" };
@@ -38,15 +38,17 @@ function CompareDialog({ pair, onClose }: { pair: [HistoryRow, HistoryRow] | nul
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      size="lg"
       title={pair === null ? "对比" : `${pair[0].name}：v${String(Math.min(pair[0].version, pair[1].version))} → v${String(Math.max(pair[0].version, pair[1].version))}`}
     >
-      {result?.error != null ? <p className="field-error">{result.error}</p> : result?.diff == null ? <p className="muted-text">加载中…</p> : <DiffContent preview={result.diff} />}
+      {result?.error != null ? <p className="ui-error-msg">{result.error}</p> : result?.diff == null ? <p className="muted-text">加载中…</p> : <DiffContent preview={result.diff} />}
     </Dialog>
   );
 }
 
 export function HistoryPage() {
   const query = useHistory();
+  const role = useRole();
   const [params] = useSearchParams();
   const [pair, setPair] = useState<[HistoryRow, HistoryRow] | null>(null);
   const [target, setTarget] = useState<HistoryRow | null>(null);
@@ -89,8 +91,20 @@ export function HistoryPage() {
                 </Button>
               );
             }}
-            rowMenu={(row) => [{ kind: "item", value: "rollback", label: "回滚到此版本", disabled: row.version === row.head_version || row.kind === "node_spec" }]}
+            rowMenu={(row) => {
+              const allowed = row.kind === "boot_menu" ? role.isAdmin : role.canOperate;
+              return [
+                {
+                  kind: "item",
+                  value: "rollback",
+                  label: "回滚到此版本",
+                  disabled: !allowed || row.version === row.head_version || row.kind === "node_spec",
+                },
+              ];
+            }}
             onRowMenu={(row) => {
+              const allowed = row.kind === "boot_menu" ? role.isAdmin : role.canOperate;
+              if (!allowed) return;
               setTarget(row);
             }}
           />

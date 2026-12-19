@@ -66,7 +66,7 @@ export function SchemaForm({ value, sample, onChange, path, errors, depth = 0 }:
           if (typeof hint === "string") return <TextInput key={key} label={key} path={child} value={typeof current === "string" ? current : ""} onChange={set} error={errors[child]} />;
           if (isStringArray(hint) && (current === undefined || isStringArray(current)))
             return <LinesInput key={key} label={key} path={child} mono value={current ?? []} onChange={set} error={errors[child]} />;
-          if (isRecord(hint) && isRecord(current) && typeof current.type !== "string" && depth < 2)
+          if (isRecord(hint) && isRecord(current) && typeof current.type !== "string" && depth < 3)
             return (
               <fieldset key={key} className="schema-fieldset" data-path={child}>
                 <legend>{key}</legend>

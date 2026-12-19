@@ -17,6 +17,8 @@ import { errorText, useAudit } from "../../data";
 
 const PAGE_SIZE = 50;
 const ALL = "__all__";
+const OUTCOME_LABEL: Record<string, string> = { ok: "成功", denied: "拒绝", failed: "失败", error: "失败" };
+const OUTCOME_TONE: Record<string, "success" | "warn" | "danger"> = { ok: "success", denied: "warn", failed: "danger", error: "danger" };
 
 interface VerifyResult {
   checked: number;
@@ -107,13 +109,18 @@ export function AuditPage() {
                 label="审计日志"
                 rows={data.entries}
                 rowKey={(row) => String(row.id)}
+                searchText={(row) => `${row.actor} ${row.ip} ${row.action} ${row.target} ${OUTCOME_LABEL[row.outcome] ?? row.outcome}`}
                 columns={[
                   { id: "at", header: "时间", cell: (row) => atText(row.at), data: true },
                   { id: "actor", header: "操作者", cell: (row) => row.actor, hideable: false },
                   { id: "ip", header: "来源 IP", cell: (row) => row.ip, data: true },
                   { id: "action", header: "动作", cell: (row) => <span className="mono">{row.action}</span> },
                   { id: "target", header: "对象", cell: (row) => <span className="mono">{row.target}</span> },
-                  { id: "outcome", header: "结果", cell: (row) => <Badge tone={row.outcome === "ok" ? "success" : "danger"}>{row.outcome}</Badge> },
+                  {
+                    id: "outcome",
+                    header: "结果",
+                    cell: (row) => <Badge tone={OUTCOME_TONE[row.outcome] ?? "danger"}>{OUTCOME_LABEL[row.outcome] ?? row.outcome}</Badge>,
+                  },
                 ]}
               />
               <Pagination count={data.total} pageSize={PAGE_SIZE} page={page} onPageChange={setPage} />

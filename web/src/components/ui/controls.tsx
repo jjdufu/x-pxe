@@ -8,7 +8,7 @@ import { Switch as ArkSwitch } from "@ark-ui/react/switch";
 import { Check, Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: ReactNode; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, hideLabel = false, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: ReactNode; hideLabel?: boolean; disabled?: boolean }) {
   return (
     <ArkSwitch.Root
       className="switch-row"
@@ -21,7 +21,7 @@ export function Switch({ checked, onChange, label, disabled = false }: { checked
       <ArkSwitch.Control className="ui-switch">
         <ArkSwitch.Thumb className="ui-switch-thumb" />
       </ArkSwitch.Control>
-      <ArkSwitch.Label className="switch-label">{label}</ArkSwitch.Label>
+      <ArkSwitch.Label className={hideLabel ? "sr-only" : "switch-label"}>{label}</ArkSwitch.Label>
       <ArkSwitch.HiddenInput />
     </ArkSwitch.Root>
   );
@@ -63,6 +63,7 @@ export interface RadioCardOption {
 export function RadioCards({ options, value, onChange, label, columns = 3 }: { options: readonly RadioCardOption[]; value: string; onChange: (value: string) => void; label: string; columns?: 2 | 3 | 4 }) {
   return (
     <RadioGroup.Root
+      className="radio-cards"
       value={value}
       onValueChange={(details) => {
         if (details.value !== null) onChange(details.value);
@@ -86,7 +87,27 @@ export function RadioCards({ options, value, onChange, label, columns = 3 }: { o
   );
 }
 
-export function NumberField({ label, value, onChange, min, max, step = 1, unit }: { label: string; value: number; onChange: (value: number) => void; min: number; max: number; step?: number; unit?: string }) {
+export function NumberField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  unit,
+  hint,
+  disabled = false,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
   return (
     <NumberInput.Root
       className="form-field"
@@ -94,6 +115,7 @@ export function NumberField({ label, value, onChange, min, max, step = 1, unit }
       min={min}
       max={max}
       step={step}
+      disabled={disabled}
       clampValueOnBlur
       onValueChange={(details) => {
         if (Number.isFinite(details.valueAsNumber)) onChange(details.valueAsNumber);
@@ -112,6 +134,7 @@ export function NumberField({ label, value, onChange, min, max, step = 1, unit }
           <Plus size={14} aria-hidden="true" />
         </NumberInput.IncrementTrigger>
       </NumberInput.Control>
+      {hint !== undefined && <span className="ui-hint">{hint}</span>}
     </NumberInput.Root>
   );
 }

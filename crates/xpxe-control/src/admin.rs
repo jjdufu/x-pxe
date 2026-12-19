@@ -10,7 +10,7 @@ use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use futures_util::stream::{self, Stream, StreamExt as _};
 use http::{HeaderMap, HeaderValue, header};
 use serde_json::{Value, json};
@@ -110,6 +110,29 @@ async fn bootnet_observations(
     _principal: Principal,
 ) -> Outcome<Json<Value>> {
     Ok(Json(json!(app.store.observations().recent(200)?)))
+}
+
+/// `GET /bootnet/leases`：返回当前地址池汇总与租约列表。
+///
+/// # Errors
+///
+/// 读取失败时返回错误。
+async fn bootnet_leases(
+    State(app): State<Arc<App>>,
+    _principal: Principal,
+) -> Outcome<Json<Value>> {
+    let now = app.now();
+    let leases = app.store.leases().list()?;
+    let network = configs::singleton::<xpxe_domain::BootNetwork>(&app.store)?
+        .map_or(xpxe_domain::BootNetwork::RedfishOnly, |(_, doc)| doc);
+    let pool = network
+        .dhcp_server()
+        .map(|cfg| xpxe_domain::PoolSummary::compute(cfg, &leases, now));
+    Ok(Json(json!({
+        "now": now,
+        "pool": pool,
+        "leases": leases,
+    })))
 }
 
 /// `GET /audit/verify`。
@@ -222,6 +245,33 @@ fn manual_api() -> Router<Arc<App>> {
         .route("/boot-menu/preview", post(manual::preview))
 }
 
+/// 节点与 BMC 路由。
+fn nodes_api() -> Router<Arc<App>> {
+    Router::new()
+        .route("/nodes", get(nodes::list).post(nodes::register))
+        .route(
+            "/nodes/{id}",
+            get(nodes::detail)
+                .put(nodeops::update)
+                .delete(nodes::delete),
+        )
+        .route("/nodes/{id}/spec", get(nodeops::spec))
+        .route("/nodes/{id}/timeline", get(nodeops::timeline))
+        .route("/nodes/{id}/sessions/{sid}", get(nodeops::session))
+        .route("/nodes/{id}/events", get(nodes::events))
+        .route("/nodes/{id}/arm", post(arm::arm))
+        .route("/nodes/{id}/rearm", post(arm::rearm))
+        .route("/nodes/{id}/disarm", post(nodes::disarm))
+        .route("/nodes/{id}/reset", post(nodes::reset))
+        .route("/nodes/{id}/redfish/deploy", post(bmc::deploy))
+        .route("/nodes/{id}/redfish/eject", post(bmc::eject))
+        .route("/nodes/{id}/redfish/power", post(bmc::power))
+        .route("/bmcs", get(bmc::list).post(bmc::create))
+        .route("/bmcs/{id}", put(bmc::update))
+        .route("/bmcs/{id}/probe", post(bmc::probe_bmc))
+        .route("/bmcs/{id}/trust", post(bmc::trust))
+}
+
 /// `/api/v1` 路由。
 fn api() -> Router<Arc<App>> {
     Router::new()
@@ -235,26 +285,12 @@ fn api() -> Router<Arc<App>> {
         .route("/me/sessions/{key}", delete(views::revoke_session))
         .route("/users", get(views::users).post(auth::create_user))
         .route("/users/{id}", patch(views::patch_user))
-        .route("/nodes", get(nodes::list).post(nodes::register))
-        .route("/nodes/{id}", get(nodes::detail).put(nodeops::update))
-        .route("/nodes/{id}/spec", get(nodeops::spec))
-        .route("/nodes/{id}/timeline", get(nodeops::timeline))
-        .route("/nodes/{id}/sessions/{sid}", get(nodeops::session))
-        .route("/nodes/{id}/events", get(nodes::events))
-        .route("/nodes/{id}/arm", post(arm::arm))
-        .route("/nodes/{id}/rearm", post(arm::rearm))
-        .route("/nodes/{id}/disarm", post(nodes::disarm))
-        .route("/nodes/{id}/reset", post(nodes::reset))
-        .route("/nodes/{id}/redfish/deploy", post(bmc::deploy))
-        .route("/nodes/{id}/redfish/eject", post(bmc::eject))
-        .route("/nodes/{id}/redfish/power", post(bmc::power))
-        .route("/bmcs", get(bmc::list).post(bmc::create))
-        .route("/bmcs/{id}/probe", post(bmc::probe_bmc))
-        .route("/bmcs/{id}/trust", post(bmc::trust))
+        .merge(nodes_api())
         .route("/configs/{kind}", get(configs::list).post(configs::create))
         .route("/configs/{kind}/{id}", get(configs::get).put(configs::save))
         .route("/configs/{kind}/{id}/versions", get(configs::versions))
         .route("/configs/{kind}/{id}/rollback", post(configs::rollback))
+        .route("/configs/{kind}/{id}/archive", post(configs::archive))
         .route("/configs/{kind}/{id}/diff", get(preview::diff))
         .route("/configs/{kind}/preview", post(preview::preview))
         .route("/configs/{kind}/validate", post(preview::validate))
@@ -275,6 +311,7 @@ fn api() -> Router<Arc<App>> {
         .merge(manual_api())
         .route("/bootnet/status", get(bootnet_status))
         .route("/bootnet/observations", get(bootnet_observations))
+        .route("/bootnet/leases", get(bootnet_leases))
         .route("/bootnet/scan", post(bootnet_scan))
         .route("/bootnet/acknowledge", post(bootnet_acknowledge))
         .route("/bootnet/snippets", get(preview::snippets))

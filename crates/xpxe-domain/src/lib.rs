@@ -16,9 +16,11 @@ pub mod value;
 pub mod versioning;
 
 pub use bootnet::{
-    BootNetwork, Counters, DirectiveSnapshot, ExternalCheck, FirmwareSet, Health, Heartbeat,
-    HeartbeatRecord, NetIface, Observation, ProbeReport, ReplyStage, RequestSummary, Responder,
-    ResponderClass, Sha256Hex, SnapshotEntry, TransferStage,
+    BootNetwork, Counters, DEFAULT_LEASE_TTL_SECS, DhcpLease, DhcpServerConfig, DirectiveSnapshot,
+    ExternalCheck, FirmwareSet, Health, Heartbeat, HeartbeatRecord, LeaseMutation, LeaseState,
+    MAX_LEASE_TTL_SECS, MAX_POOL_HOSTS, MIN_LEASE_TTL_SECS, NetIface, Observation, PoolSummary,
+    ProbeReport, ReplyStage, RequestSummary, Responder, ResponderClass, Sha256Hex, SnapshotEntry,
+    StaticLease, TransferStage,
 };
 pub use decision::{
     BootDirective, BootOffer, BootTarget, DhcpAnswer, DhcpRequestView, DhcpRules, DirectiveTable,

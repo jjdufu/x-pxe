@@ -143,6 +143,31 @@ pub(crate) async fn upload(
     register(&app, &principal, &asset).map(Json)
 }
 
+/// Debian netboot 默认官方镜像根地址（仅在线模式回退使用）。
+pub(crate) const DEFAULT_DEBIAN_MIRROR: &str = "https://deb.debian.org/debian";
+
+/// 解析 netboot 镜像根地址：在线模式未传时回退官方源，离线模式强制要求显式指定。
+///
+/// # Errors
+///
+/// 离线模式未提供镜像地址时返回 400 `MIRROR_REQUIRED`。
+pub(crate) fn resolve_netboot_mirror(mirror: Option<&str>, offline: bool) -> Outcome<&str> {
+    let provided = mirror.map(str::trim).filter(|text| !text.is_empty());
+    provided.map_or_else(
+        || {
+            if offline {
+                Err(Failure::bad_request(
+                    "MIRROR_REQUIRED",
+                    "离线模式获取 netboot 需要指定 mirror",
+                ))
+            } else {
+                Ok(DEFAULT_DEBIAN_MIRROR)
+            }
+        },
+        Ok,
+    )
+}
+
 /// 在线获取请求。
 #[derive(Debug, Deserialize)]
 pub(crate) struct FetchBody {
@@ -182,10 +207,7 @@ pub(crate) async fn fetch(
         }
         AssetKind::DebianFirmwareCpio => ingest.firmware(source, now).await,
         AssetKind::DebianNetbootAmd64 => {
-            let url = body
-                .mirror
-                .as_deref()
-                .ok_or_else(|| Failure::bad_request("MIRROR_REQUIRED", "netboot 需要 mirror"))?;
+            let url = resolve_netboot_mirror(body.mirror.as_deref(), app.settings.offline)?;
             let suite = body.suite.as_deref().unwrap_or("trixie");
             ingest
                 .netboot(
@@ -274,6 +296,10 @@ pub(crate) async fn rollback(
         )
         .map_err(|error| assets_failure(&error))?;
     app.bump_directives();
+    app.push(
+        "config.version",
+        json!({ "kind": "asset_channels", "version": version }),
+    );
     Ok(Json(json!(version)))
 }
 
@@ -304,7 +330,7 @@ pub(crate) async fn verify(
     ))
 }
 
-/// `DELETE /assets/{id}`：仅未激活、未被开放会话固定的资产。
+/// `DELETE /assets/{id}`（仅 admin）：仅未激活、未被开放会话固定的资产。
 ///
 /// # Errors
 ///

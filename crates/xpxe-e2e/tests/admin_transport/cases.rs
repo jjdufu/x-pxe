@@ -63,6 +63,7 @@ fn https_with_certificate() -> Outcome {
         let harness = Harness::start(Launch {
             tls: Some((cert, key)),
             cert_only: false,
+            ..Launch::default()
         })
         .await?;
         let (cookie, hsts) = login_headers(&harness).await?;
@@ -93,6 +94,7 @@ fn incomplete_or_bad_certificate_fails() -> Outcome {
             &Launch {
                 tls: Some((cert.clone(), key)),
                 cert_only: true,
+                ..Launch::default()
             },
         );
         ensure(only_cert.is_err(), "只配置证书应失败")?;
@@ -102,6 +104,7 @@ fn incomplete_or_bad_certificate_fails() -> Outcome {
             &Launch {
                 tls: Some((cert, ca)),
                 cert_only: false,
+                ..Launch::default()
             },
         )?;
         let app: Arc<App> =

@@ -20,18 +20,34 @@ const OPT_END: u8 = 255;
 pub mod code {
     /// 子网掩码。
     pub const SUBNET_MASK: u8 = 1;
+    /// 默认网关。
+    pub const ROUTER: u8 = 3;
+    /// DNS 服务器列表。
+    pub const DNS_SERVER: u8 = 6;
+    /// 客户端主机名。
+    pub const HOST_NAME: u8 = 12;
+    /// 子网广播地址。
+    pub const BROADCAST_ADDR: u8 = 28;
     /// 厂商封装选项（PXE 子选项）。
     pub const VENDOR_SPECIFIC: u8 = 43;
     /// 请求的 IP 地址。
     pub const REQUESTED_IP: u8 = 50;
+    /// 租期时长（秒）。
+    pub const LEASE_TIME: u8 = 51;
     /// 报文类型。
     pub const MESSAGE_TYPE: u8 = 53;
     /// 服务器标识。
     pub const SERVER_ID: u8 = 54;
     /// 参数请求列表。
     pub const PARAMETER_LIST: u8 = 55;
+    /// 错误提示文本（DHCPNAK）。
+    pub const MESSAGE: u8 = 56;
     /// 最大报文长度。
     pub const MAX_MESSAGE_SIZE: u8 = 57;
+    /// 续租时间 T1（秒）。
+    pub const RENEWAL_TIME: u8 = 58;
+    /// 重绑时间 T2（秒）。
+    pub const REBINDING_TIME: u8 = 59;
     /// 厂商类别标识（`PXEClient:…`、`HTTPClient:…`）。
     pub const VENDOR_CLASS: u8 = 60;
     /// 客户端标识。
@@ -436,6 +452,53 @@ impl Message {
     pub fn is_ipxe(&self) -> bool {
         self.user_class().is_some_and(|class| class == "iPXE")
             || self.option(code::IPXE_ENCAP).is_some()
+    }
+
+    /// 读取 4 字节 IPv4 选项。
+    #[must_use]
+    pub fn ipv4_option(&self, option: u8) -> Option<Ipv4Addr> {
+        let bytes = self.option(option)?;
+        let octets: [u8; 4] = bytes.try_into().ok()?;
+        Some(Ipv4Addr::from(octets))
+    }
+
+    /// 请求的 IPv4（选项 50）。
+    #[must_use]
+    pub fn requested_ip(&self) -> Option<Ipv4Addr> {
+        self.ipv4_option(code::REQUESTED_IP)
+    }
+
+    /// 服务器标识（选项 54）。
+    #[must_use]
+    pub fn server_id(&self) -> Option<Ipv4Addr> {
+        self.ipv4_option(code::SERVER_ID)
+    }
+
+    /// 客户端主机名（选项 12），仅保留可打印 ASCII 字符且限长 63 字节。
+    #[must_use]
+    pub fn hostname(&self) -> Option<String> {
+        let raw = self.option(code::HOST_NAME)?;
+        let cleaned: String = String::from_utf8_lossy(raw)
+            .chars()
+            .filter(char::is_ascii_graphic)
+            .take(63)
+            .collect();
+        if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
+        }
+    }
+
+    /// 客户端标识（选项 61）的十六进制表示。
+    #[must_use]
+    pub fn client_id_hex(&self) -> Option<String> {
+        let raw = self.option(code::CLIENT_ID)?;
+        if raw.is_empty() {
+            None
+        } else {
+            Some(hex::encode(raw))
+        }
     }
 }
 

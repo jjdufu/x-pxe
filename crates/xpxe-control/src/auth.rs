@@ -112,6 +112,22 @@ impl Principal {
         }
     }
 
+    /// 要求通过浏览器登录会话调用（拒绝 API Token 管理会话、改密或签发/吊销 Token）。
+    ///
+    /// # Errors
+    ///
+    /// 非会话调用时返回 403 `SESSION_REQUIRED`。
+    pub(crate) fn require_session(&self) -> Outcome<()> {
+        if self.session.is_some() {
+            Ok(())
+        } else {
+            Err(Failure::forbidden(
+                "SESSION_REQUIRED",
+                "此操作需要登录会话，不支持 API Token",
+            ))
+        }
+    }
+
     /// 审计操作者。
     pub(crate) fn actor(&self) -> Actor {
         Actor {
@@ -431,16 +447,17 @@ pub(crate) struct PasswordBody {
     new_password: String,
 }
 
-/// `POST /me/password`：保留当前会话，注销其他会话。
+/// `POST /me/password`：保留当前会话，注销其他会话（仅登录会话可用）。
 ///
 /// # Errors
 ///
-/// 旧密码错误（401）、新密码不合规（400）或存储失败时返回错误。
+/// 非会话调用（403）、旧密码错误（401）、新密码不合规（400）或存储失败时返回错误。
 pub(crate) async fn change_password(
     State(app): State<Arc<App>>,
     principal: Principal,
     Json(body): Json<PasswordBody>,
 ) -> Outcome<StatusCode> {
+    principal.require_session()?;
     let store_app = Arc::clone(&app);
     let user_id = principal.user.id;
     let keep = principal.session.clone();
@@ -474,21 +491,30 @@ pub(crate) struct TokenBody {
     ttl_days: Option<u64>,
 }
 
-/// `POST /me/tokens`：明文令牌只返回这一次。
+/// `POST /me/tokens`：明文令牌只返回这一次（仅登录会话可用，作用域不得高于用户角色）。
 ///
 /// # Errors
 ///
-/// 作用域未知或存储失败时返回错误。
+/// 非会话调用（403）、申请超出角色等级的作用域（403）、作用域未知或存储失败时返回错误。
 pub(crate) async fn issue_token(
     State(app): State<Arc<App>>,
     principal: Principal,
     Json(body): Json<TokenBody>,
 ) -> Outcome<Json<Value>> {
+    principal.require_session()?;
     let scopes = body
         .scopes
         .iter()
         .map(|raw| raw.parse::<Scope>())
         .collect::<Result<Vec<_>, _>>()?;
+    for scope in &scopes {
+        if rank(scope_role(*scope)) > rank(principal.user.role) {
+            return Err(Failure::forbidden(
+                "FORBIDDEN",
+                format!("当前角色不能申请 {} 作用域", scope.as_str()),
+            ));
+        }
+    }
     let days = body.ttl_days.unwrap_or(90);
     let now = app.now();
     let grant = TokenGrant {
@@ -511,16 +537,17 @@ pub(crate) async fn issue_token(
     ))
 }
 
-/// `DELETE /me/tokens/{id}`。
+/// `DELETE /me/tokens/{id}`（仅登录会话可用）。
 ///
 /// # Errors
 ///
-/// 令牌不存在（404）或存储失败时返回错误。
+/// 非会话调用（403）、令牌不存在（404）或存储失败时返回错误。
 pub(crate) async fn revoke_token(
     State(app): State<Arc<App>>,
     principal: Principal,
     Path(id): Path<i64>,
 ) -> Outcome<StatusCode> {
+    principal.require_session()?;
     if !app
         .store
         .accounts()

@@ -211,3 +211,48 @@ fn pinned_assets_are_protected() -> TestResult {
     catalog.delete(canary.id, op)?;
     Ok(())
 }
+
+/// 资产删除仅允许 admin；viewer/operator 被拒并记录 `asset.delete` `denied` 审计。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn delete_requires_admin_and_audits_denial() -> TestResult {
+    let data = TempDataDir::new()?;
+    let store = Store::open(data.path(), MasterKey::from_bytes([5; 32]))?;
+    let assets_dir = data.path().join("assets");
+    std::fs::create_dir_all(&assets_dir)?;
+    let catalog = Catalog::new(&store, &assets_dir);
+    let admin = actor(Role::Admin);
+    let admin_op = Operation {
+        actor: &admin,
+        now: NOW,
+    };
+    let asset = catalog.register(&fake_ipxe(&assets_dir, b"protected")?, admin_op)?;
+
+    for role in [Role::Viewer, Role::Operator] {
+        let non_admin = actor(role);
+        let denied = catalog.delete(
+            asset.id,
+            Operation {
+                actor: &non_admin,
+                now: NOW,
+            },
+        );
+        ensure_eq(&code(&denied), &Some("forbidden"), "非 admin 禁止删除")?;
+    }
+    ensure(catalog.path_of(&asset.meta.sha256).exists(), "文件未被删除")?;
+    ensure(store.assets().get(asset.id).is_ok(), "资产记录仍存在")?;
+
+    let mut export = Vec::new();
+    let _rows = store
+        .audit()
+        .export_since(Timestamp::from_unix_seconds(0), &mut export)?;
+    let audit = String::from_utf8(export)?;
+    ensure(
+        audit.contains("\"action\":\"asset.delete\"") && audit.contains("\"outcome\":\"denied\""),
+        "拒绝删除写入审计",
+    )?;
+    Ok(())
+}

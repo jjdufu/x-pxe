@@ -38,6 +38,7 @@ fn open_menu(app: &App) -> Outcome<BootMenu> {
 /// 记录观测（失败只记日志）。
 fn observe(app: &App, mac: &str, kind: &str, detail: &serde_json::Value) {
     let observation = xpxe_store::Observation {
+        id: 0,
         at: app.now(),
         mac: mac.to_owned(),
         arch: String::new(),

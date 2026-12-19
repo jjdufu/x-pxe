@@ -6,7 +6,7 @@ use serde_json::Value;
 use xpxe_domain::{NodeState, Timestamp};
 
 use crate::auth::Role;
-use crate::sqlval::{exec, parse_opt_ts, parse_ts, query_i64, query_vec, to_u64, ts};
+use crate::sqlval::{exec, parse_opt_ts, parse_ts, query_i64, query_opt, query_vec, to_u64, ts};
 use crate::{StoreError, StoreResult};
 
 /// 会话标识前缀长度（取会话 ID 哈希的前 16 位十六进制，不暴露 Cookie 原值）。
@@ -188,16 +188,38 @@ pub(crate) fn users(conn: &Connection) -> StoreResult<Vec<UserSummary>> {
     )
 }
 
-/// 修改用户：禁用时同时删除其会话。返回是否命中。
+/// 修改用户：禁用时同时删除其会话，且阻止禁用或降级最后一名活跃管理员。返回是否命中。
 ///
 /// # Errors
 ///
-/// 写入失败时返回错误。
+/// 试图禁用或降级最后一名活跃管理员时返回 [`StoreError::LastAdmin`]；写入失败时返回错误。
 pub(crate) fn patch_user(
     tx: &rusqlite::Transaction<'_>,
     user_id: i64,
     patch: UserPatch,
 ) -> StoreResult<bool> {
+    let Some((current_role, current_disabled)) = query_opt(
+        tx,
+        "SELECT role, disabled FROM users WHERE id = ?1",
+        [user_id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+    )?
+    else {
+        return Ok(false);
+    };
+    let losing_admin = current_role == Role::Admin.as_str()
+        && !current_disabled
+        && (patch.disabled == Some(true) || patch.role.is_some_and(|next| next != Role::Admin));
+    if losing_admin {
+        let others = query_i64(
+            tx,
+            "SELECT count(*) FROM users WHERE role = 'admin' AND disabled = 0 AND id != ?1",
+            [user_id],
+        )?;
+        if others == 0 {
+            return Err(StoreError::LastAdmin);
+        }
+    }
     let changed = tx.execute(
         "UPDATE users SET role = coalesce(?2, role), disabled = coalesce(?3, disabled) WHERE id = ?1",
         rusqlite::params![user_id, patch.role.map(Role::as_str), patch.disabled],

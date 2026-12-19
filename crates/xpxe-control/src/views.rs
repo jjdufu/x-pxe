@@ -128,16 +128,17 @@ pub(crate) async fn my_sessions(
     Ok(Json(json!(list)))
 }
 
-/// `DELETE /me/sessions/{key}`。
+/// `DELETE /me/sessions/{key}`（仅登录会话可用）。
 ///
 /// # Errors
 ///
-/// 会话不存在（404）或标识不合法（400）时返回错误。
+/// 非会话调用（403）、会话不存在（404）或标识不合法（400）时返回错误。
 pub(crate) async fn revoke_session(
     State(app): State<Arc<App>>,
     principal: Principal,
     Path(key): Path<String>,
 ) -> Outcome<StatusCode> {
+    principal.require_session()?;
     if !app
         .store
         .accounts()
@@ -298,7 +299,7 @@ pub(crate) async fn history(
         if wanted.as_deref().is_some_and(|name| name != kind.as_str()) {
             continue;
         }
-        for object in app.store.configs().list(kind)? {
+        for object in app.store.configs().list_all(kind)? {
             for version in app.store.configs().versions(object.id)? {
                 let author = version.author_id.and_then(|id| names.get(&id).cloned());
                 rows.push((

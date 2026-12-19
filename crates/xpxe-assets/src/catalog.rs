@@ -355,12 +355,24 @@ impl<'store> Catalog<'store> {
         ))
     }
 
-    /// 删除未被频道头版本与进行中会话引用的资产（含文件；netboot 成员文件在无其他引用时一并删除）。
+    /// 删除未被频道头版本与进行中会话引用的资产（仅 admin；含文件；netboot 成员文件在无其他引用时一并删除）。
     ///
     /// # Errors
     ///
-    /// 被引用（`in_use`）、不存在或删除失败时返回错误。
+    /// 权限不足（`forbidden`）、被引用（`in_use`）、不存在或删除失败时返回错误。
     pub fn delete(self, asset_id: i64, op: Operation<'_>) -> AssetsResult<()> {
+        if op.actor.role != Role::Admin {
+            self.audit(
+                op,
+                Event {
+                    action: "asset.delete",
+                    target: format!("asset:{asset_id}"),
+                    outcome: "denied",
+                    detail: json!({}),
+                },
+            )?;
+            return Err(fail("forbidden", "只有 admin 可以删除资产"));
+        }
         let record = self
             .store
             .assets()
@@ -372,6 +384,28 @@ impl<'store> Catalog<'store> {
                 format!("资产 {asset_id} 正被频道或进行中的会话引用"),
             ));
         }
+        self.remove_unshared_files(asset_id, &record)?;
+        self.store
+            .assets()
+            .delete(asset_id)
+            .map_err(|error| store_error(&error))?;
+        self.audit(
+            op,
+            Event {
+                action: "asset.delete",
+                target: format!("asset:{asset_id}"),
+                outcome: "ok",
+                detail: json!({ "kind": record.meta.kind, "sha256": record.meta.sha256 }),
+            },
+        )
+    }
+
+    /// 清理不再被其他资产记录共享的落盘文件。
+    ///
+    /// # Errors
+    ///
+    /// 读取资产列表或删除文件失败时返回错误。
+    fn remove_unshared_files(self, asset_id: i64, record: &AssetRecord) -> AssetsResult<()> {
         let others: Vec<AssetRecord> = self
             .store
             .assets()
@@ -390,19 +424,7 @@ impl<'store> Catalog<'store> {
                 remove_if_exists(&self.path_of(&sha))?;
             }
         }
-        self.store
-            .assets()
-            .delete(asset_id)
-            .map_err(|error| store_error(&error))?;
-        self.audit(
-            op,
-            Event {
-                action: "asset.delete",
-                target: format!("asset:{asset_id}"),
-                outcome: "ok",
-                detail: json!({ "kind": record.meta.kind, "sha256": record.meta.sha256 }),
-            },
-        )
+        Ok(())
     }
 
     /// 资产是否被频道头版本或未关闭会话引用。
@@ -581,6 +603,8 @@ pub(crate) fn store_error(error: &StoreError) -> AssetsError {
         | StoreError::AlreadyServed
         | StoreError::Throttled { .. }
         | StoreError::InvalidCredentials
+        | StoreError::LastAdmin
+        | StoreError::NodeBusy(_)
         | StoreError::Corrupt(_) => "store",
     };
     AssetsError::new(code, error.to_string())

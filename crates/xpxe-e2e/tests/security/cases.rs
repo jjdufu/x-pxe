@@ -115,6 +115,113 @@ async fn login_backoff(harness: &Harness) -> Outcome {
     Ok(())
 }
 
+/// API Token 禁止自提权与会话管理；viewer 禁止签发高权限 Token。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn api_token_guards(harness: &Harness, login: &Login) -> Outcome {
+    let viewer = harness.login("watcher", "Watcher-Passw0rd-2026!").await?;
+    let escalate = harness
+        .admin(
+            "POST",
+            "/api/v1/me/tokens",
+            Some(&viewer),
+            Some(&json!({ "name": "bad", "scopes": ["admin"] })),
+        )
+        .await?;
+    ensure_eq(&escalate.status, &403, "viewer 不可签发 admin token")?;
+    ensure(escalate.text().contains("FORBIDDEN"), "角色越权 FORBIDDEN")?;
+
+    let issued = harness
+        .ok(
+            "POST",
+            "/api/v1/me/tokens",
+            login,
+            Some(&json!({ "name": "ro", "scopes": ["read"] })),
+        )
+        .await?;
+    let raw = issued
+        .get("token")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("缺少 token")?;
+    let token_id = issued
+        .get("id")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or("缺少 token id")?;
+    assert_token_session_required(harness, raw, token_id).await
+}
+
+/// 校验 API Token 调用需要登录会话的接口全部返回 `403 SESSION_REQUIRED`。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn assert_token_session_required(harness: &Harness, raw: &str, token_id: i64) -> Outcome {
+    let auth_header = format!("Bearer {raw}");
+    let cases = [
+        (
+            "POST",
+            "/api/v1/me/tokens".to_owned(),
+            r#"{"name":"x","scopes":["admin"]}"#,
+        ),
+        ("DELETE", format!("/api/v1/me/tokens/{token_id}"), ""),
+        (
+            "POST",
+            "/api/v1/me/password".to_owned(),
+            r#"{"old_password":"a","new_password":"New-Password-2026!"}"#,
+        ),
+        (
+            "DELETE",
+            "/api/v1/me/sessions/0123456789abcdef".to_owned(),
+            "",
+        ),
+    ];
+    for (method, path, body) in cases {
+        let reply = harness
+            .admin_raw(&Call {
+                method,
+                path: &path,
+                headers: vec![
+                    ("Authorization", auth_header.clone()),
+                    ("Content-Type", "application/json".to_owned()),
+                ],
+                body: body.as_bytes().to_vec(),
+            })
+            .await?;
+        ensure_eq(&reply.status, &403, &format!("Token 禁止 {method} {path}"))?;
+        ensure(
+            reply.text().contains("SESSION_REQUIRED"),
+            &format!("需会话：{method} {path} -> {}", reply.text()),
+        )?;
+    }
+    Ok(())
+}
+
+/// viewer 调用资产删除被 403 拒绝。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn viewer_asset_delete_denied(harness: &Harness, login: &Login) -> Outcome {
+    let viewer = harness.login("watcher", "Watcher-Passw0rd-2026!").await?;
+    let assets = harness.ok("GET", "/api/v1/assets", login, None).await?;
+    let asset_id = assets
+        .pointer("/assets/0/id")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or("缺少资产")?;
+    let del_denied = harness
+        .admin(
+            "DELETE",
+            &format!("/api/v1/assets/{asset_id}"),
+            Some(&viewer),
+            None,
+        )
+        .await?;
+    ensure_eq(&del_denied.status, &403, "viewer 删资产 403")?;
+    Ok(())
+}
+
 /// 安全场景。
 ///
 /// # Errors
@@ -128,6 +235,8 @@ fn security() -> Outcome {
         let spec = seed::lan_spec("e2e-sec", "52:54:00:77:01:e2", "uefi");
         let (node, session) = register_and_arm(&harness, &login, ids, &spec).await?;
         admin_guards(&harness, &login, node).await?;
+        api_token_guards(&harness, &login).await?;
+        viewer_asset_delete_denied(&harness, &login).await?;
         token_guards(&harness, &login, node, &session).await?;
         login_backoff(&harness).await?;
         audit_ok(&harness, &login).await

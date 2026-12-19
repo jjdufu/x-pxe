@@ -79,11 +79,20 @@ pub(crate) struct RegisterBody {
     pub(crate) init_plan_id: i64,
 }
 
+/// 校验配置对象存在、类型匹配且未归档。
+fn active_config<T: ConfigDocument>(store: &Store, id: i64) -> bool {
+    store.configs().head::<T>(id).is_ok()
+        && store
+            .configs()
+            .info(id)
+            .is_ok_and(|info| info.archived_at.is_none())
+}
+
 /// 校验登记请求，返回规格。
 ///
 /// # Errors
 ///
-/// 字段不合法、BIOS + Redfish、引用的 Profile/计划/BMC 不存在时返回 422。
+/// 字段不合法、BIOS + Redfish、引用的 Profile/计划/BMC 不存在或已归档时返回 422。
 pub(crate) fn check_register(app: &App, body: &RegisterBody) -> Outcome<NodeSpec> {
     let parts: NodeSpecParts = serde_json::from_value(body.spec.clone()).map_err(|error| {
         Failure::invalid(vec![FieldIssue::new(
@@ -103,28 +112,18 @@ pub(crate) fn check_register(app: &App, body: &RegisterBody) -> Outcome<NodeSpec
         )
     })?;
     let mut issues = Vec::new();
-    if app
-        .store
-        .configs()
-        .head::<Profile>(body.profile_id)
-        .is_err()
-    {
+    if !active_config::<Profile>(&app.store, body.profile_id) {
         issues.push(FieldIssue::new(
             "/profile_id",
             "unknown_profile",
-            "Profile 不存在",
+            "Profile 不存在或已归档",
         ));
     }
-    if app
-        .store
-        .configs()
-        .head::<TargetPlan>(body.init_plan_id)
-        .is_err()
-    {
+    if !active_config::<TargetPlan>(&app.store, body.init_plan_id) {
         issues.push(FieldIssue::new(
             "/init_plan_id",
             "unknown_init_plan",
-            "初始化计划不存在",
+            "初始化计划不存在或已归档",
         ));
     }
     if let BootChannel::Redfish { bmc } = spec.channel()
@@ -304,4 +303,57 @@ pub(crate) async fn reset(
     Path(id): Path<i64>,
 ) -> Outcome<Json<Value>> {
     admin_event(&app, &principal, id, NodeEvent::Reset).map(Json)
+}
+
+/// 清理被删节点关联的磁盘会话产物与缓存 ISO。
+fn purge_node_artifacts(app: &App, sessions: &[String]) {
+    for session in sessions {
+        crate::artifacts::purge(&app.settings, session);
+        let iso = app.settings.iso_dir().join(format!("{session}.iso"));
+        if let Err(error) = std::fs::remove_file(&iso)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, path = %iso.display(), "删除残留会话 ISO 失败");
+        }
+    }
+}
+
+/// `DELETE /nodes/{id}`（仅 admin）：受状态机保护的节点删除。
+///
+/// # Errors
+///
+/// 角色不足（403）、节点不存在（404）或节点忙碌/存在未完成副作用（409 `NODE_BUSY`）时返回错误。
+pub(crate) async fn delete(
+    State(app): State<Arc<App>>,
+    principal: Principal,
+    Path(id): Path<i64>,
+) -> Outcome<http::StatusCode> {
+    principal.require(Role::Admin)?;
+    let deleted = app.store.nodes().delete(id)?;
+    {
+        let mut volatile = app.volatile();
+        let _alert = volatile.alerts.remove(&deleted.id);
+        for session in &deleted.sessions {
+            let _ip = volatile.boot_ips.remove(session);
+        }
+    }
+    purge_node_artifacts(&app, &deleted.sessions);
+    app.audit(&principal.actor().record(
+        "node.delete",
+        &format!("node:{}", deleted.id),
+        "ok",
+        json!({ "hostname": deleted.hostname, "mac": deleted.mac, "from": deleted.state }),
+    ));
+    app.push(
+        "node.state",
+        json!({
+            "node_id": deleted.id,
+            "hostname": deleted.hostname,
+            "from": deleted.state,
+            "to": "deleted",
+            "event": "delete",
+            "deleted": true,
+        }),
+    );
+    Ok(http::StatusCode::NO_CONTENT)
 }

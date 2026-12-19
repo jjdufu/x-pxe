@@ -8,10 +8,11 @@ use xpxe_dhcp::answer::{
     ReplyContext, encode_offer, reply_destination, reply_kind, request_summary, request_view,
 };
 use xpxe_dhcp::proxy::ReplyKind;
+use xpxe_dhcp::server::{BootSpec, LeaseContext, LeaseOutcome, LeaseStore};
 use xpxe_dhcp::wire::{MAX_PACKET_LEN, Message};
 use xpxe_domain::{
-    BootTarget, DhcpAnswer, DirectiveSnapshot, IgnoreReason, MacAddr, Observation, ReplyStage,
-    Timestamp, answer,
+    BootTarget, ClientArch, DhcpAnswer, DhcpLease, DirectiveSnapshot, FirmwareName, IgnoreReason,
+    LeaseMutation, MacAddr, Observation, ReplyStage, Timestamp, answer,
 };
 
 use crate::state::Counter;
@@ -129,6 +130,13 @@ pub enum Verdict {
     Unrelated,
     /// 不应答并写观测。
     Ignored(Box<Observation>),
+    /// 仅变更租约（`DHCPDECLINE` / `DHCPRELEASE`），不回包。
+    LeaseOnly {
+        /// 需持久化的租约变更。
+        mutation: LeaseMutation,
+        /// 观测。
+        observation: Box<Observation>,
+    },
     /// 发送应答。
     Replied {
         /// 应答字节。
@@ -137,6 +145,8 @@ pub enum Verdict {
         to: SocketAddrV4,
         /// 观测。
         observation: Box<Observation>,
+        /// 需持久化的租约变更（仅 `DhcpServer` 确认租约时为 `Some`）。
+        mutation: Option<LeaseMutation>,
     },
 }
 
@@ -169,6 +179,8 @@ struct Parsed<'req> {
 pub struct Engine {
     /// 限速器。
     limiter: RateLimiter,
+    /// 原生 DHCP 服务器租约表。
+    leases: LeaseStore,
 }
 
 impl Engine {
@@ -177,7 +189,19 @@ impl Engine {
     pub const fn new(now: Instant) -> Self {
         Self {
             limiter: RateLimiter::new(now),
+            leases: LeaseStore::new(),
         }
+    }
+
+    /// 载入持久化租约。
+    pub fn load_leases(&mut self, leases: Vec<DhcpLease>) {
+        self.leases.load(leases);
+    }
+
+    /// 导出当前租约快照。
+    #[must_use]
+    pub fn leases(&self) -> Vec<DhcpLease> {
+        self.leases.leases()
     }
 
     /// 处理一个入站报文。
@@ -191,15 +215,18 @@ impl Engine {
         let Ok(request) = Message::decode(inbound.payload) else {
             return Verdict::Dropped(Counter::DhcpMalformed);
         };
-        let Some(kind) = reply_kind(&request, inbound.port) else {
-            return Verdict::Unrelated;
-        };
         let Some(view) = request_view(&request) else {
             return Verdict::Unrelated;
         };
         if view.mac.octets().starts_with(&PROBE_MAC_PREFIX) {
             return Verdict::Unrelated;
         }
+        if ctx.snapshot.network.dhcp_server().is_some() {
+            return self.handle_server(&request, &view, inbound.port, ctx);
+        }
+        let Some(kind) = reply_kind(&request, inbound.port) else {
+            return Verdict::Unrelated;
+        };
         if ctx.paused {
             return Verdict::Dropped(Counter::DhcpPaused);
         }
@@ -209,6 +236,92 @@ impl Engine {
             view: &view,
         };
         self.decide(&parsed, inbound, ctx)
+    }
+
+    /// 原生 DHCP 服务器模式处理路径。
+    fn handle_server(
+        &mut self,
+        request: &Message,
+        view: &xpxe_domain::DhcpRequestView,
+        port: u16,
+        ctx: &Context<'_>,
+    ) -> Verdict {
+        let Some(config) = ctx.snapshot.network.dhcp_server() else {
+            return Verdict::Unrelated;
+        };
+        if port != 67 {
+            return Verdict::Unrelated;
+        }
+        if ctx.paused {
+            return Verdict::Dropped(Counter::DhcpPaused);
+        }
+        let rules = ctx.snapshot.rules_for(view.mac);
+        let boot = resolve_server_boot(view, ctx.snapshot, ctx.wall);
+        let server_ctx = LeaseContext {
+            config,
+            boot: &boot,
+            mirror_bootfile: rules.mirror_bootfile_options(),
+            now: ctx.wall,
+        };
+        let summary = request_summary(view, port);
+        let outcome = self.leases.handle(request, &server_ctx);
+        self.finish_server_outcome(outcome, view.mac, summary, ctx)
+    }
+
+    /// 将原生 DHCP 服务器处理结果转为 [`Verdict`]。
+    fn finish_server_outcome(
+        &mut self,
+        outcome: LeaseOutcome,
+        mac: MacAddr,
+        summary: xpxe_domain::RequestSummary,
+        ctx: &Context<'_>,
+    ) -> Verdict {
+        match outcome {
+            LeaseOutcome::Ignore { reason } => {
+                if matches!(reason, "not_request" | "unsupported_type" | "other_server") {
+                    Verdict::Unrelated
+                } else {
+                    Verdict::Ignored(Box::new(Observation::DhcpIgnore {
+                        at: ctx.wall,
+                        request: summary,
+                        reason: reason.to_owned(),
+                    }))
+                }
+            }
+            LeaseOutcome::MutationOnly { mutation, event } => Verdict::LeaseOnly {
+                mutation,
+                observation: Box::new(Observation::DhcpIgnore {
+                    at: ctx.wall,
+                    request: summary,
+                    reason: event.to_owned(),
+                }),
+            },
+            LeaseOutcome::Reply {
+                message,
+                to,
+                stage,
+                detail,
+                mutation,
+            } => {
+                if !self.limiter.admit_reply(mac, ctx.now) {
+                    return Verdict::Dropped(Counter::DhcpRateLimited);
+                }
+                let Ok(bytes) = message.encode() else {
+                    return Verdict::Dropped(Counter::DhcpMalformed);
+                };
+                Verdict::Replied {
+                    bytes,
+                    to,
+                    observation: Box::new(Observation::DhcpReply {
+                        at: ctx.wall,
+                        request: summary,
+                        stage,
+                        file: detail,
+                    }),
+                    mutation,
+                }
+            }
+        }
     }
 
     /// 领域决策与编码。
@@ -267,6 +380,79 @@ impl Engine {
                 stage,
                 file,
             }),
+            mutation: None,
+        }
+    }
+}
+
+/// 在 `DhcpServer` 模式下依据客户端特征、已激活固件与已武装会话判定引导目标。
+fn resolve_server_boot(
+    view: &xpxe_domain::DhcpRequestView,
+    snapshot: &DirectiveSnapshot,
+    wall: Timestamp,
+) -> BootSpec {
+    let base = snapshot.boot_base_url.as_str().trim_end_matches('/');
+    let armed = snapshot
+        .entry(view.mac)
+        .filter(|entry| entry.expires_at >= wall);
+    if view.is_ipxe() {
+        let url = armed.map_or_else(
+            || format!("{base}/boot.ipxe"),
+            |entry| format!("{base}/p/{}/boot.ipxe", entry.boot_token.as_str()),
+        );
+        return BootSpec::IpxeHttp { url };
+    }
+    let rules = snapshot.rules_for(view.mac);
+    let vendor = view.vendor_class.as_deref().unwrap_or("");
+    if vendor.starts_with("HTTPClient")
+        && view.client_arch() == ClientArch::UefiX64Http
+        && rules.http_boot_enabled()
+    {
+        if snapshot.active_firmware.is_some() || armed.is_some() {
+            return BootSpec::UefiHttpBoot {
+                url: format!("{base}/fw/x64/ipxe.efi"),
+            };
+        }
+        return BootSpec::None;
+    }
+    let Some(fw_name) = pxe_firmware_name(view, vendor, rules.uefi_firmware()) else {
+        return BootSpec::None;
+    };
+    armed.map_or_else(
+        || {
+            if snapshot.active_firmware.is_some() {
+                BootSpec::Tftp {
+                    file: fw_name.as_str().to_owned(),
+                }
+            } else {
+                BootSpec::None
+            }
+        },
+        |entry| BootSpec::Tftp {
+            file: entry.firmware.tftp_path(fw_name),
+        },
+    )
+}
+
+/// 按 Option 93 或 Option 60 识别 BIOS / UEFI PXE 客户端所需固件名。
+fn pxe_firmware_name(
+    view: &xpxe_domain::DhcpRequestView,
+    vendor: &str,
+    uefi: xpxe_domain::UefiFirmware,
+) -> Option<FirmwareName> {
+    match view.client_arch() {
+        ClientArch::BiosX86 => Some(FirmwareName::UndionlyKpxe),
+        ClientArch::UefiX64 => Some(FirmwareName::from_uefi(uefi)),
+        ClientArch::UefiX64Http | ClientArch::Unsupported(_) => {
+            if vendor.starts_with("PXEClient:Arch:00000") {
+                Some(FirmwareName::UndionlyKpxe)
+            } else if vendor.starts_with("PXEClient:Arch:00007")
+                || vendor.starts_with("PXEClient:Arch:00009")
+            {
+                Some(FirmwareName::from_uefi(uefi))
+            } else {
+                None
+            }
         }
     }
 }

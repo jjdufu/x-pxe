@@ -1,16 +1,23 @@
 //! 引导网络配置，以及 `xpxe-bootnet` 与控制面内部 API 之间的载荷。
 //!
-//! - [`BootNetwork`]：版本化配置（`ProxyDhcp` / `ExternalDhcp` / `RedfishOnly`）。
+//! - [`BootNetwork`]：版本化配置（`ProxyDhcp` / `DhcpServer` / `ExternalDhcp` / `RedfishOnly`）。
 //! - [`DirectiveSnapshot`]：控制面经长轮询推送的全量应答指令快照。
 //! - [`Observation`] 与 [`Heartbeat`]：bootnet 上报的观测与心跳。
 //!
 //! 本模块只定义数据与纯函数，不做 I/O。
+
+mod dhcp_server;
 
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter};
 use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+pub use dhcp_server::{
+    DEFAULT_LEASE_TTL_SECS, DhcpLease, DhcpServerConfig, LeaseMutation, LeaseState,
+    MAX_LEASE_TTL_SECS, MAX_POOL_HOSTS, MIN_LEASE_TTL_SECS, PoolSummary, StaticLease,
+};
 
 use crate::decision::{BootDirective, DhcpRules, DirectiveTable, FirmwareName, UefiFirmware};
 use crate::lifecycle::{SessionId, Timestamp};
@@ -138,6 +145,13 @@ pub enum BootNetwork {
         /// 监听网卡。
         iface: NetIface,
     },
+    /// 本机做完整 DHCP 服务器（67）并提供 TFTP（69）。
+    DhcpServer {
+        /// 监听网卡。
+        iface: NetIface,
+        /// 地址池与 DHCP 下发参数。
+        dhcp: Box<DhcpServerConfig>,
+    },
     /// 复用现网 DHCP：只提供 TFTP（69）。
     ExternalDhcp {
         /// 监听网卡。
@@ -152,7 +166,9 @@ impl BootNetwork {
     #[must_use]
     pub const fn iface(&self) -> Option<&NetIface> {
         match self {
-            Self::ProxyDhcp { iface } | Self::ExternalDhcp { iface } => Some(iface),
+            Self::ProxyDhcp { iface }
+            | Self::DhcpServer { iface, .. }
+            | Self::ExternalDhcp { iface } => Some(iface),
             Self::RedfishOnly => None,
         }
     }
@@ -162,15 +178,31 @@ impl BootNetwork {
     pub const fn label(&self) -> &'static str {
         match self {
             Self::ProxyDhcp { .. } => "proxy_dhcp",
+            Self::DhcpServer { .. } => "dhcp_server",
             Self::ExternalDhcp { .. } => "external_dhcp",
             Self::RedfishOnly => "redfish_only",
         }
     }
 
-    /// 是否需要监听 67/4011。
+    /// 是否需要监听 DHCP 端口 67。
     #[must_use]
     pub const fn serves_dhcp(&self) -> bool {
+        matches!(self, Self::ProxyDhcp { .. } | Self::DhcpServer { .. })
+    }
+
+    /// 是否需要监听 PXE 引导服务端口 4011（仅 `ProxyDhcp`）。
+    #[must_use]
+    pub const fn serves_pxe_4011(&self) -> bool {
         matches!(self, Self::ProxyDhcp { .. })
+    }
+
+    /// 原生 DHCP 服务器配置（仅 `DhcpServer` 为 `Some`）。
+    #[must_use]
+    pub fn dhcp_server(&self) -> Option<&DhcpServerConfig> {
+        match self {
+            Self::DhcpServer { dhcp, .. } => Some(dhcp),
+            Self::ProxyDhcp { .. } | Self::ExternalDhcp { .. } | Self::RedfishOnly => None,
+        }
     }
 
     /// 校验网卡在白名单内。
@@ -195,7 +227,10 @@ impl ConfigDocument for BootNetwork {
     const SCHEMA: u32 = 1;
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
-        Ok(())
+        match self {
+            Self::DhcpServer { dhcp, .. } => dhcp.validate(),
+            Self::ProxyDhcp { .. } | Self::ExternalDhcp { .. } | Self::RedfishOnly => Ok(()),
+        }
     }
 
     fn migrate(from_schema: u32, value: serde_json::Value) -> Result<Self, ConfigError> {
@@ -353,8 +388,10 @@ impl DirectiveSnapshot {
 pub enum ReplyStage {
     /// 回应 67 端口 DISCOVER。
     Offer,
-    /// 回应 4011 端口 REQUEST。
+    /// 回应 REQUEST 或 INFORM。
     Ack,
+    /// 回应越界或冲突 REQUEST。
+    Nak,
 }
 
 /// TFTP 传输阶段。

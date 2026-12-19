@@ -103,6 +103,7 @@ fn dhcp_loop_follows_snapshot() -> TestResult {
             shared: Arc::clone(&shared),
             snapshot: receiver,
             server: Ipv4Addr::new(10, 77, 0, 1),
+            client: None,
         };
         let (transport, mut peer) = MemoryTransport::pair(67);
         let task = tokio::spawn(job.run(transport));

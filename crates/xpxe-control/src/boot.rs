@@ -92,6 +92,7 @@ async fn by_mac(
         Some((found.id, session.as_str().to_owned()))
     });
     let observation = xpxe_store::Observation {
+        id: 0,
         at: app.now(),
         mac: mac.to_colon(),
         arch: String::new(),

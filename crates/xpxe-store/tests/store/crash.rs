@@ -138,6 +138,7 @@ fn observations_roll_over() -> TestResult {
     let observations = store.observations();
     for (secs, mac) in [(0, "52:54:00:00:00:01"), (86_400, "52:54:00:00:00:02")] {
         observations.record(&Observation {
+            id: 0,
             at: at(secs),
             mac: mac.to_owned(),
             arch: "uefi_x64".to_owned(),
@@ -150,5 +151,150 @@ fn observations_roll_over() -> TestResult {
     let removed = observations.prune(at(RETENTION.as_secs().saturating_add(10)))?;
     ensure_eq(&removed, &1, "删除超期一条")?;
     ensure_eq(&observations.recent(10)?.len(), &1, "剩一条")?;
+    Ok(())
+}
+
+/// `recent()` 返回主键 `id`，且 `unknown_macs()` 排除空 MAC 与已登记节点。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn observations_expose_id_and_skip_empty_mac() -> TestResult {
+    let dir = TempDataDir::new()?;
+    let store = open(dir.path())?;
+    let observations = store.observations();
+    for (secs, mac, kind) in [
+        (10, "", "tftp"),
+        (20, "52:54:00:00:00:01", "dhcp_ignore"),
+        (30, "52:54:00:00:00:02", "dhcp_ignore"),
+    ] {
+        observations.record(&Observation {
+            id: 0,
+            at: at(secs),
+            mac: mac.to_owned(),
+            arch: "x64-uefi".to_owned(),
+            user_class: String::new(),
+            kind: kind.to_owned(),
+            detail: "{}".to_owned(),
+        })?;
+    }
+    let meta = xpxe_store::Authorship {
+        author_id: None,
+        comment: "init".to_owned(),
+        at: at(0),
+    };
+    let spec = store
+        .configs()
+        .create("n1", &Timeouts::from_ttl(Ttl::standard()), &meta)?;
+    let _node = store.nodes().create(
+        &xpxe_store::NewNode {
+            spec_object_id: spec.object_id,
+            mac: xpxe_domain::MacAddr::parse("52:54:00:00:00:01")?,
+            hostname: xpxe_domain::Hostname::parse("n1")?,
+        },
+        at(0),
+    )?;
+    let recent = observations.recent(10)?;
+    ensure_eq(&recent.len(), &3, "三条观测")?;
+    ensure(recent.iter().all(|row| row.id > 0), "主键 id 均大于 0")?;
+    let unknown = observations.unknown_macs()?;
+    ensure_eq(&unknown.len(), &1, "排除空 MAC 与已登记节点后剩一条")?;
+    ensure_eq(
+        &unknown.first().map(|(mac, _)| mac.as_str()),
+        &Some("52:54:00:00:00:02"),
+        "仅保留未登记的非空 MAC",
+    )?;
+    Ok(())
+}
+
+/// 构造待删节点测试用的状态事件记录。
+///
+/// # Errors
+///
+/// 事件 ID 不合法时返回错误。
+fn state_event(
+    event_id: &str,
+    session_id: Option<xpxe_domain::SessionId>,
+    at_secs: u64,
+    from_state: xpxe_domain::NodeState,
+    to_state: xpxe_domain::NodeState,
+) -> TestResult<xpxe_store::EventRecord> {
+    Ok(xpxe_store::EventRecord {
+        event_id: xpxe_domain::EventId::parse(event_id)?,
+        session_id: session_id.clone(),
+        at: at(at_secs),
+        source: "admin".to_owned(),
+        kind: to_state.as_str().to_owned(),
+        from_state,
+        to_state,
+        deadline_at: None,
+        active_session_id: session_id,
+        payload: serde_json::json!({}),
+    })
+}
+
+/// 节点删除：忙碌态/有活动会话/有未完成发件箱拒绝，空闲态单事务彻底清理。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn node_delete_checks_busy_and_cleans_relations() -> TestResult {
+    let dir = TempDataDir::new()?;
+    let store = open(dir.path())?;
+    let (node_id, issued) = crate::install::armed(&store)?;
+    let spec_id = store.nodes().get(node_id)?.spec_object_id;
+    let arm_commit = xpxe_store::Commit {
+        event: state_event(
+            "admin.arm.del",
+            Some(issued.session.clone()),
+            10,
+            xpxe_domain::NodeState::Idle,
+            xpxe_domain::NodeState::Armed,
+        )?,
+        audit: Vec::new(),
+        outbox: vec![xpxe_store::OutboxItem {
+            node_id,
+            session_id: Some(issued.session.clone()),
+            effect: "publish_directives".to_owned(),
+            payload: serde_json::json!({}),
+        }],
+    };
+    let _inserted = store.nodes().commit(node_id, &arm_commit)?;
+    ensure(
+        matches!(
+            store.nodes().delete(node_id),
+            Err(xpxe_store::StoreError::NodeBusy(_))
+        ),
+        "Armed 态禁止删除",
+    )?;
+    let disarm = state_event(
+        "admin.disarm.del",
+        None,
+        20,
+        xpxe_domain::NodeState::Armed,
+        xpxe_domain::NodeState::Idle,
+    )?;
+    let _disarmed = store.nodes().record(node_id, &disarm)?;
+    ensure(
+        matches!(
+            store.nodes().delete(node_id),
+            Err(xpxe_store::StoreError::NodeBusy(_))
+        ),
+        "发件箱未完成禁止删除",
+    )?;
+    for entry in store.outbox().due(at(30), 10)? {
+        store.outbox().complete(entry.id, at(30))?;
+    }
+    let deleted = store.nodes().delete(node_id)?;
+    ensure_eq(
+        &deleted.sessions,
+        &vec![issued.session.as_str().to_owned()],
+        "返回关联会话",
+    )?;
+    ensure(store.nodes().get(node_id).is_err(), "节点已删除")?;
+    ensure(store.configs().info(spec_id).is_err(), "规格对象已删除")?;
+    ensure(store.integrity_check()?.is_empty(), "外键与库完整性正常")?;
     Ok(())
 }

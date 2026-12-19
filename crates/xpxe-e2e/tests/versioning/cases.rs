@@ -115,3 +115,55 @@ fn versioning() -> Outcome {
         audit_ok(&harness, &login).await
     })
 }
+
+/// `boot_network` 回滚必须校验 `XPXE_BOOTNET_ALLOWED_IFACES` 白名单。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn rollback_enforces_iface_allowlist() -> Outcome {
+    run(async {
+        let harness = Harness::start(Launch {
+            bootnet_ifaces: Some("eth0".to_owned()),
+            ..Launch::default()
+        })
+        .await?;
+        let login = harness.admin_login().await?;
+        let app = harness.app()?;
+        let meta = xpxe_store::Authorship {
+            author_id: None,
+            comment: "legacy".to_owned(),
+            at: xpxe_e2e::harness::START,
+        };
+        let v1 = app.store().configs().create(
+            "default",
+            &xpxe_domain::BootNetwork::ProxyDhcp {
+                iface: xpxe_domain::NetIface::parse("eth_old")?,
+            },
+            &meta,
+        )?;
+        let _v2 = app.store().configs().save(
+            v1.object_id,
+            &xpxe_domain::BootNetwork::ProxyDhcp {
+                iface: xpxe_domain::NetIface::parse("eth0")?,
+            },
+            v1.version,
+            &meta,
+        )?;
+        let denied = harness
+            .admin(
+                "POST",
+                &format!("/api/v1/configs/boot_network/{}/rollback", v1.object_id),
+                Some(&login),
+                Some(&json!({ "to_version": 1_u64, "expected_head": 2_u64 })),
+            )
+            .await?;
+        ensure_eq(&denied.status, &422, "回滚到非白名单网卡被拒 422")?;
+        ensure(
+            denied.text().contains("iface_not_allowed"),
+            &format!("错误码 iface_not_allowed：{}", denied.text()),
+        )?;
+        Ok(())
+    })
+}

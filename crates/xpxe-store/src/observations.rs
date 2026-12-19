@@ -14,6 +14,8 @@ pub const RETENTION: Duration = Duration::from_hours(30 * 24);
 /// 一条观测。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Observation {
+    /// 行 ID（写入时忽略，查询时由数据库主键填充）。
+    pub id: i64,
     /// 时间。
     pub at: Timestamp,
     /// 客户端 MAC（冒号小写）。
@@ -88,16 +90,17 @@ impl<'store> Observations<'store> {
         self.store.read(|conn| {
             query_vec(
                 conn,
-                "SELECT at, mac, arch, user_class, kind, detail FROM bootnet_observations ORDER BY id DESC LIMIT ?1",
+                "SELECT id, at, mac, arch, user_class, kind, detail FROM bootnet_observations ORDER BY id DESC LIMIT ?1",
                 [limit],
                 |row| {
                     Ok(Observation {
-                        at: parse_ts(&row.get::<_, String>(0)?)?,
-                        mac: row.get(1)?,
-                        arch: row.get(2)?,
-                        user_class: row.get(3)?,
-                        kind: row.get(4)?,
-                        detail: row.get(5)?,
+                        id: row.get(0)?,
+                        at: parse_ts(&row.get::<_, String>(1)?)?,
+                        mac: row.get(2)?,
+                        arch: row.get(3)?,
+                        user_class: row.get(4)?,
+                        kind: row.get(5)?,
+                        detail: row.get(6)?,
                     })
                 },
             )
@@ -114,7 +117,7 @@ impl<'store> Observations<'store> {
             query_vec(
                 conn,
                 "SELECT mac, max(at) AS last FROM bootnet_observations
-                 WHERE mac NOT IN (SELECT mac FROM nodes) GROUP BY mac ORDER BY last DESC",
+                 WHERE mac != '' AND mac NOT IN (SELECT mac FROM nodes) GROUP BY mac ORDER BY last DESC",
                 [],
                 |row| {
                     Ok((

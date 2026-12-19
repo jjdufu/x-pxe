@@ -11,6 +11,8 @@ const SAMPLES: &[&str] = &[
     include_str!("samples/after_0001.sql"),
     include_str!("samples/after_0002.sql"),
     include_str!("samples/after_0003.sql"),
+    include_str!("samples/after_0004.sql"),
+    include_str!("samples/after_0005.sql"),
 ];
 
 /// 空库迁移到最新。
@@ -65,5 +67,31 @@ fn newer_schema_is_rejected() -> TestResult {
     let mut conn = Connection::open_in_memory()?;
     conn.pragma_update(None, "user_version", 999_i64)?;
     ensure(run(&mut conn).is_err(), "拒绝更新的 schema")?;
+    Ok(())
+}
+
+/// 0005 迁移添加 `archived_at` 列并幂等清洗历史 `"null"` 观测字段。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn migration_0005_cleans_null_observations() -> TestResult {
+    let mut conn = Connection::open_in_memory()?;
+    run_until(&mut conn, 4)?;
+    conn.execute_batch(
+        "INSERT INTO bootnet_observations (at, mac, arch, user_class, kind, detail)
+         VALUES ('2026-01-01T00:00:00Z', '52:54:00:00:00:01', 'null', 'null', 'dhcp_ignore', '{}');",
+    )?;
+    run(&mut conn)?;
+    let (arch, user_class) = crate::sqlval::query_opt(
+        &conn,
+        "SELECT arch, user_class FROM bootnet_observations WHERE mac = '52:54:00:00:00:01'",
+        [],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?
+    .ok_or("观测行缺失")?;
+    ensure_eq(&arch, &String::new(), "arch null 已清洗为空串")?;
+    ensure_eq(&user_class, &String::new(), "user_class null 已清洗为空串")?;
     Ok(())
 }

@@ -18,6 +18,7 @@ use crate::answering::{Context, Engine, Inbound, Verdict};
 use crate::memory::{FirmwareCache, TftpFiles};
 use crate::netinfo::{iface_ipv4, iface_mtu, socket_error};
 use crate::state::{Counter, Shared};
+use crate::upstream::ControlClient;
 use crate::wall_clock;
 
 /// 监听端口。
@@ -51,10 +52,12 @@ pub struct DhcpLoop {
     pub snapshot: watch::Receiver<Arc<DirectiveSnapshot>>,
     /// 本机地址。
     pub server: Ipv4Addr,
+    /// 可选控制面客户端（用于持久化 DHCP 租约）。
+    pub client: Option<ControlClient>,
 }
 
 impl DhcpLoop {
-    /// 收包 → 判定 → 应答 → 观测，直到传输出错。
+    /// 收包 → 判定 → 持久化租约 → 应答 → 观测，直到传输出错。
     ///
     /// # Errors
     ///
@@ -81,23 +84,58 @@ impl DhcpLoop {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .handle(inbound, &ctx);
-            match verdict {
-                Verdict::Dropped(counter) => self.shared.count(counter),
-                Verdict::Unrelated => self.shared.count(Counter::DhcpIgnored),
-                Verdict::Ignored(observation) => {
-                    self.shared.count(Counter::DhcpIgnored);
-                    self.shared.observe(*observation);
-                }
-                Verdict::Replied {
-                    bytes,
-                    to,
-                    observation,
-                } => {
-                    transport.send(&bytes, to).await?;
-                    self.shared.count(Counter::DhcpReplies);
-                    self.shared.observe(*observation);
-                }
+            self.apply_verdict(&transport, verdict).await?;
+        }
+    }
+
+    /// 执行判定结论：持久化租约变更、发送应答并写观测。
+    ///
+    /// # Errors
+    ///
+    /// 报文发送失败时返回 I/O 错误。
+    async fn apply_verdict<T: DhcpTransport>(
+        &self,
+        transport: &T,
+        verdict: Verdict,
+    ) -> io::Result<()> {
+        match verdict {
+            Verdict::Dropped(counter) => self.shared.count(counter),
+            Verdict::Unrelated => self.shared.count(Counter::DhcpIgnored),
+            Verdict::Ignored(observation) => {
+                self.shared.count(Counter::DhcpIgnored);
+                self.shared.observe(*observation);
             }
+            Verdict::LeaseOnly {
+                mutation,
+                observation,
+            } => {
+                self.persist_lease(&mutation).await;
+                self.shared.observe(*observation);
+            }
+            Verdict::Replied {
+                bytes,
+                to,
+                observation,
+                mutation,
+            } => {
+                if let Some(change) = mutation {
+                    self.persist_lease(&change).await;
+                }
+                transport.send(&bytes, to).await?;
+                self.shared.count(Counter::DhcpReplies);
+                self.shared.observe(*observation);
+            }
+        }
+        Ok(())
+    }
+
+    /// 将租约变更同步到控制面 SQLite（失败只告警，不阻断应答）。
+    async fn persist_lease(&self, mutation: &xpxe_domain::LeaseMutation) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        if let Err(error) = client.sync_lease(mutation).await {
+            tracing::warn!(%error, "持久化 DHCP 租约失败");
         }
     }
 }
@@ -168,6 +206,8 @@ pub struct Supervisor {
     engine: Arc<Mutex<Engine>>,
     /// 端口。
     ports: Ports,
+    /// 控制面客户端（用于加载与持久化租约）。
+    client: Option<ControlClient>,
     /// 当前监听。
     active: Option<Active>,
 }
@@ -181,8 +221,16 @@ impl Supervisor {
             cache,
             engine: Arc::new(Mutex::new(Engine::new(Instant::now()))),
             ports,
+            client: None,
             active: None,
         }
+    }
+
+    /// 绑定控制面客户端（用于租约加载与落库）。
+    #[must_use]
+    pub fn with_client(mut self, client: ControlClient) -> Self {
+        self.client = Some(client);
+        self
     }
 
     /// 跟随快照中的模式开关监听，直到快照发送端关闭。
@@ -231,6 +279,9 @@ impl Supervisor {
         tracing::info!(from, to = network.label(), "引导网络模式切换");
         self.stop().await;
         self.shared.clear_problem("bind");
+        if network.dhcp_server().is_some() {
+            self.hydrate_leases().await;
+        }
         let tasks = network.iface().map_or_else(Vec::new, |iface| {
             self.open(network, iface.as_str(), snapshot)
         });
@@ -238,6 +289,28 @@ impl Supervisor {
             network: network.clone(),
             tasks,
         });
+    }
+
+    /// 启动或切入 `DhcpServer` 模式前从控制面加载持久化租约。
+    async fn hydrate_leases(&self) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        match client.leases().await {
+            Ok(leases) => {
+                let count = leases.len();
+                self.engine
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .load_leases(leases);
+                self.shared.clear_problem("leases");
+                tracing::info!(count, "已从控制面恢复 DHCP 租约");
+            }
+            Err(error) => {
+                tracing::warn!(%error, "加载 DHCP 租约失败");
+                self.shared.set_problem("leases", error.to_string());
+            }
+        }
     }
 
     /// 绑定一个 DHCP 端口并启动收发循环；绑定失败时记录问题（不重试抢占）。
@@ -269,8 +342,10 @@ impl Supervisor {
         };
         let mut tasks = Vec::new();
         let mut listening = Vec::new();
-        let dhcp_ports = if network.serves_dhcp() {
+        let dhcp_ports = if network.serves_pxe_4011() {
             vec![self.ports.dhcp, self.ports.pxe]
+        } else if network.serves_dhcp() {
+            vec![self.ports.dhcp]
         } else {
             Vec::new()
         };
@@ -280,6 +355,7 @@ impl Supervisor {
                 shared: Arc::clone(&self.shared),
                 snapshot: snapshot.clone(),
                 server,
+                client: self.client.clone(),
             };
             if let Some(task) = self.spawn_dhcp(iface, port, job) {
                 tasks.push(task);

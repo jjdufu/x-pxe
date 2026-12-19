@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use xpxe_domain::init::TargetPlan;
 use xpxe_domain::{
-    BootMenu, BootNetwork, ConfigDocument, ConfigKind, DhcpRules, Profile, Timeouts,
+    BootChannel, BootMenu, BootNetwork, ConfigDocument, ConfigKind, DhcpRules, Profile, Timeouts,
 };
 use xpxe_store::{Authorship, Role, Store, VersionRef};
 
@@ -319,7 +319,7 @@ fn save_of<T: ConfigDocument>(
 ///
 /// # Errors
 ///
-/// 角色不足、并发修改、文档不合法时返回错误。
+/// 角色不足、并发修改、已归档、文档不合法时返回错误。
 pub(crate) async fn save(
     State(app): State<Arc<App>>,
     principal: Principal,
@@ -328,6 +328,7 @@ pub(crate) async fn save(
 ) -> Outcome<Json<Value>> {
     principal.require(Role::Operator)?;
     writable(&kind)?;
+    ensure_not_archived(&app, id)?;
     check_iface(&app, &kind, &body.document)?;
     check_menu(&app, &principal, &kind, &body.document)?;
     let author = authorship(&app, &principal, body.comment.clone());
@@ -370,6 +371,16 @@ pub(crate) struct RollbackBody {
     comment: Option<String>,
 }
 
+/// 读取指定历史版本并转为 JSON，供回滚前复核白名单与菜单约束。
+///
+/// # Errors
+///
+/// 对象或版本不存在、读取或序列化失败时返回错误。
+fn load_value<T: ConfigDocument>(app: &App, id: i64, version: u64) -> Outcome<Value> {
+    let doc = app.store.configs().load::<T>(id, version)?;
+    serde_json::to_value(doc).map_err(crate::internal)
+}
+
 /// 回滚（生成新版本）。
 ///
 /// # Errors
@@ -393,7 +404,7 @@ fn rollback_of<T: ConfigDocument>(
 ///
 /// # Errors
 ///
-/// 角色不足、并发修改或目标版本不存在时返回错误。
+/// 角色不足、已归档、并发修改、目标版本不满足白名单/菜单约束或目标版本不存在时返回错误。
 pub(crate) async fn rollback(
     State(app): State<Arc<App>>,
     principal: Principal,
@@ -405,6 +416,10 @@ pub(crate) async fn rollback(
     if kind == "boot_menu" {
         principal.require(Role::Admin)?;
     }
+    ensure_not_archived(&app, id)?;
+    let target_doc = by_kind!(kind.as_str(), load_value, &app, id, body.to_version)?;
+    check_iface(&app, &kind, &target_doc)?;
+    check_menu(&app, &principal, &kind, &target_doc)?;
     let author = authorship(&app, &principal, body.comment.clone());
     let version = by_kind!(kind.as_str(), rollback_of, &app, id, &body, &author)?;
     app.audit(&principal.actor().record(
@@ -419,4 +434,109 @@ pub(crate) async fn rollback(
         json!({ "kind": kind, "version": version }),
     );
     Ok(Json(version))
+}
+
+/// 禁止对已归档配置继续写入或回滚。
+///
+/// # Errors
+///
+/// 对象不存在（404）或已归档（409 `ARCHIVED`）时返回错误。
+pub(crate) fn ensure_not_archived(app: &App, id: i64) -> Outcome<()> {
+    if app.store.configs().info(id)?.archived_at.is_some() {
+        return Err(Failure::conflict("ARCHIVED", "配置对象已归档，不能再修改"));
+    }
+    Ok(())
+}
+
+/// 解析允许软归档的配置种类（仅 `profile` / `init_plan` / `bmc`）。
+///
+/// # Errors
+///
+/// 单例或节点规格返回 400 `ARCHIVE_UNSUPPORTED`，未知种类返回 404。
+fn archivable_kind(kind: &str) -> Outcome<ConfigKind> {
+    match kind {
+        "profile" => Ok(ConfigKind::Profile),
+        "init_plan" => Ok(ConfigKind::InitPlan),
+        "bmc" => Ok(ConfigKind::Bmc),
+        "boot_network" | "dhcp_rules" | "timeouts" | "boot_menu" | "asset_channels"
+        | "node_spec" => Err(Failure::bad_request(
+            "ARCHIVE_UNSUPPORTED",
+            format!("{kind} 不支持归档"),
+        )),
+        other => Err(Failure::not_found(format!("未知配置种类 {other}"))),
+    }
+}
+
+/// 校验当前存活节点的 `node_spec` 未引用该配置对象。
+///
+/// # Errors
+///
+/// 仍有存活节点引用时返回 409 `IN_USE`。
+fn check_unused_by_nodes(app: &App, kind: ConfigKind, id: i64, name: &str) -> Outcome<()> {
+    let mut users = Vec::new();
+    for row in app.store.nodes().list()? {
+        let (_version, doc) = app.store.configs().head::<NodeDoc>(row.spec_object_id)?;
+        let used = match kind {
+            ConfigKind::Profile => doc.profile_id == id,
+            ConfigKind::InitPlan => doc.init_plan_id == id,
+            ConfigKind::Bmc => {
+                matches!(doc.spec.channel(), BootChannel::Redfish { bmc } if bmc.as_str() == name)
+            }
+            ConfigKind::BootNetwork
+            | ConfigKind::DhcpRules
+            | ConfigKind::Timeouts
+            | ConfigKind::AssetChannels
+            | ConfigKind::NodeSpec
+            | ConfigKind::BootMenu => false,
+        };
+        if used {
+            users.push(row.hostname);
+        }
+    }
+    if users.is_empty() {
+        Ok(())
+    } else {
+        Err(Failure::conflict(
+            "IN_USE",
+            format!(
+                "{} {name} 仍被节点 {} 引用，无法归档",
+                kind.as_str(),
+                users.join("、")
+            ),
+        ))
+    }
+}
+
+/// `POST /configs/{kind}/{id}/archive`：软归档 `profile`/`init_plan`/`bmc`（仅无存活节点引用时允许）。
+///
+/// # Errors
+///
+/// 角色不足（403）、种类不支持归档（400）、对象不存在（404）或仍被节点引用（409 `IN_USE`）时返回错误。
+pub(crate) async fn archive(
+    State(app): State<Arc<App>>,
+    principal: Principal,
+    Path((kind, id)): Path<(String, i64)>,
+) -> Outcome<Json<Value>> {
+    principal.require(Role::Operator)?;
+    let config_kind = archivable_kind(&kind)?;
+    let info = app.store.configs().info(id)?;
+    if info.kind != config_kind.as_str() {
+        return Err(Failure::bad_request(
+            "INVALID",
+            format!("对象种类为 {}，不是 {kind}", info.kind),
+        ));
+    }
+    check_unused_by_nodes(&app, config_kind, id, &info.name)?;
+    let archived = app.store.configs().archive(config_kind, id, app.now())?;
+    app.audit(&principal.actor().record(
+        "config.archive",
+        &format!("{kind}:{id}"),
+        "ok",
+        json!({ "name": archived.name, "archived_at": archived.archived_at }),
+    ));
+    app.push(
+        "config.version",
+        json!({ "kind": kind, "object_id": id, "archived": true }),
+    );
+    Ok(Json(json!(archived)))
 }

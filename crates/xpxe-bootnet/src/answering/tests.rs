@@ -131,7 +131,10 @@ fn armed_and_unarmed() -> TestResult {
             matches!(&*observation, Observation::DhcpIgnore { reason, .. } if reason == "not_armed"),
             "未武装写 not_armed 观测",
         )?,
-        other_verdict @ (Verdict::Dropped(_) | Verdict::Unrelated | Verdict::Replied { .. }) => {
+        other_verdict @ (Verdict::Dropped(_)
+        | Verdict::Unrelated
+        | Verdict::LeaseOnly { .. }
+        | Verdict::Replied { .. }) => {
             return Err(Box::new(TestFailure::new(format!(
                 "未武装应忽略：{other_verdict:?}"
             ))));
@@ -274,5 +277,146 @@ fn rate_limits() -> TestResult {
     ensure(limiter.admit_reply(other, start), "其他 MAC 不受影响")?;
     let minute = start.checked_add(Duration::from_secs(60)).ok_or("时钟")?;
     ensure(limiter.admit_reply(mac, minute), "一分钟后恢复")?;
+    Ok(())
+}
+
+/// 构造无默认 PXE 选项的裸 `DHCPDISCOVER`。
+fn plain_discover(mac: [u8; 6], extra: Vec<(u8, Vec<u8>)>) -> Message {
+    let mut chaddr = [0_u8; 16];
+    for (slot, byte) in chaddr.iter_mut().zip(mac) {
+        *slot = byte;
+    }
+    let mut options = vec![(code::MESSAGE_TYPE, vec![1_u8])];
+    options.extend(extra);
+    Message {
+        op: Op::Request,
+        htype: 1,
+        hlen: 6,
+        hops: 0,
+        xid: 99,
+        secs: 0,
+        flags: 0x8000,
+        ciaddr: Ipv4Addr::UNSPECIFIED,
+        yiaddr: Ipv4Addr::UNSPECIFIED,
+        siaddr: Ipv4Addr::UNSPECIFIED,
+        giaddr: Ipv4Addr::UNSPECIFIED,
+        chaddr,
+        sname: Vec::new(),
+        file: Vec::new(),
+        options,
+    }
+}
+
+/// 构造 `DhcpServer` 模式快照。
+///
+/// # Errors
+///
+/// 夹具构造失败时返回错误。
+fn dhcp_server_snapshot() -> TestResult<DirectiveSnapshot> {
+    use xpxe_domain::DhcpServerConfig;
+
+    let mut snap = snapshot(2_000)?;
+    snap.network = BootNetwork::DhcpServer {
+        iface: NetIface::parse("ens18")?,
+        dhcp: Box::new(DhcpServerConfig {
+            server_ip: Ipv4Addr::new(192, 168, 26, 9),
+            netmask: Ipv4Addr::new(255, 255, 255, 0),
+            range_start: Ipv4Addr::new(192, 168, 26, 201),
+            range_end: Ipv4Addr::new(192, 168, 26, 220),
+            router: Some(Ipv4Addr::new(192, 168, 26, 254)),
+            dns_servers: vec![Ipv4Addr::new(223, 5, 5, 5), Ipv4Addr::new(1, 1, 1, 1)],
+            lease_ttl_secs: 43_200,
+            authoritative: true,
+            static_leases: Vec::new(),
+        }),
+    };
+    Ok(snap)
+}
+
+/// 原生 DHCP 服务器模式：BIOS PXE 与 iPXE 引导文件分流且禁带 Option 60。
+///
+/// # Errors
+///
+/// 断言失败。
+#[test]
+fn dhcp_server_bios_and_ipxe() -> TestResult {
+    let snap = dhcp_server_snapshot()?;
+    let mut engine = Engine::new(Instant::now());
+    let bios = plain_discover(
+        [0x52, 0x54, 0x00, 0x26, 0x01, 0x01],
+        vec![
+            (
+                code::VENDOR_CLASS,
+                b"PXEClient:Arch:00000:UNDI:002001".to_vec(),
+            ),
+            (code::CLIENT_ARCH, 0_u16.to_be_bytes().to_vec()),
+        ],
+    );
+    let Verdict::Replied { bytes, .. } = run(&mut engine, &bios, 67, &snap, false)? else {
+        return Err(Box::new(TestFailure::new("BIOS PXE 应回 OFFER")));
+    };
+    let bios_reply = Message::decode(&bytes)?;
+    ensure_eq(
+        &bios_reply.yiaddr,
+        &Ipv4Addr::new(192, 168, 26, 201),
+        "BIOS 分配池 IP",
+    )?;
+    ensure_eq(
+        &bios_reply.file.as_slice(),
+        &b"undionly.kpxe".as_slice(),
+        "BIOS 固件",
+    )?;
+    ensure(
+        bios_reply.option(code::VENDOR_CLASS).is_none(),
+        "禁带 Option 60",
+    )?;
+
+    let ipxe = plain_discover(
+        [0x52, 0x54, 0x00, 0x26, 0x01, 0x02],
+        vec![(code::USER_CLASS, b"iPXE".to_vec())],
+    );
+    let Verdict::Replied {
+        bytes: ipxe_bytes, ..
+    } = run(&mut engine, &ipxe, 67, &snap, false)?
+    else {
+        return Err(Box::new(TestFailure::new("iPXE 应回 OFFER")));
+    };
+    let ipxe_reply = Message::decode(&ipxe_bytes)?;
+    ensure_eq(
+        &ipxe_reply.file.as_slice(),
+        &b"http://10.77.0.1:8080/boot.ipxe".as_slice(),
+        "未武装 iPXE 走通用 /boot.ipxe",
+    )?;
+    Ok(())
+}
+
+/// 原生 DHCP 服务器模式：普通非 PXE 客户端分配地址且不下发引导字段。
+///
+/// # Errors
+///
+/// 断言失败。
+#[test]
+fn dhcp_server_plain_client() -> TestResult {
+    let snap = dhcp_server_snapshot()?;
+    let mut engine = Engine::new(Instant::now());
+    let plain = plain_discover([0x52, 0x54, 0x00, 0x26, 0x01, 0x03], Vec::new());
+    let Verdict::Replied {
+        bytes: plain_bytes, ..
+    } = run(&mut engine, &plain, 67, &snap, false)?
+    else {
+        return Err(Box::new(TestFailure::new("普通客户端也应分配 IP")));
+    };
+    let plain_reply = Message::decode(&plain_bytes)?;
+    ensure_eq(
+        &plain_reply.yiaddr,
+        &Ipv4Addr::new(192, 168, 26, 201),
+        "普通客户端获得池地址",
+    )?;
+    ensure(plain_reply.file.is_empty(), "普通客户端不下发 bootfile")?;
+    ensure_eq(
+        &plain_reply.siaddr,
+        &Ipv4Addr::UNSPECIFIED,
+        "普通客户端 siaddr 为 0",
+    )?;
     Ok(())
 }

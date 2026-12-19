@@ -202,7 +202,7 @@ fn channel_mode(app: &App, doc: &NodeDoc, issues: &mut Issues) -> Outcome<()> {
                 issues.push(FieldIssue::new(
                     "/boot_network",
                     "MODE_MISMATCH",
-                    "LAN 节点要求引导网络模式为 ProxyDhcp 或 ExternalDhcp",
+                    "LAN 节点要求引导网络模式为 ProxyDhcp、DhcpServer 或 ExternalDhcp",
                 ));
             }
         }
@@ -216,9 +216,7 @@ fn channel_mode(app: &App, doc: &NodeDoc, issues: &mut Issues) -> Outcome<()> {
             Err(error) => issues.push(FieldIssue::new("/bmc", "BMC_MISSING", error.message())),
         },
     }
-    if matches!(network, BootNetwork::ProxyDhcp { .. })
-        && matches!(doc.spec.channel(), BootChannel::Lan)
-    {
+    if network.serves_dhcp() && matches!(doc.spec.channel(), BootChannel::Lan) {
         let beat = app.volatile().heartbeat.clone();
         match beat {
             Some(record) if matches!(record.heartbeat.health, Health::Conflict) => {

@@ -1,11 +1,11 @@
 //! 配置对象与不可变版本链：相同内容不产生新版本，乐观并发，回滚 = 复制旧内容生成新版本。
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, Row, Transaction};
 use serde::Serialize;
 use serde_json::Value;
 use xpxe_domain::{Change, ConfigDocument, Timestamp, canonical_json, content_sha256_hex, diff};
 
-use crate::sqlval::{exec, parse_ts, query_opt, query_vec, to_i64, to_u64, ts};
+use crate::sqlval::{exec, parse_opt_ts, parse_ts, query_opt, query_vec, to_i64, to_u64, ts};
 use crate::{Store, StoreError, StoreResult};
 
 /// 指向某个对象某个版本的引用。
@@ -58,6 +58,9 @@ pub struct ObjectInfo {
     pub name: String,
     /// 头版本。
     pub head_version: u64,
+    /// 软归档时间（未归档为 `None`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<Timestamp>,
 }
 
 /// 配置版本链句柄。
@@ -209,7 +212,7 @@ impl<'store> Configs<'store> {
         })
     }
 
-    /// 列出某种类的全部对象。
+    /// 列出某种类的未归档对象。
     ///
     /// # Errors
     ///
@@ -218,19 +221,103 @@ impl<'store> Configs<'store> {
         self.store.read(|conn| {
             query_vec(
                 conn,
-                "SELECT id, kind, name, head_version FROM config_objects WHERE kind = ?1 ORDER BY name",
+                "SELECT id, kind, name, head_version, archived_at
+                 FROM config_objects WHERE kind = ?1 AND archived_at IS NULL ORDER BY name",
                 [kind.as_str()],
-                |row| {
-                    Ok(ObjectInfo {
-                        id: row.get(0)?,
-                        kind: row.get(1)?,
-                        name: row.get(2)?,
-                        head_version: to_u64(row.get(3)?)?,
-                    })
-                },
+                object_row,
             )
         })
     }
+
+    /// 列出某种类的全部对象（含已归档，供历史与审计追溯使用）。
+    ///
+    /// # Errors
+    ///
+    /// 查询失败时返回错误。
+    pub fn list_all(self, kind: xpxe_domain::ConfigKind) -> StoreResult<Vec<ObjectInfo>> {
+        self.store.read(|conn| {
+            query_vec(
+                conn,
+                "SELECT id, kind, name, head_version, archived_at
+                 FROM config_objects WHERE kind = ?1 ORDER BY name",
+                [kind.as_str()],
+                object_row,
+            )
+        })
+    }
+
+    /// 读取单个对象概要。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在或查询失败时返回错误。
+    pub fn info(self, object_id: i64) -> StoreResult<ObjectInfo> {
+        self.store.read(|conn| object_info(conn, object_id))
+    }
+
+    /// 软归档一个配置对象（幂等；已归档时保留原归档时间）。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在、种类不符或写入失败时返回错误。
+    pub fn archive(
+        self,
+        kind: xpxe_domain::ConfigKind,
+        object_id: i64,
+        now: Timestamp,
+    ) -> StoreResult<ObjectInfo> {
+        self.store.write(|tx| {
+            let existing = object_info(tx, object_id)?;
+            if existing.kind != kind.as_str() {
+                return Err(StoreError::Invalid(format!(
+                    "对象种类为 {}，不是 {kind}",
+                    existing.kind
+                )));
+            }
+            if existing.archived_at.is_some() {
+                return Ok(existing);
+            }
+            exec(
+                tx,
+                "UPDATE config_objects SET archived_at = ?2 WHERE id = ?1",
+                rusqlite::params![object_id, ts(now)?],
+            )?;
+            Ok(ObjectInfo {
+                archived_at: Some(now),
+                ..existing
+            })
+        })
+    }
+}
+
+/// 行 → 配置对象概要。
+///
+/// # Errors
+///
+/// 列内容不合法时返回错误。
+fn object_row(row: &Row<'_>) -> StoreResult<ObjectInfo> {
+    Ok(ObjectInfo {
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        name: row.get(2)?,
+        head_version: to_u64(row.get(3)?)?,
+        archived_at: parse_opt_ts(row.get::<_, Option<String>>(4)?.as_deref())?,
+    })
+}
+
+/// 按 ID 读取配置对象概要。
+///
+/// # Errors
+///
+/// 对象不存在时返回错误。
+fn object_info(conn: &Connection, object_id: i64) -> StoreResult<ObjectInfo> {
+    query_opt(
+        conn,
+        "SELECT id, kind, name, head_version, archived_at FROM config_objects WHERE id = ?1",
+        [object_id],
+        object_row,
+    )?
+    .ok_or(StoreError::NotFound("配置对象"))
 }
 
 /// 在事务内写入新版本（或在内容未变时返回头版本）。

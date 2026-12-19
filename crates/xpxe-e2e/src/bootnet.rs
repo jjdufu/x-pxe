@@ -163,7 +163,10 @@ impl Sim {
                     .to_owned();
                 Ok(Some(Answer { file, vendor_class }))
             }
-            Verdict::Ignored(_) | Verdict::Unrelated | Verdict::Dropped(_) => Ok(None),
+            Verdict::Ignored(_)
+            | Verdict::Unrelated
+            | Verdict::Dropped(_)
+            | Verdict::LeaseOnly { .. } => Ok(None),
         }
     }
 

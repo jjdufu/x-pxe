@@ -357,6 +357,148 @@ async fn operations(harness: &Harness, login: &Login) -> Outcome {
     Ok(())
 }
 
+/// BMC 更新：地址未变保留 pin，地址变更清除旧 pin；返回 BMC ID。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn bmc_update(harness: &Harness, login: &Login) -> Outcome<i64> {
+    let created = harness
+        .ok(
+            "POST",
+            "/api/v1/bmcs",
+            login,
+            Some(&json!({
+                "name": "bmc-upd", "endpoint": "https://10.0.0.10",
+                "username": "root", "password": "secret"
+            })),
+        )
+        .await?;
+    let bmc_id = created
+        .pointer("/version/object_id")
+        .and_then(Value::as_i64)
+        .ok_or("缺少 bmc id")?;
+    let pin = format!("sha256:{}", "a".repeat(64));
+    let trusted = harness
+        .ok(
+            "POST",
+            &format!("/api/v1/bmcs/{bmc_id}/trust"),
+            login,
+            Some(&json!({ "fingerprint": pin })),
+        )
+        .await?;
+    let same_ep = harness
+        .ok(
+            "PUT",
+            &format!("/api/v1/bmcs/{bmc_id}"),
+            login,
+            Some(&json!({
+                "endpoint": "https://10.0.0.10", "username": "admin2", "profile": "dell_idrac9"
+            })),
+        )
+        .await?;
+    ensure_eq(
+        &same_ep.pointer("/document/pin"),
+        &trusted.pointer("/document/pin"),
+        "地址未变保留 pin",
+    )?;
+    let new_ep = harness
+        .ok(
+            "PUT",
+            &format!("/api/v1/bmcs/{bmc_id}"),
+            login,
+            Some(&json!({ "endpoint": "https://10.0.0.11", "username": "admin2" })),
+        )
+        .await?;
+    ensure_eq(
+        &new_ep.pointer("/document/pin"),
+        &Some(&Value::Null),
+        "地址变更清除旧 pin",
+    )?;
+    Ok(bmc_id)
+}
+
+/// 配置软归档：被引用拒绝、未引用归档后默认隐藏、单例拒绝。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn config_archive(harness: &Harness, login: &Login, ids: Ids, bmc_id: i64) -> Outcome {
+    let in_use = harness
+        .admin(
+            "POST",
+            &format!("/api/v1/configs/profile/{}/archive", ids.profile),
+            Some(login),
+            Some(&json!({})),
+        )
+        .await?;
+    ensure_eq(&in_use.status, &409, "被节点引用的 profile 不可归档")?;
+    let _archived_bmc = harness
+        .ok(
+            "POST",
+            &format!("/api/v1/configs/bmc/{bmc_id}/archive"),
+            login,
+            Some(&json!({})),
+        )
+        .await?;
+    let bmcs = harness.ok("GET", "/api/v1/bmcs", login, None).await?;
+    ensure(!bmcs.to_string().contains("bmc-upd"), "归档后默认列表隐藏")?;
+    let bad_kind = harness
+        .admin(
+            "POST",
+            &format!("/api/v1/configs/boot_network/{bmc_id}/archive"),
+            Some(login),
+            Some(&json!({})),
+        )
+        .await?;
+    ensure_eq(&bad_kind.status, &400, "单例配置不支持归档")?;
+    Ok(())
+}
+
+/// 节点安全删除：Armed 拒绝，空闲/Ready 删除后可重新登记同主机名与 MAC。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn node_delete_lifecycle(harness: &Harness, login: &Login, ids: Ids, node: i64) -> Outcome {
+    let busy_spec = seed::lan_spec("e2e-busy", "52:54:00:77:12:f1", "uefi");
+    let (busy_node, _session) = register_and_arm(harness, login, ids, &busy_spec).await?;
+    let denied = harness
+        .admin(
+            "DELETE",
+            &format!("/api/v1/nodes/{busy_node}"),
+            Some(login),
+            None,
+        )
+        .await?;
+    ensure_eq(&denied.status, &409, "Armed 节点不可删除")?;
+    ensure(denied.text().contains("NODE_BUSY"), "返回 NODE_BUSY")?;
+
+    let deleted = harness
+        .admin(
+            "DELETE",
+            &format!("/api/v1/nodes/{node}"),
+            Some(login),
+            None,
+        )
+        .await?;
+    ensure_eq(&deleted.status, &204, "Ready 节点可删除")?;
+    let missing = harness
+        .admin("GET", &format!("/api/v1/nodes/{node}"), Some(login), None)
+        .await?;
+    ensure_eq(&missing.status, &404, "删除后 404")?;
+    let reuse = seed::lan_spec("e2e-ui", "52:54:00:77:12:e2", "uefi");
+    let _recreated = harness
+        .ok(
+            "POST",
+            "/api/v1/nodes",
+            login,
+            Some(&json!({ "spec": reuse, "profile_id": ids.profile, "init_plan_id": ids.plan })),
+        )
+        .await?;
+    Ok(())
+}
+
 /// `WebUI` 端点场景。
 ///
 /// # Errors
@@ -374,6 +516,9 @@ fn webui_api() -> Outcome {
         node_update(&harness, &login, ids, node).await?;
         listings(&harness, &login).await?;
         operations(&harness, &login).await?;
+        let bmc_id = bmc_update(&harness, &login).await?;
+        config_archive(&harness, &login, ids, bmc_id).await?;
+        node_delete_lifecycle(&harness, &login, ids, node).await?;
         audit_ok(&harness, &login).await
     })
 }

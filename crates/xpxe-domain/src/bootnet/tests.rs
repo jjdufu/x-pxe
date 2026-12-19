@@ -273,3 +273,105 @@ fn heartbeat_health() -> TestResult {
     )?;
     Ok(())
 }
+
+/// 构造 `192.168.26.9` 基线 DHCP 服务器配置。
+fn baseline_dhcp() -> super::DhcpServerConfig {
+    super::DhcpServerConfig {
+        server_ip: Ipv4Addr::new(192, 168, 26, 9),
+        netmask: Ipv4Addr::new(255, 255, 255, 0),
+        range_start: Ipv4Addr::new(192, 168, 26, 201),
+        range_end: Ipv4Addr::new(192, 168, 26, 220),
+        router: Some(Ipv4Addr::new(192, 168, 26, 254)),
+        dns_servers: vec![Ipv4Addr::new(223, 5, 5, 5), Ipv4Addr::new(1, 1, 1, 1)],
+        lease_ttl_secs: 43_200,
+        authoritative: true,
+        static_leases: Vec::new(),
+    }
+}
+
+/// 原生 DHCP 服务器合法配置与地址池汇总。
+///
+/// # Errors
+///
+/// 断言失败。
+#[test]
+fn dhcp_server_valid_and_summary() -> TestResult {
+    use super::{DhcpLease, LeaseState, PoolSummary};
+    use crate::versioning::ConfigDocument as _;
+
+    let valid = baseline_dhcp();
+    let net = BootNetwork::DhcpServer {
+        iface: NetIface::parse("ens18")?,
+        dhcp: Box::new(valid.clone()),
+    };
+    ensure(net.validate().is_ok(), "基线配置合法")?;
+    ensure(net.serves_dhcp(), "DhcpServer 监听 67")?;
+    ensure(!net.serves_pxe_4011(), "DhcpServer 不监听 4011")?;
+    ensure_eq(&valid.pool_size(), &20, ".201-.220 共 20 个地址")?;
+    ensure_eq(
+        &valid.broadcast(),
+        &Ipv4Addr::new(192, 168, 26, 255),
+        "广播地址",
+    )?;
+    let now = Timestamp::from_unix_seconds(1_000);
+    let summary = PoolSummary::compute(
+        &valid,
+        &[DhcpLease {
+            ip: Ipv4Addr::new(192, 168, 26, 201),
+            mac: MacAddr::parse("52:54:00:00:00:01")?,
+            client_id: None,
+            hostname: None,
+            state: LeaseState::Active,
+            issued_at: now,
+            expires_at: Timestamp::from_unix_seconds(5_000),
+        }],
+        now,
+    );
+    ensure_eq(
+        &(summary.total, summary.active, summary.available),
+        &(20, 1, 19),
+        "汇总统计",
+    )?;
+    Ok(())
+}
+
+/// 原生 DHCP 服务器非法边界校验。
+///
+/// # Errors
+///
+/// 断言失败。
+#[test]
+fn dhcp_server_invalid_boundaries() -> TestResult {
+    use super::StaticLease;
+
+    let valid = baseline_dhcp();
+    let mut inverted = valid.clone();
+    inverted.range_start = Ipv4Addr::new(192, 168, 26, 221);
+    ensure(inverted.validate().is_err(), "起止倒置应拒绝")?;
+
+    let mut overlap_server = valid.clone();
+    overlap_server.range_start = Ipv4Addr::new(192, 168, 26, 1);
+    ensure(overlap_server.validate().is_err(), "包含 server_ip 应拒绝")?;
+
+    let mut overlap_router = valid.clone();
+    overlap_router.range_end = Ipv4Addr::new(192, 168, 26, 254);
+    ensure(overlap_router.validate().is_err(), "包含 router 应拒绝")?;
+
+    let mut bad_mask = valid.clone();
+    bad_mask.netmask = Ipv4Addr::new(255, 0, 255, 0);
+    ensure(bad_mask.validate().is_err(), "非连续掩码应拒绝")?;
+
+    let mut dup_static = valid;
+    dup_static.static_leases = vec![
+        StaticLease {
+            mac: MacAddr::parse("52:54:00:00:00:01")?,
+            ip: Ipv4Addr::new(192, 168, 26, 50),
+        },
+        StaticLease {
+            mac: MacAddr::parse("52:54:00:00:00:02")?,
+            ip: Ipv4Addr::new(192, 168, 26, 50),
+        },
+    ];
+    ensure(dup_static.validate().is_err(), "静态预留 IP 重复应拒绝")?;
+    Ok(())
+}

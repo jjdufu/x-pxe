@@ -13,6 +13,7 @@ mod browse;
 mod config;
 mod crypto;
 mod isos;
+mod leases;
 mod migrate;
 mod nodes;
 mod observations;
@@ -42,7 +43,10 @@ pub use browse::{
 pub use config::{Authorship, Configs, ObjectInfo, VersionInfo, VersionRef};
 pub use crypto::{MasterKey, Secrets};
 pub use isos::{ExtractKey, ExtractRecord, IsoRecord, Isos, NewIso, UploadRecord};
-pub use nodes::{Commit, EventInsert, EventRecord, EventSummary, NewNode, NodeRow, Nodes};
+pub use leases::Leases;
+pub use nodes::{
+    Commit, DeletedNode, EventInsert, EventRecord, EventSummary, NewNode, NodeRow, Nodes,
+};
 pub use observations::{Observation, Observations, RETENTION};
 pub use outbox::{Outbox, OutboxEntry, OutboxItem};
 pub use tokens::{
@@ -96,6 +100,10 @@ pub enum StoreError {
     },
     /// 用户名或口令错误（不区分用户是否存在）。
     InvalidCredentials,
+    /// 至少需保留一名未禁用的管理员。
+    LastAdmin,
+    /// 节点正忙（状态不允许或存在未完成副作用）。
+    NodeBusy(String),
     /// 库内容与预期不一致。
     Corrupt(String),
 }
@@ -119,6 +127,8 @@ impl Display for StoreError {
             Self::AlreadyServed => f.write_str("一次性文档已下发"),
             Self::Throttled { retry_after } => write!(f, "请 {retry_after} 秒后再试"),
             Self::InvalidCredentials => f.write_str("用户名或口令错误"),
+            Self::LastAdmin => f.write_str("至少需要保留一名未禁用的管理员"),
+            Self::NodeBusy(reason) => write!(f, "节点正忙：{reason}"),
             Self::Corrupt(error) => write!(f, "数据不一致：{error}"),
         }
     }
@@ -308,6 +318,12 @@ impl Store {
     #[must_use]
     pub const fn observations(&self) -> Observations<'_> {
         Observations::new(self)
+    }
+
+    /// 原生 DHCP 租约。
+    #[must_use]
+    pub const fn leases(&self) -> Leases<'_> {
+        Leases::new(self)
     }
 
     /// 用旧主密钥打开 `data_dir`，在一个事务内用新主密钥重加密全部 BMC 密文并更新 `key_id`。

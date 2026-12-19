@@ -7,7 +7,7 @@ use xpxe_domain::{EventId, Hostname, MacAddr, NodeState, SessionId, Timestamp};
 
 use crate::audit::{AuditRecord, append_tx};
 use crate::outbox::{OutboxItem, insert_tx};
-use crate::sqlval::{exec, parse_opt_ts, parse_ts, query_opt, query_vec, ts};
+use crate::sqlval::{exec, parse_opt_ts, parse_ts, query_i64, query_opt, query_vec, ts};
 use crate::{Store, StoreError, StoreResult};
 
 /// 新节点。
@@ -223,6 +223,33 @@ impl<'store> Nodes<'store> {
     pub fn outcomes(self, since: Timestamp) -> StoreResult<Vec<crate::DayOutcome>> {
         self.store.read(|conn| crate::browse::outcomes(conn, since))
     }
+
+    /// 受保护删除节点：仅允许 `idle`/`ready`/`failed`、无活动会话且发件箱无未完成项。
+    ///
+    /// 单写事务内按外键顺序删除 `outbox`、`node_events`、`install_sessions`、`nodes` 及关联 `node_spec`。
+    ///
+    /// # Errors
+    ///
+    /// 节点不存在时返回 [`StoreError::NotFound`]；处于忙碌态或存在未完成副作用时返回
+    /// [`StoreError::NodeBusy`]；写入失败时返回错误。
+    pub fn delete(self, node_id: i64) -> StoreResult<DeletedNode> {
+        self.store.write(|tx| delete_tx(tx, node_id))
+    }
+}
+
+/// 删除节点后的元数据（用于清理磁盘会话产物、内存告警与写审计/推送 SSE）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedNode {
+    /// 节点 ID。
+    pub id: i64,
+    /// 主机名。
+    pub hostname: String,
+    /// MAC。
+    pub mac: String,
+    /// 删除前的状态。
+    pub state: NodeState,
+    /// 关联过的历史会话 ID。
+    pub sessions: Vec<String>,
 }
 
 /// 一次完整的状态提交：事件、审计与副作用。
@@ -383,4 +410,67 @@ fn record_event(
         ],
     )?;
     Ok(EventInsert::Inserted(row_id))
+}
+
+/// 事务内校验可删条件并按外键顺序清理节点及其关联表与规格对象。
+///
+/// # Errors
+///
+/// 节点不存在、正忙或写入失败时返回错误。
+fn delete_tx(tx: &Transaction<'_>, node_id: i64) -> StoreResult<DeletedNode> {
+    let row = node_by(tx, "id = ?1", node_id)?;
+    let deletable = matches!(
+        row.state,
+        NodeState::Idle | NodeState::Ready | NodeState::Failed
+    );
+    if !deletable {
+        return Err(StoreError::NodeBusy(format!(
+            "节点处于 {}，仅 idle/ready/failed 状态可删除",
+            row.state.as_str()
+        )));
+    }
+    if row.active_session_id.is_some() {
+        return Err(StoreError::NodeBusy("节点仍有活动装机会话".to_owned()));
+    }
+    let pending = query_i64(
+        tx,
+        "SELECT count(*) FROM outbox WHERE node_id = ?1 AND done_at IS NULL",
+        [node_id],
+    )?;
+    if pending > 0 {
+        return Err(StoreError::NodeBusy(
+            "节点仍有未完成的后台副作用任务".to_owned(),
+        ));
+    }
+    let sessions = query_vec(
+        tx,
+        "SELECT id FROM install_sessions WHERE node_id = ?1",
+        [node_id],
+        |item| Ok(item.get::<_, String>(0)?),
+    )?;
+    exec(tx, "DELETE FROM outbox WHERE node_id = ?1", [node_id])?;
+    exec(tx, "DELETE FROM node_events WHERE node_id = ?1", [node_id])?;
+    exec(
+        tx,
+        "DELETE FROM install_sessions WHERE node_id = ?1",
+        [node_id],
+    )?;
+    exec(tx, "DELETE FROM nodes WHERE id = ?1", [node_id])?;
+    exec(
+        tx,
+        "DELETE FROM config_versions WHERE object_id = ?1",
+        [row.spec_object_id],
+    )?;
+    exec(
+        tx,
+        "DELETE FROM config_objects WHERE id = ?1",
+        [row.spec_object_id],
+    )?;
+    Ok(DeletedNode {
+        id: row.id,
+        hostname: row.hostname,
+        mac: row.mac,
+        state: row.state,
+        sessions,
+    })
 }

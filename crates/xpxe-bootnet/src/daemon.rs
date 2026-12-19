@@ -405,7 +405,7 @@ pub async fn run(settings: &Settings, options: RunOptions) -> Result<(), Bootnet
         )),
         tokio::spawn(watchdog(Arc::clone(&publisher), Arc::clone(&shared))),
         tokio::spawn(uploader(client.clone(), Arc::clone(&shared))),
-        tokio::spawn(heartbeat(client, Arc::clone(&shared))),
+        tokio::spawn(heartbeat(client.clone(), Arc::clone(&shared))),
         tokio::spawn(prober(
             Arc::clone(&shared),
             receiver.clone(),
@@ -413,6 +413,7 @@ pub async fn run(settings: &Settings, options: RunOptions) -> Result<(), Bootnet
         )),
     ];
     Supervisor::new(shared, cache, options.ports)
+        .with_client(client)
         .run(receiver)
         .await;
     for task in background {

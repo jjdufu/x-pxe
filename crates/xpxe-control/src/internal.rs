@@ -11,7 +11,7 @@ use axum::routing::get;
 use http::{HeaderMap, StatusCode, header};
 use serde::Deserialize;
 use serde_json::json;
-use xpxe_domain::{Heartbeat, HeartbeatRecord, Observation};
+use xpxe_domain::{Heartbeat, HeartbeatRecord, LeaseMutation, Observation};
 
 use crate::app::App;
 use crate::directives::{active_firmware, channels, snapshot};
@@ -104,31 +104,61 @@ async fn firmware(
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
 }
 
+/// 将 DHCP 选项 93 架构码映射为可读名称。
+fn format_arch(code: Option<u16>) -> String {
+    let Some(raw) = code else {
+        return String::new();
+    };
+    match xpxe_domain::ClientArch::from_option93(Some(raw)) {
+        xpxe_domain::ClientArch::BiosX86 => "bios-x86".to_owned(),
+        xpxe_domain::ClientArch::UefiX64 => "x64-uefi".to_owned(),
+        xpxe_domain::ClientArch::UefiX64Http => "x64-http".to_owned(),
+        xpxe_domain::ClientArch::Unsupported(other) => format!("arch-{other}"),
+    }
+}
+
 /// 观测 → 存储行。
 ///
 /// # Errors
 ///
-/// 失败时返回错误。
-fn to_row(observation: &Observation) -> Outcome<xpxe_store::Observation> {
-    let value = serde_json::to_value(observation).map_err(internal)?;
-    let text = |pointer: &str| {
-        value.pointer(pointer).map_or_else(String::new, |found| {
-            found
-                .as_str()
-                .map_or_else(|| found.to_string(), str::to_owned)
-        })
+/// 序列化详情失败时返回错误。
+pub(crate) fn to_row(observation: &Observation) -> Outcome<xpxe_store::Observation> {
+    let detail = serde_json::to_string(observation).map_err(internal)?;
+    let (at, mac, arch, user_class, kind) = match observation {
+        Observation::DhcpReply { at, request, .. } => (
+            *at,
+            request.mac.to_colon(),
+            format_arch(request.arch),
+            request.user_class.clone().unwrap_or_default(),
+            "dhcp_reply",
+        ),
+        Observation::DhcpIgnore { at, request, .. } => (
+            *at,
+            request.mac.to_colon(),
+            format_arch(request.arch),
+            request.user_class.clone().unwrap_or_default(),
+            "dhcp_ignore",
+        ),
+        Observation::Tftp { at, .. } => (*at, String::new(), String::new(), String::new(), "tftp"),
+        Observation::ModeChanged { at, .. } => (
+            *at,
+            String::new(),
+            String::new(),
+            String::new(),
+            "mode_changed",
+        ),
+        Observation::Probe { at, .. } => {
+            (*at, String::new(), String::new(), String::new(), "probe")
+        }
     };
-    let at = value
-        .get("at")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or_default();
     Ok(xpxe_store::Observation {
-        at: xpxe_domain::Timestamp::from_unix_seconds(at),
-        mac: text("/request/mac"),
-        arch: text("/request/arch"),
-        user_class: text("/request/user_class"),
-        kind: text("/kind"),
-        detail: value.to_string(),
+        id: 0,
+        at,
+        mac,
+        arch,
+        user_class,
+        kind: kind.to_owned(),
+        detail,
     })
 }
 
@@ -196,6 +226,35 @@ async fn heartbeat_get(State(app): State<Arc<App>>, headers: HeaderMap) -> Outco
     Ok(axum::Json(record).into_response())
 }
 
+/// `GET /leases`：供 `bootnet` 启动或切入 `DhcpServer` 模式时加载持久化租约。
+///
+/// # Errors
+///
+/// 令牌错误或读取失败时返回错误。
+async fn leases_get(State(app): State<Arc<App>>, headers: HeaderMap) -> Outcome<Response> {
+    check(&app, &headers)?;
+    let list = app.store.leases().list()?;
+    Ok(axum::Json(list).into_response())
+}
+
+/// `PUT /leases`：持久化 `bootnet` 上报的租约变更（ACK / DECLINE / RELEASE / Sync）。
+///
+/// # Errors
+///
+/// 令牌错误、正文不合法或写入失败时返回错误。
+async fn leases_put(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Outcome<StatusCode> {
+    check(&app, &headers)?;
+    let mutation: LeaseMutation = serde_json::from_slice(&body)
+        .map_err(|error| Failure::bad_request("BAD_BODY", error.to_string()))?;
+    app.store.leases().apply(&mutation)?;
+    app.push("bootnet.leases", json!({ "updated": true }));
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// 内部 Router。
 pub(crate) fn router(app: Arc<App>) -> Router {
     Router::new()
@@ -208,6 +267,10 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route(
             "/internal/v1/bootnet/heartbeat",
             get(heartbeat_get).post(heartbeat_post),
+        )
+        .route(
+            "/internal/v1/bootnet/leases",
+            get(leases_get).put(leases_put),
         )
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
         .with_state(app)

@@ -118,6 +118,9 @@ fn describe(verdict: Verdict) -> TestResult<Value> {
         Verdict::Ignored(observation) => {
             json!({ "ignored": serde_json::to_value(*observation)?.get("reason") })
         }
+        Verdict::LeaseOnly { observation, .. } => {
+            json!({ "lease_only": serde_json::to_value(*observation)?.get("reason") })
+        }
         Verdict::Unrelated => json!({ "unrelated": true }),
         Verdict::Dropped(counter) => json!({ "dropped": format!("{counter:?}") }),
     })

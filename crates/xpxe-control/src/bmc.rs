@@ -212,6 +212,103 @@ pub(crate) async fn create(
     Ok(Json(json!({ "version": version, "document": doc })))
 }
 
+/// 清理可选文本字段：空白串视为 `None`。
+fn trim_opt(value: Option<String>) -> Option<String> {
+    let text = value?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+/// 更新 BMC 请求（密码留空表示沿用原密码；修改地址时清除旧指纹）。
+#[derive(Debug, Deserialize)]
+pub(crate) struct UpdateBody {
+    /// 地址。
+    endpoint: String,
+    /// 用户名。
+    username: String,
+    /// 新密码（缺省或空串表示不修改）。
+    #[serde(default)]
+    password: Option<String>,
+    /// 厂商画像。
+    #[serde(default)]
+    profile: Option<String>,
+    /// 系统 ID。
+    #[serde(default)]
+    system_id: Option<String>,
+    /// 可选乐观并发头版本。
+    #[serde(default)]
+    expected_head: Option<u64>,
+}
+
+/// `PUT /bmcs/{id}`（operator 及以上）：更新地址、用户名、可选密码与厂商画像；修改地址时清除旧 `pin`。
+///
+/// # Errors
+///
+/// 角色不足（403）、不存在（404）、已归档或版本冲突（409）、字段不合法（422）时返回错误。
+pub(crate) async fn update(
+    State(app): State<Arc<App>>,
+    principal: Principal,
+    Path(id): Path<i64>,
+    Json(body): Json<UpdateBody>,
+) -> Outcome<Json<Value>> {
+    principal.require(Role::Operator)?;
+    crate::configs::ensure_not_archived(&app, id)?;
+    let (head, old) = app.store.configs().head::<BmcDoc>(id)?;
+    let endpoint_changed = old.endpoint != body.endpoint;
+    let doc = BmcDoc {
+        endpoint: body.endpoint,
+        username: body.username,
+        pin: if endpoint_changed {
+            None
+        } else {
+            old.pin.clone()
+        },
+        profile: trim_opt(body.profile),
+        system_id: trim_opt(body.system_id),
+    };
+    doc.validate()
+        .map_err(|errors| Failure::invalid(errors.iter().map(FieldIssue::from).collect()))?;
+    let author = Authorship {
+        author_id: Some(principal.user.id),
+        comment: if endpoint_changed {
+            "更新 BMC（地址变更，已清除证书指纹）".to_owned()
+        } else {
+            "更新 BMC".to_owned()
+        },
+        at: app.now(),
+    };
+    let expected = body.expected_head.unwrap_or(head.version);
+    let version = app.store.configs().save(id, &doc, expected, &author)?;
+    let password_updated =
+        if let Some(password) = body.password.as_deref().filter(|text| !text.is_empty()) {
+            app.store.secrets().put(id, password)?;
+            true
+        } else {
+            false
+        };
+    app.audit(&principal.actor().record(
+        "bmc.update",
+        &format!("bmc:{id}"),
+        "ok",
+        json!({
+            "endpoint": doc.endpoint,
+            "pin_cleared": endpoint_changed && old.pin.is_some(),
+            "password_updated": password_updated,
+        }),
+    ));
+    app.push(
+        "config.version",
+        json!({ "kind": "bmc", "version": version }),
+    );
+    Ok(Json(
+        json!({ "id": id, "version": version, "document": doc }),
+    ))
+}
+
 /// `GET /bmcs`。
 ///
 /// # Errors

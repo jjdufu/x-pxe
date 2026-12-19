@@ -3,7 +3,8 @@
 use serde_json::json;
 use xpxe_domain::{EventId, NodeState};
 use xpxe_store::{
-    AuditQuery, AuditRecord, EventRecord, LoginAttempt, Role, Scope, TokenGrant, UserPatch,
+    AuditQuery, AuditRecord, EventRecord, LoginAttempt, Role, Scope, StoreError, TokenGrant,
+    UserPatch,
 };
 use xpxe_test_support::{TempDataDir, TestResult, ensure, ensure_eq};
 
@@ -134,5 +135,60 @@ fn audit_and_events() -> TestResult {
         "会话事件",
     )?;
     ensure(store.nodes().outcomes(at(0))?.is_empty(), "尚无结果")?;
+    Ok(())
+}
+
+/// 禁止禁用或降级最后一名未禁用的管理员。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn last_active_admin_is_protected() -> TestResult {
+    let dir = TempDataDir::new()?;
+    let store = open(dir.path())?;
+    let accounts = store.accounts();
+    let admin1 = accounts.create_user("admin1", PASSWORD, Role::Admin, at(0))?;
+    ensure_eq(
+        &accounts.patch_user(
+            admin1.id,
+            UserPatch {
+                role: None,
+                disabled: Some(true),
+            },
+        ),
+        &Err(StoreError::LastAdmin),
+        "唯一活跃管理员不可禁用",
+    )?;
+    ensure_eq(
+        &accounts.patch_user(
+            admin1.id,
+            UserPatch {
+                role: Some(Role::Operator),
+                disabled: None,
+            },
+        ),
+        &Err(StoreError::LastAdmin),
+        "唯一活跃管理员不可降级",
+    )?;
+    let admin2 = accounts.create_user("admin2", PASSWORD, Role::Admin, at(1))?;
+    let _demoted = accounts.patch_user(
+        admin1.id,
+        UserPatch {
+            role: Some(Role::Operator),
+            disabled: None,
+        },
+    )?;
+    ensure_eq(
+        &accounts.patch_user(
+            admin2.id,
+            UserPatch {
+                role: None,
+                disabled: Some(true),
+            },
+        ),
+        &Err(StoreError::LastAdmin),
+        "仅剩一名活跃管理员时不可再禁用",
+    )?;
     Ok(())
 }

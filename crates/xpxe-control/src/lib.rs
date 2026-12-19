@@ -226,6 +226,8 @@ impl From<StoreError> for Failure {
                 "INVALID_CREDENTIALS",
                 "用户名或密码错误",
             ),
+            StoreError::LastAdmin => Self::conflict("LAST_ADMIN", "至少需要保留一名未禁用的管理员"),
+            StoreError::NodeBusy(message) => Self::conflict("NODE_BUSY", message),
             other @ (StoreError::Sqlite(_)
             | StoreError::Io(_)
             | StoreError::MasterKey(_)

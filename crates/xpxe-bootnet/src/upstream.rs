@@ -14,7 +14,9 @@ use hyper_util::rt::TokioExecutor;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
-use xpxe_domain::{DirectiveSnapshot, Heartbeat, HeartbeatRecord, Observation, Sha256Hex};
+use xpxe_domain::{
+    DhcpLease, DirectiveSnapshot, Heartbeat, HeartbeatRecord, LeaseMutation, Observation, Sha256Hex,
+};
 
 use crate::BootnetError;
 use crate::settings::Settings;
@@ -217,6 +219,49 @@ impl ControlClient {
             return Err(status_error("/heartbeat", reply.status));
         }
         decode(&reply.body)
+    }
+
+    /// 读取控制面持久化的全部 DHCP 租约。
+    ///
+    /// # Errors
+    ///
+    /// 网络错误、非 200 或 JSON 非法时返回错误。
+    pub async fn leases(&self) -> Result<Vec<DhcpLease>, BootnetError> {
+        let reply = self
+            .call(
+                Method::GET,
+                "/leases",
+                None,
+                Budget::new(REQUEST_TIMEOUT, JSON_LIMIT),
+            )
+            .await?;
+        if reply.status != StatusCode::OK {
+            return Err(status_error("/leases", reply.status));
+        }
+        decode(&reply.body)
+    }
+
+    /// 持久化单条或全量 DHCP 租约变更。
+    ///
+    /// # Errors
+    ///
+    /// 序列化、网络错误或非 2xx 时返回错误。
+    pub async fn sync_lease(&self, mutation: &LeaseMutation) -> Result<(), BootnetError> {
+        let body = serde_json::to_vec(mutation)
+            .map_err(|error| BootnetError::new("control", format!("序列化 /leases：{error}")))?;
+        let reply = self
+            .call(
+                Method::PUT,
+                "/leases",
+                Some(body),
+                Budget::new(REQUEST_TIMEOUT, JSON_LIMIT),
+            )
+            .await?;
+        if reply.status.is_success() {
+            Ok(())
+        } else {
+            Err(status_error("/leases", reply.status))
+        }
     }
 
     /// POST 一个 JSON 正文。

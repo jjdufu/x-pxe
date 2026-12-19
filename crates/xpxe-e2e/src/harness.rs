@@ -34,6 +34,8 @@ pub struct Launch {
     pub tls: Option<(PathBuf, PathBuf)>,
     /// 只配置证书（应启动失败）。
     pub cert_only: bool,
+    /// `XPXE_BOOTNET_ALLOWED_IFACES` 白名单。
+    pub bootnet_ifaces: Option<String>,
 }
 
 /// 管理端登录态。
@@ -143,6 +145,9 @@ pub fn prepare(dir: &Path, launch: &Launch) -> Outcome<BTreeMap<&'static str, St
         if !launch.cert_only {
             let _key = map.insert("XPXE_TLS_KEY_FILE", key.display().to_string());
         }
+    }
+    if let Some(ifaces) = &launch.bootnet_ifaces {
+        let _ifaces = map.insert("XPXE_BOOTNET_ALLOWED_IFACES", ifaces.clone());
     }
     Ok(map)
 }

@@ -1,7 +1,7 @@
 //! LAN 全链路用例。
 
 use xpxe_e2e::bootnet::Sim;
-use xpxe_e2e::flow::{LanCase, audit_ok, lan_install, register_and_arm, run};
+use xpxe_e2e::flow::{LanCase, lan_install, register_and_arm, run};
 use xpxe_e2e::harness::{Harness, Launch};
 use xpxe_e2e::{Outcome, seed};
 use xpxe_test_support::{ensure, ensure_eq};
@@ -90,6 +90,6 @@ fn http_boot() -> Outcome {
             firmware.body == seed::asset_fixture("ipxe/snponly.efi")?,
             "字节一致",
         )?;
-        audit_ok(&harness, &login).await
+        Ok(())
     })
 }

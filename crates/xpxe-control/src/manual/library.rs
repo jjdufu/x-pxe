@@ -110,12 +110,12 @@ pub(crate) async fn delete(
         let _gone = tokio::fs::remove_file(app.settings.manual_iso_dir().join(sha.as_str())).await;
     }
     let detail = json!({ "sha256": sha.as_str(), "referenced_by": referenced, "extracts_removed": removed.len() });
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "iso.delete",
         &format!("iso:{}", sha.as_str()),
         "ok",
-        detail.clone(),
-    ));
+    );
     app.push("iso.deleted", detail.clone());
     Ok(Json(detail))
 }

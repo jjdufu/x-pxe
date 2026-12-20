@@ -123,7 +123,6 @@ ok_if() { # <名字> <说明> <命令…>：命令成功则 PASS
 finish() { # <id>
   sudo kill "${TCPDUMP}" 2>/dev/null || true; sleep 1
   sudo chown "$(id -un)" "${D}/capture.pcap" 2>/dev/null || true
-  api GET "/audit/export?since=0" > "${D}/audit-export.jsonl" 2>/dev/null || true
   "${COMPOSE[@]}" logs --no-color --since "$((SECONDS - T0 + 5))s" > "${D}/compose.log" 2>&1 || true
   local r=PASS c
   [ "${#CHECKS[@]}" -gt 0 ] || r=FAIL

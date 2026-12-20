@@ -3,8 +3,8 @@
 use xpxe_test_support::{TestResult, ensure, ensure_eq};
 
 use super::{
-    AuditKind, Effect, EventEnvelope, EventId, EventSource, FailReason, NodeEvent, NodeEventKind,
-    NodeRuntime, NodeState, SessionId, Timestamp, Transition, TransitionError, Ttl, apply,
+    Effect, EventEnvelope, EventId, EventSource, FailReason, NodeEvent, NodeEventKind, NodeRuntime,
+    NodeState, SessionId, Timestamp, Transition, TransitionError, Ttl, apply,
 };
 use crate::value::{Hostname, MacAddr};
 
@@ -667,10 +667,7 @@ fn arm_effects() -> TestResult {
     let transition = apply(&idle, &envelope, T0, &Ttl::standard())?;
     ensure(
         transition.effects.contains(&Effect::OpenSession)
-            && transition.effects.contains(&Effect::PublishDirectives)
-            && transition
-                .effects
-                .contains(&Effect::Audit(AuditKind::Armed)),
+            && transition.effects.contains(&Effect::PublishDirectives),
         "武装副作用",
     )?;
     ensure(transition.deadline.is_some(), "Armed 必须有截止时间")?;

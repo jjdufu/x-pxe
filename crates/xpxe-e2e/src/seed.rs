@@ -171,7 +171,6 @@ pub async fn stage_netboot(app: &xpxe_control::app::App, dir: &std::path::Path) 
         user_id: None,
         name: "e2e".to_owned(),
         role: Role::Admin,
-        ip: "127.0.0.1".to_owned(),
     };
     let record = Catalog::new(app.store(), dir).register(
         &asset,

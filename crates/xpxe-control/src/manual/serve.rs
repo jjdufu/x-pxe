@@ -51,7 +51,7 @@ fn observe(app: &App, mac: &str, kind: &str, detail: &serde_json::Value) {
     }
 }
 
-/// 引导端审计操作者。
+/// 引导端操作者。
 fn boot_actor(ip: &str) -> Actor {
     Actor {
         name: "boot".to_owned(),
@@ -59,7 +59,7 @@ fn boot_actor(ip: &str) -> Actor {
     }
 }
 
-/// `/boot/mac/{mac}` 的手动分流：菜单开启且命中时返回链到菜单的脚本（并审计命中）。
+/// `/boot/mac/{mac}` 的手动分流：菜单开启且命中时返回链到菜单的脚本（并记录观测与操作日志）。
 ///
 /// # Errors
 ///
@@ -75,12 +75,12 @@ pub(crate) fn menu_for_mac(
         return Ok(None);
     }
     observe(app, &mac.to_colon(), "manual_menu", &json!({ "ip": ip }));
-    app.audit(&boot_actor(ip).record(
+    app.log_op(
+        &boot_actor(ip),
         "manual.menu_hit",
         &format!("mac:{}", mac.to_colon()),
         "ok",
-        json!({ "known": known }),
-    ));
+    );
     Ok(Some(ipxe(format!(
         "#!ipxe\nchain {}/m/menu.ipxe?mac={}\n",
         app.settings.boot_base.as_str().trim_end_matches('/'),
@@ -193,7 +193,7 @@ struct SelectQuery {
     entry: String,
 }
 
-/// `GET /m/select?mac=&entry=`：记录条目被选择（观测 + 审计），返回空脚本。
+/// `GET /m/select?mac=&entry=`：记录条目被选择（观测 + 操作日志），返回空脚本。
 ///
 /// # Errors
 ///
@@ -214,7 +214,8 @@ async fn select(
         "manual_select",
         &json!({ "ip": ip, "entry": chosen }),
     );
-    app.audit(&boot_actor(&ip).record(
+    app.log_op(
+        &boot_actor(&ip),
         "manual.select",
         &format!("mac:{}", mac.to_colon()),
         if known.is_some() || label == "xpxe-exit" {
@@ -222,8 +223,7 @@ async fn select(
         } else {
             "unknown_entry"
         },
-        json!({ "entry": chosen }),
-    ));
+    );
     Ok(ipxe("#!ipxe\n".to_owned()))
 }
 

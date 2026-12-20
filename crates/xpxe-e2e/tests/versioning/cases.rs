@@ -1,7 +1,7 @@
 //! 并发修改 409、回滚、进行中的会话不受新版本影响。
 
 use serde_json::{Value, json};
-use xpxe_e2e::flow::{audit_ok, register_and_arm, run, session_token};
+use xpxe_e2e::flow::{register_and_arm, run, session_token};
 use xpxe_e2e::harness::{Harness, Launch};
 use xpxe_e2e::{Outcome, seed};
 use xpxe_test_support::{ensure, ensure_eq};
@@ -112,7 +112,7 @@ fn versioning() -> Outcome {
         )?;
         ensure(!text.contains("Europe/Berlin"), "新版本不影响进行中的会话")?;
         rollback_restores(&harness, &login, ids.profile, &original_tz).await?;
-        audit_ok(&harness, &login).await
+        Ok(())
     })
 }
 

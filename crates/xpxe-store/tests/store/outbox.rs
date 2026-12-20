@@ -1,14 +1,14 @@
-//! 原子提交（事件 + 审计 + 发件箱）与发件箱重试。
+//! 原子提交（事件 + 发件箱）与发件箱重试。
 
 use serde_json::json;
 use xpxe_domain::{EventId, NodeState};
-use xpxe_store::{AuditRecord, Commit, EventInsert, EventRecord, OutboxItem};
+use xpxe_store::{Commit, EventInsert, EventRecord, OutboxItem};
 use xpxe_test_support::{TempDataDir, TestResult, ensure, ensure_eq};
 
 use crate::install::armed;
 use crate::support::{at, open};
 
-/// 提交一次写入事件、审计与副作用；重复提交不再写；发件箱可延期与完成。
+/// 提交一次写入事件与副作用；重复提交不再写；发件箱可延期与完成。
 ///
 /// # Errors
 ///
@@ -31,14 +31,6 @@ fn commit_is_atomic_and_outbox_retries() -> TestResult {
             active_session_id: Some(issued.session.clone()),
             payload: json!({}),
         },
-        audit: vec![AuditRecord {
-            actor: "admin".to_owned(),
-            ip: "127.0.0.1".to_owned(),
-            action: "node.arm".to_owned(),
-            target: format!("node:{node_id}"),
-            outcome: "ok".to_owned(),
-            detail: json!({}),
-        }],
         outbox: vec![OutboxItem {
             node_id,
             session_id: Some(issued.session),
@@ -58,7 +50,6 @@ fn commit_is_atomic_and_outbox_retries() -> TestResult {
         &EventInsert::Duplicate,
         "重复提交",
     )?;
-    ensure_eq(&store.audit().verify()?.checked, &1, "只有一条审计")?;
     let outbox = store.outbox();
     let due = outbox.due(at(5), 10)?;
     ensure_eq(&due.len(), &1, "一条副作用")?;

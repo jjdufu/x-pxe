@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use xpxe_e2e::flow::{audit_ok, installer_event, register_and_arm, run, session_token};
+use xpxe_e2e::flow::{installer_event, register_and_arm, run, session_token};
 use xpxe_e2e::harness::{Harness, Launch, Login};
 use xpxe_e2e::{Outcome, seed};
 use xpxe_test_support::{ensure, ensure_eq};
@@ -191,6 +191,6 @@ fn redfish() -> Outcome {
             rejected.text().contains("redfish_requires_uefi"),
             &rejected.text(),
         )?;
-        audit_ok(&harness, &login).await
+        Ok(())
     })
 }

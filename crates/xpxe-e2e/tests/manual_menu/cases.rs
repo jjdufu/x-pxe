@@ -1,8 +1,8 @@
 //! 菜单关闭时 `/m/*` 404；分块上传与识别；开启后命中 MAC 得到菜单；`sanboot`/`kernel_initrd` 渲染；
-//! Range 读取；嵌入 ISO 的 initrd；Armed 节点仍走状态机通道；选择回调与审计；删除 ISO 后条目不可用。
+//! Range 读取；嵌入 ISO 的 initrd；Armed 节点仍走状态机通道；选择回调与观测；删除 ISO 后条目不可用。
 
 use serde_json::{Value, json};
-use xpxe_e2e::flow::{audit_ok, register_and_arm, run};
+use xpxe_e2e::flow::{register_and_arm, run};
 use xpxe_e2e::harness::{Harness, Launch, Login};
 use xpxe_e2e::http::{Call, Reply, send};
 use xpxe_e2e::isofix::{FixtureFile, build};
@@ -398,27 +398,24 @@ async fn delete_and_close(harness: &Harness, login: &Login, sha: &str, menu_id: 
     Ok(())
 }
 
-/// 审计链包含上传、菜单版本变更、命中与选择记录，且校验通过。
+/// 引导网络观测包含手动菜单命中与选择记录。
 ///
 /// # Errors
 ///
 /// 断言失败时返回错误。
-async fn audited(harness: &Harness, login: &Login) -> Outcome {
-    let audit = harness
-        .ok("GET", "/api/v1/audit?limit=500", login, None)
-        .await?
-        .to_string();
-    for action in [
-        "iso.upload",
-        "config.create",
-        "config.save",
-        "manual.menu_hit",
-        "manual.select",
-        "iso.delete",
-    ] {
-        ensure(audit.contains(action), &format!("审计含 {action}"))?;
+async fn observed(harness: &Harness, login: &Login) -> Outcome {
+    let reply = harness
+        .ok("GET", "/api/v1/bootnet/observations", login, None)
+        .await?;
+    let rows = reply.as_array().ok_or("观测返回数组")?;
+    for kind in ["manual_menu", "manual_select"] {
+        let matched = rows.iter().any(|item| {
+            item.get("mac").and_then(Value::as_str) == Some(MAC)
+                && item.get("kind").and_then(Value::as_str) == Some(kind)
+        });
+        ensure(matched, &format!("观测含 {MAC} {kind}：{reply}"))?;
     }
-    audit_ok(harness, login).await
+    Ok(())
 }
 
 /// 手动引导菜单端到端。
@@ -464,6 +461,6 @@ fn manual_menu() -> Outcome {
             "Armed 节点始终走状态机通道",
         )?;
         delete_and_close(&harness, &login, &sha, menu_id).await?;
-        audited(&harness, &login).await
+        observed(&harness, &login).await
     })
 }

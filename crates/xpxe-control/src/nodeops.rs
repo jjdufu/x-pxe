@@ -84,12 +84,12 @@ pub(crate) async fn update(
         app.store
             .configs()
             .save(row.spec_object_id, &doc, body.expected_head, &author)?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "node.update",
         &format!("node:{id}"),
         "ok",
-        json!(version),
-    ));
+    );
     app.push(
         "config.version",
         json!({ "kind": "node_spec", "version": version }),

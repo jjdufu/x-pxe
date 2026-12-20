@@ -1,4 +1,4 @@
-//! 命令行：`serve`、`healthcheck`、`audit verify|export --since`、`rotate-master-key`、`backup`、`version`。
+//! 命令行：`serve`、`healthcheck`、`rotate-master-key`、`backup`、`version`。
 //! 运维子命令不依赖监听配置，只读 `XPXE_DATA_DIR` 与 `XPXE_MASTER_KEY_FILE`。
 
 use std::io::Write as _;
@@ -6,11 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
-use xpxe_domain::Timestamp;
 use xpxe_store::{MasterKey, Store};
 
 use crate::app::{App, Options};
@@ -18,8 +15,8 @@ use crate::server;
 use crate::settings::Settings;
 
 /// 用法说明。
-const USAGE: &str = "用法：xpxe-control <serve | healthcheck | audit verify | audit export --since <RFC3339|unix秒> \
-| rotate-master-key --old-file <旧> --new-file <新> | backup --out <文件> | version>";
+const USAGE: &str = "用法：xpxe-control <serve | healthcheck | rotate-master-key --old-file <旧> --new-file <新> \
+| backup --out <文件> | version>";
 
 /// 解析出的命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,13 +25,6 @@ pub enum Command {
     Serve,
     /// 探活（容器 HEALTHCHECK）。
     Healthcheck,
-    /// 校验审计哈希链。
-    AuditVerify,
-    /// 导出审计 JSONL。
-    AuditExport {
-        /// 起始时间。
-        since: Timestamp,
-    },
     /// 轮换主密钥。
     Rotate {
         /// 旧密钥文件。
@@ -59,22 +49,6 @@ fn flag(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
-/// 解析时间：RFC 3339 或 Unix 秒。
-///
-/// # Errors
-///
-/// 两种格式都不符时返回说明。
-pub fn parse_since(raw: &str) -> Result<Timestamp, String> {
-    if let Ok(secs) = raw.parse::<u64>() {
-        return Ok(Timestamp::from_unix_seconds(secs));
-    }
-    let parsed = OffsetDateTime::parse(raw, &Rfc3339)
-        .map_err(|error| format!("--since 无法解析：{error}"))?;
-    u64::try_from(parsed.unix_timestamp())
-        .map(Timestamp::from_unix_seconds)
-        .map_err(|_negative| "--since 早于 1970".to_owned())
-}
-
 /// 解析参数（不含程序名）。
 ///
 /// # Errors
@@ -86,10 +60,6 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     match words.as_slice() {
         ["serve", ..] => Ok(Command::Serve),
         ["healthcheck", ..] => Ok(Command::Healthcheck),
-        ["audit", "verify", ..] => Ok(Command::AuditVerify),
-        ["audit", "export", ..] => Ok(Command::AuditExport {
-            since: parse_since(&need("--since")?)?,
-        }),
         ["rotate-master-key", ..] => Ok(Command::Rotate {
             old: PathBuf::from(need("--old-file")?),
             new: PathBuf::from(need("--new-file")?),
@@ -237,29 +207,6 @@ pub async fn run(command: Command) -> Result<(), String> {
     match command {
         Command::Serve => serve().await,
         Command::Healthcheck => healthcheck().await,
-        Command::AuditVerify => {
-            let report = open_store()?
-                .audit()
-                .verify()
-                .map_err(|error| error.to_string())?;
-            report.first_broken.map_or_else(
-                || say(&format!("审计链完整：{} 条", report.checked)),
-                |id| {
-                    Err(format!(
-                        "审计链在第 {id} 条断开（已检查 {} 条）",
-                        report.checked
-                    ))
-                },
-            )
-        }
-        Command::AuditExport { since } => {
-            let mut out = std::io::stdout().lock();
-            let _rows = open_store()?
-                .audit()
-                .export_since(since, &mut out)
-                .map_err(|error| error.to_string())?;
-            out.flush().map_err(|error| error.to_string())
-        }
         Command::Rotate { old, new } => rotate(&old, &new),
         Command::Backup { out } => {
             open_store()?

@@ -6,8 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use xpxe_domain::{ConfigKind, Timestamp};
 use xpxe_store::{
-    AssetRecord, AssetSource, AssetStage, AuditRecord, Authorship, NewAsset, Role, Store,
-    StoreError, VersionRef,
+    AssetRecord, AssetSource, AssetStage, Authorship, NewAsset, Role, Store, StoreError, VersionRef,
 };
 
 use crate::error::{AssetsError, AssetsResult, fail};
@@ -25,8 +24,6 @@ pub struct Actor {
     pub name: String,
     /// 角色。
     pub role: Role,
-    /// 来源 IP。
-    pub ip: String,
 }
 
 /// 一次操作的上下文：操作者与时间。
@@ -45,19 +42,6 @@ pub struct CanaryRun {
     pub node_id: i64,
     /// 会话 ID。
     pub session_id: String,
-}
-
-/// 一条审计事件。
-#[derive(Debug, Clone, PartialEq)]
-struct Event<'text> {
-    /// 动作。
-    action: &'text str,
-    /// 目标。
-    target: String,
-    /// 结果。
-    outcome: &'text str,
-    /// 详情。
-    detail: Value,
 }
 
 /// 校验通过、待登记的资产。
@@ -103,7 +87,7 @@ impl<'store> Catalog<'store> {
         self.dir.join(sha256)
     }
 
-    /// 登记已校验资产（阶段 `verified`）并写审计。
+    /// 登记已校验资产（阶段 `verified`）。
     ///
     /// # Errors
     ///
@@ -127,44 +111,7 @@ impl<'store> Catalog<'store> {
         assets
             .set_stage(id, AssetStage::Verified, None)
             .map_err(|error| store_error(&error))?;
-        self.audit(
-            op,
-            Event {
-                action: "asset.verified",
-                target: format!("asset:{id}"),
-                outcome: "ok",
-                detail: json!({
-                    "kind": asset.kind, "sha256": asset.sha256, "source": asset.source,
-                    "source_url": asset.source_url,
-                }),
-            },
-        )?;
         assets.get(id).map_err(|error| store_error(&error))
-    }
-
-    /// 记录校验失败（文件已删除，只留审计记录与原因）。
-    ///
-    /// # Errors
-    ///
-    /// 写审计失败时返回错误。
-    pub fn record_failure(
-        self,
-        kind: AssetKind,
-        source_url: Option<&str>,
-        error: &AssetsError,
-        op: Operation<'_>,
-    ) -> AssetsResult<()> {
-        self.audit(
-            op,
-            Event {
-                action: "asset.verify_failed",
-                target: kind.as_str().to_owned(),
-                outcome: "error",
-                detail: json!({
-                    "source_url": source_url, "code": error.code(), "reason": error.message(),
-                }),
-            },
-        )
     }
 
     /// 当前频道头版本与内容；尚未创建时返回空频道。
@@ -211,24 +158,15 @@ impl<'store> Catalog<'store> {
             "node_id": run.node_id, "session_id": run.session_id, "at": op.now.unix_seconds(),
         });
         if let Some(map) = verify.as_object_mut() {
-            let _previous = map.insert("canary".to_owned(), canary.clone());
+            let _previous = map.insert("canary".to_owned(), canary);
         }
         self.store
             .assets()
             .set_stage(asset_id, AssetStage::CanaryPassed, Some(&verify))
-            .map_err(|error| store_error(&error))?;
-        self.audit(
-            op,
-            Event {
-                action: "asset.canary_passed",
-                target: format!("asset:{asset_id}"),
-                outcome: "ok",
-                detail: canary,
-            },
-        )
+            .map_err(|error| store_error(&error))
     }
 
-    /// 激活：仅 admin；资产须为 `canary_passed`，或附带跳过金丝雀的书面理由（写审计）。
+    /// 激活：仅 admin；资产须为 `canary_passed`，或附带跳过金丝雀的书面理由。
     ///
     /// # Errors
     ///
@@ -241,15 +179,6 @@ impl<'store> Catalog<'store> {
         op: Operation<'_>,
     ) -> AssetsResult<VersionRef> {
         if op.actor.role != Role::Admin {
-            self.audit(
-                op,
-                Event {
-                    action: "asset.activate",
-                    target: format!("asset:{asset_id}"),
-                    outcome: "denied",
-                    detail: json!({ "kind": kind }),
-                },
-            )?;
             return Err(fail("forbidden", "只有 admin 可以激活资产"));
         }
         let record = self
@@ -264,27 +193,14 @@ impl<'store> Catalog<'store> {
         let (head, mut doc) = self.channels()?;
         let entry = ChannelEntry {
             asset_id,
-            sha256: record.meta.sha256.clone(),
+            sha256: record.meta.sha256,
         };
         let _previous = doc.channels.insert(kind, entry);
         let comment = reason.map_or_else(
             || format!("激活 {kind} → 资产 {asset_id}"),
             |text| format!("激活 {kind} → 资产 {asset_id}（跳过金丝雀：{text}）"),
         );
-        let version = self.save(head.as_ref(), &doc, &comment, op)?;
-        self.audit(
-            op,
-            Event {
-                action: "asset.activate",
-                target: format!("asset:{asset_id}"),
-                outcome: "ok",
-                detail: json!({
-                    "kind": kind, "sha256": record.meta.sha256, "version": version.version,
-                    "skip_canary_reason": reason,
-                }),
-            },
-        )?;
-        Ok(version)
+        self.save(head.as_ref(), &doc, &comment, op)
     }
 
     /// 按种类回滚：把该种类恢复为版本链中上一个不同的值，生成新版本。
@@ -299,27 +215,15 @@ impl<'store> Catalog<'store> {
         let (head, mut doc) = self.channels()?;
         let head_ref = head.ok_or_else(|| fail("no_history", "资产频道尚无版本"))?;
         let target = self.previous_value(&head_ref, kind, doc.channels.get(&kind))?;
-        let comment = if let Some(entry) = &target {
-            let _replaced = doc.channels.insert(kind, entry.clone());
-            format!("回滚 {kind} → 资产 {}", entry.asset_id)
+        let comment = if let Some(entry) = target {
+            let asset_id = entry.asset_id;
+            let _replaced = doc.channels.insert(kind, entry);
+            format!("回滚 {kind} → 资产 {asset_id}")
         } else {
             let _removed = doc.channels.remove(&kind);
             format!("回滚 {kind} → 未激活")
         };
-        let version = self.save(Some(&head_ref), &doc, &comment, op)?;
-        self.audit(
-            op,
-            Event {
-                action: "asset.rollback",
-                target: kind.as_str().to_owned(),
-                outcome: "ok",
-                detail: json!({
-                    "version": version.version,
-                    "asset_id": target.map(|entry| entry.asset_id),
-                }),
-            },
-        )?;
-        Ok(version)
+        self.save(Some(&head_ref), &doc, &comment, op)
     }
 
     /// 在版本链中向前查找该种类上一个不同的值。
@@ -362,15 +266,6 @@ impl<'store> Catalog<'store> {
     /// 权限不足（`forbidden`）、被引用（`in_use`）、不存在或删除失败时返回错误。
     pub fn delete(self, asset_id: i64, op: Operation<'_>) -> AssetsResult<()> {
         if op.actor.role != Role::Admin {
-            self.audit(
-                op,
-                Event {
-                    action: "asset.delete",
-                    target: format!("asset:{asset_id}"),
-                    outcome: "denied",
-                    detail: json!({}),
-                },
-            )?;
             return Err(fail("forbidden", "只有 admin 可以删除资产"));
         }
         let record = self
@@ -388,16 +283,7 @@ impl<'store> Catalog<'store> {
         self.store
             .assets()
             .delete(asset_id)
-            .map_err(|error| store_error(&error))?;
-        self.audit(
-            op,
-            Event {
-                action: "asset.delete",
-                target: format!("asset:{asset_id}"),
-                outcome: "ok",
-                detail: json!({ "kind": record.meta.kind, "sha256": record.meta.sha256 }),
-            },
-        )
+            .map_err(|error| store_error(&error))
     }
 
     /// 清理不再被其他资产记录共享的落盘文件。
@@ -498,27 +384,6 @@ impl<'store> Catalog<'store> {
             |current| configs.save(current.object_id, doc, current.version, &meta),
         )
         .map_err(|error| store_error(&error))
-    }
-
-    /// 写审计。
-    ///
-    /// # Errors
-    ///
-    /// 写入失败时返回错误。
-    fn audit(self, op: Operation<'_>, event: Event<'_>) -> AssetsResult<()> {
-        let record = AuditRecord {
-            actor: op.actor.name.clone(),
-            ip: op.actor.ip.clone(),
-            action: event.action.to_owned(),
-            target: event.target,
-            outcome: event.outcome.to_owned(),
-            detail: event.detail,
-        };
-        self.store
-            .audit()
-            .append(&record, op.now)
-            .map(|_id| ())
-            .map_err(|error| store_error(&error))
     }
 }
 

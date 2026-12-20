@@ -34,7 +34,6 @@ fn catalog_actor(principal: &Principal) -> xpxe_assets::Actor {
         user_id: Some(principal.user.id),
         name: principal.user.username.clone(),
         role: principal.role,
-        ip: principal.ip.clone(),
     }
 }
 
@@ -319,12 +318,12 @@ pub(crate) async fn verify(
     let bytes = tokio::fs::read(&path).await.map_err(crate::internal)?;
     let actual = xpxe_render::init::sha256_hex(&bytes);
     let intact = actual == record.meta.sha256;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "asset.verify",
         &format!("asset:{id}"),
         if intact { "ok" } else { "error" },
-        json!({ "expected": record.meta.sha256, "actual": actual }),
-    ));
+    );
     Ok(Json(
         json!({ "id": id, "intact": intact, "sha256": actual, "size": bytes.len() }),
     ))

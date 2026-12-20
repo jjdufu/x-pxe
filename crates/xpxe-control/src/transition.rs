@@ -1,15 +1,15 @@
 //! 统一的状态转换路径：管理员、安装器、agent 与定时器事件都经此提交。
 //!
-//! 读取持久化运行态 → `apply` → 同一事务写事件、运行态、审计与发件箱 → 推送并唤醒 worker。
+//! 读取持久化运行态 → `apply` → 同一事务写事件、运行态与发件箱 → 推送、记操作日志并唤醒 worker。
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 use xpxe_domain::{
-    AuditKind, Effect, EventEnvelope, EventId, Hostname, MacAddr, NodeRuntime, NodeState,
+    Effect, EventEnvelope, EventId, Hostname, MacAddr, NodeRuntime, NodeState,
     Outcome as SessionOutcome, Persisted, Timeouts, Ttl, apply,
 };
-use xpxe_store::{AuditRecord, Commit, EventInsert, EventRecord, NodeRow, OutboxItem};
+use xpxe_store::{Commit, EventInsert, EventRecord, NodeRow, OutboxItem};
 
 use crate::app::App;
 use crate::auth::Actor;
@@ -23,7 +23,7 @@ pub(crate) struct Incoming {
     pub(crate) node_id: i64,
     /// 事件信封。
     pub(crate) envelope: EventEnvelope,
-    /// 审计操作者。
+    /// 操作者。
     pub(crate) actor: Actor,
     /// 附加数据（写入节点事件）。
     pub(crate) payload: Value,
@@ -85,20 +85,6 @@ pub(crate) fn fresh_id(app: &App, prefix: &str, node_id: i64) -> Outcome<EventId
 /// 事件 ID 序号。
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// 审计动作名。
-const fn audit_action(kind: AuditKind) -> &'static str {
-    match kind {
-        AuditKind::Armed => "node.armed",
-        AuditKind::Disarmed => "node.disarmed",
-        AuditKind::InstallStarted => "node.install_started",
-        AuditKind::InstallFinished => "node.install_finished",
-        AuditKind::AgentStarted => "node.agent_started",
-        AuditKind::Ready => "node.ready",
-        AuditKind::Failed => "node.failed",
-        AuditKind::Reset => "node.reset",
-    }
-}
-
 /// 会话结局名。
 pub(crate) const fn outcome_name(outcome: SessionOutcome) -> &'static str {
     match outcome {
@@ -109,14 +95,8 @@ pub(crate) const fn outcome_name(outcome: SessionOutcome) -> &'static str {
     }
 }
 
-/// 把副作用拆成审计与发件箱条目。
-fn split_effects(
-    incoming: &Incoming,
-    row: &NodeRow,
-    effects: &[Effect],
-) -> (Vec<AuditRecord>, Vec<OutboxItem>) {
-    let target = format!("node:{}", row.id);
-    let mut audit = Vec::new();
+/// 把副作用拆成发件箱条目。
+fn split_effects(row: &NodeRow, effects: &[Effect]) -> Vec<OutboxItem> {
     let mut outbox = Vec::new();
     let item = |effect: &str, payload: Value| OutboxItem {
         node_id: row.id,
@@ -126,21 +106,18 @@ fn split_effects(
     };
     for effect in effects {
         match effect {
-            Effect::Audit(kind) => audit.push(incoming.actor.record(
-                audit_action(*kind),
-                &target,
-                "ok",
-                json!({ "event": incoming.envelope.event.kind().as_str(), "hostname": row.hostname }),
-            )),
             Effect::PublishDirectives => outbox.push(item("publish_directives", json!({}))),
             Effect::EjectMedia => outbox.push(item("eject_media", json!({}))),
             Effect::CloseSession(outcome) => {
-                outbox.push(item("close_session", json!({ "outcome": outcome_name(*outcome) })));
+                outbox.push(item(
+                    "close_session",
+                    json!({ "outcome": outcome_name(*outcome) }),
+                ));
             }
             Effect::OpenSession => {}
         }
     }
-    (audit, outbox)
+    outbox
 }
 
 /// 事件是否已处理过（按 `event_id` 查最近事件）。
@@ -175,7 +152,7 @@ pub(crate) fn deliver(app: &App, incoming: &Incoming) -> Outcome<Delivered> {
     let now = app.now();
     let transition = apply(&runtime, &incoming.envelope, now, &current_ttl(app)?)?;
     let next = runtime.commit(&incoming.envelope, now, &transition);
-    let (audit, outbox) = split_effects(incoming, &row, &transition.effects);
+    let outbox = split_effects(&row, &transition.effects);
     let change = Commit {
         event: EventRecord {
             event_id: incoming.envelope.id.clone(),
@@ -193,12 +170,17 @@ pub(crate) fn deliver(app: &App, incoming: &Incoming) -> Outcome<Delivered> {
             active_session_id: next.session().cloned(),
             payload: incoming.payload.clone(),
         },
-        audit,
         outbox,
     };
     let inserted = app.store.nodes().commit(row.id, &change)?;
     let duplicate = matches!(inserted, EventInsert::Duplicate);
     if !duplicate {
+        app.log_op(
+            &incoming.actor,
+            &format!("node.{}", change.event.kind),
+            &format!("node:{}", row.id),
+            "ok",
+        );
         app.push(
             "node.state",
             json!({

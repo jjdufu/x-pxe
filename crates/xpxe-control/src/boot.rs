@@ -58,12 +58,12 @@ fn note_hit(app: &App, node_id: i64, session: &str, ip: &str) {
         name: "boot".to_owned(),
         ip: ip.to_owned(),
     };
-    app.audit(&actor.record(
+    app.log_op(
+        &actor,
         "boot.second_ip",
         &format!("node:{node_id}"),
         "warning",
-        json!({ "message": message }),
-    ));
+    );
     app.push(
         "node.alert",
         json!({ "node_id": node_id, "message": message }),

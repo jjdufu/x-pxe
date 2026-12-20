@@ -1,10 +1,10 @@
-//! 资产生命周期：未过金丝雀激活被拒；跳过金丝雀需理由并写审计；回滚；被引用资产不可删除。
+//! 资产生命周期：未过金丝雀激活被拒；跳过金丝雀需理由；回滚；被引用资产不可删除。
 
 use std::time::Duration;
 
 use serde_json::json;
 use xpxe_assets::{Actor, AssetKind, CanaryRun, Catalog, Operation, VerifiedAsset};
-use xpxe_domain::{Hostname, MacAddr, Timeouts, Timestamp, Ttl};
+use xpxe_domain::{Hostname, MacAddr, Timeouts, Ttl};
 use xpxe_store::{
     AssetSource, AssetStage, Authorship, MasterKey, NewNode, Pinned, Role, SessionRequest, Store,
 };
@@ -18,7 +18,6 @@ fn actor(role: Role) -> Actor {
         user_id: None,
         name: format!("{}-user", role.as_str()),
         role,
-        ip: "127.0.0.1".to_owned(),
     }
 }
 
@@ -103,14 +102,6 @@ fn activation_rollback_delete() -> TestResult {
     )?;
     let v2 = catalog.activate(AssetKind::IpxeEfiX64, second.id, None, op)?;
     ensure(v2.version > v1.version, "new version")?;
-
-    let mut export = Vec::new();
-    let _rows = store
-        .audit()
-        .export_since(Timestamp::from_unix_seconds(0), &mut export)?;
-    let audit = String::from_utf8(export)?;
-    ensure(audit.contains("实验室首次导入"), "skip reason audited")?;
-    ensure(audit.contains("\"denied\""), "denial audited")?;
 
     ensure_eq(
         &code(&catalog.delete(second.id, op)),
@@ -212,13 +203,13 @@ fn pinned_assets_are_protected() -> TestResult {
     Ok(())
 }
 
-/// 资产删除仅允许 admin；viewer/operator 被拒并记录 `asset.delete` `denied` 审计。
+/// 资产删除仅允许 admin；viewer/operator 被拒且不删除资产与文件。
 ///
 /// # Errors
 ///
 /// 断言失败时返回错误。
 #[test]
-fn delete_requires_admin_and_audits_denial() -> TestResult {
+fn delete_requires_admin() -> TestResult {
     let data = TempDataDir::new()?;
     let store = Store::open(data.path(), MasterKey::from_bytes([5; 32]))?;
     let assets_dir = data.path().join("assets");
@@ -244,15 +235,5 @@ fn delete_requires_admin_and_audits_denial() -> TestResult {
     }
     ensure(catalog.path_of(&asset.meta.sha256).exists(), "文件未被删除")?;
     ensure(store.assets().get(asset.id).is_ok(), "资产记录仍存在")?;
-
-    let mut export = Vec::new();
-    let _rows = store
-        .audit()
-        .export_since(Timestamp::from_unix_seconds(0), &mut export)?;
-    let audit = String::from_utf8(export)?;
-    ensure(
-        audit.contains("\"action\":\"asset.delete\"") && audit.contains("\"outcome\":\"denied\""),
-        "拒绝删除写入审计",
-    )?;
     Ok(())
 }

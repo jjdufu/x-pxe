@@ -135,19 +135,6 @@ async fn bootnet_leases(
     })))
 }
 
-/// `GET /audit/verify`。
-///
-/// # Errors
-///
-/// 读取失败时返回错误。
-async fn audit_verify(State(app): State<Arc<App>>, principal: Principal) -> Outcome<Json<Value>> {
-    principal.require(xpxe_store::Role::Admin)?;
-    let report = app.store.audit().verify()?;
-    Ok(Json(
-        json!({ "checked": report.checked, "first_broken": report.first_broken }),
-    ))
-}
-
 /// `GET /system/info`：只读展示静态配置。
 async fn system_info(State(app): State<Arc<App>>, _principal: Principal) -> Json<Value> {
     let settings = &app.settings;
@@ -183,12 +170,7 @@ async fn bootnet_scan(State(app): State<Arc<App>>, principal: Principal) -> Outc
         volatile.probe_nonce
     };
     app.bump_directives();
-    app.audit(&principal.actor().record(
-        "bootnet.scan",
-        "bootnet",
-        "ok",
-        json!({ "nonce": nonce }),
-    ));
+    app.log_op(&principal.actor(), "bootnet.scan", "bootnet", "ok");
     Ok(Json(json!({ "probe_nonce": nonce })))
 }
 
@@ -199,7 +181,7 @@ struct AcknowledgeBody {
     servers: Vec<std::net::Ipv4Addr>,
 }
 
-/// `POST /bootnet/acknowledge`（仅 admin）：确认现网冲突后继续应答（写审计）。
+/// `POST /bootnet/acknowledge`（仅 admin）：确认现网冲突后继续应答。
 ///
 /// # Errors
 ///
@@ -212,12 +194,12 @@ async fn bootnet_acknowledge(
     principal.require(xpxe_store::Role::Admin)?;
     app.volatile().acknowledged.clone_from(&body.servers);
     app.bump_directives();
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "bootnet.acknowledge_conflict",
         "bootnet",
         "ok",
-        json!({ "servers": body.servers }),
-    ));
+    );
     Ok(Json(json!({ "acknowledged": body.servers })))
 }
 
@@ -315,9 +297,6 @@ fn api() -> Router<Arc<App>> {
         .route("/bootnet/scan", post(bootnet_scan))
         .route("/bootnet/acknowledge", post(bootnet_acknowledge))
         .route("/bootnet/snippets", get(preview::snippets))
-        .route("/audit", get(views::audit_list))
-        .route("/audit/export", get(views::audit_export))
-        .route("/audit/verify", get(audit_verify))
         .route("/system/info", get(system_info))
         .route("/events/stream", get(stream_events))
 }

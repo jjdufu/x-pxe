@@ -11,7 +11,7 @@ use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use xpxe_domain::Timestamp;
-use xpxe_store::{AuditRecord, LoginAttempt, Role, Scope, TokenGrant, User};
+use xpxe_store::{LoginAttempt, Role, Scope, TokenGrant, User};
 
 use crate::app::App;
 use crate::{Failure, Outcome, internal};
@@ -27,7 +27,7 @@ pub(crate) const CSRF_HEADER: &str = "x-csrf-token";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Peer(pub(crate) SocketAddr);
 
-/// 审计中的操作者。
+/// 操作日志中的操作者。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Actor {
     /// 名称（用户名、`system`、`installer`…）。
@@ -42,24 +42,6 @@ impl Actor {
         Self {
             name: "system".to_owned(),
             ip: String::new(),
-        }
-    }
-
-    /// 生成审计记录。
-    pub(crate) fn record(
-        &self,
-        action: &str,
-        target: &str,
-        outcome: &str,
-        detail: Value,
-    ) -> AuditRecord {
-        AuditRecord {
-            actor: self.name.clone(),
-            ip: self.ip.clone(),
-            action: action.to_owned(),
-            target: target.to_owned(),
-            outcome: outcome.to_owned(),
-            detail,
         }
     }
 }
@@ -128,7 +110,7 @@ impl Principal {
         }
     }
 
-    /// 审计操作者。
+    /// 操作者。
     pub(crate) fn actor(&self) -> Actor {
         Actor {
             name: self.user.username.clone(),
@@ -388,7 +370,7 @@ pub(crate) async fn login(
             .map_err(internal)?;
     match result {
         Ok((user, session)) => {
-            app.audit(&actor.record("auth.login", &format!("user:{}", user.id), "ok", json!({})));
+            app.log_op(&actor, "auth.login", &format!("user:{}", user.id), "ok");
             let cookie = session_cookie(&app, &session.session_id, false)?;
             let csrf = csrf_cookie(&app, &session.csrf_token, false)?;
             let reply = json!({ "user": user_json(&user), "csrf_token": session.csrf_token });
@@ -396,12 +378,7 @@ pub(crate) async fn login(
             Ok((cookies, Json(reply)).into_response())
         }
         Err(error) => {
-            app.audit(&actor.record(
-                "auth.login",
-                "user",
-                "denied",
-                json!({ "reason": error.to_string() }),
-            ));
+            app.log_op(&actor, "auth.login", "user", "denied");
             let failure = Failure::from(error.clone());
             if let xpxe_store::StoreError::Throttled { retry_after } = error {
                 let value = HeaderValue::from(retry_after);
@@ -421,12 +398,12 @@ pub(crate) async fn logout(State(app): State<Arc<App>>, principal: Principal) ->
     if let Some(id) = &principal.session {
         let _removed = app.store.accounts().logout(id)?;
     }
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "auth.logout",
         &format!("user:{}", principal.user.id),
         "ok",
-        json!({}),
-    ));
+    );
     let cookie = session_cookie(&app, "", true)?;
     let csrf = csrf_cookie(&app, "", true)?;
     let cookies = AppendHeaders([(header::SET_COOKIE, cookie), (header::SET_COOKIE, csrf)]);
@@ -471,12 +448,12 @@ pub(crate) async fn change_password(
     })
     .await
     .map_err(internal)??;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "auth.password",
         &format!("user:{user_id}"),
         "ok",
-        json!({}),
-    ));
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -526,12 +503,12 @@ pub(crate) async fn issue_token(
         .store
         .accounts()
         .issue_api_token(principal.user.id, &grant, now)?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "token.issue",
         &format!("token:{id}"),
         "ok",
-        json!({ "name": grant.name }),
-    ));
+    );
     Ok(Json(
         json!({ "id": id, "token": token, "expires_at": grant.expires_at }),
     ))
@@ -555,10 +532,11 @@ pub(crate) async fn revoke_token(
     {
         return Err(Failure::not_found("令牌不存在"));
     }
-    app.audit(
-        &principal
-            .actor()
-            .record("token.revoke", &format!("token:{id}"), "ok", json!({})),
+    app.log_op(
+        &principal.actor(),
+        "token.revoke",
+        &format!("token:{id}"),
+        "ok",
     );
     Ok(StatusCode::NO_CONTENT)
 }
@@ -596,11 +574,11 @@ pub(crate) async fn create_user(
     })
     .await
     .map_err(internal)??;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "user.create",
         &format!("user:{}", user.id),
         "ok",
-        json!({ "role": role }),
-    ));
+    );
     Ok(Json(user_json(&user)))
 }

@@ -461,8 +461,6 @@ pub enum Effect {
     PublishDirectives,
     /// 弹出 Redfish 虚拟介质。
     EjectMedia,
-    /// 写审计。
-    Audit(AuditKind),
 }
 
 /// 会话关闭时的结局。
@@ -487,27 +485,6 @@ pub enum FailReason {
     Agent,
     /// 超时。
     Timeout,
-}
-
-/// 审计种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AuditKind {
-    /// 武装。
-    Armed,
-    /// 解除武装或武装超时。
-    Disarmed,
-    /// 安装开始。
-    InstallStarted,
-    /// 安装结束。
-    InstallFinished,
-    /// 初始化开始。
-    AgentStarted,
-    /// 节点就绪。
-    Ready,
-    /// 失败。
-    Failed,
-    /// 复位。
-    Reset,
 }
 
 /// 转换被拒绝且状态不变。
@@ -831,11 +808,7 @@ fn arm(
         NodeState::Armed,
         now,
         ttl,
-        vec![
-            Effect::OpenSession,
-            Effect::PublishDirectives,
-            Effect::Audit(AuditKind::Armed),
-        ],
+        vec![Effect::OpenSession, Effect::PublishDirectives],
     ))
 }
 
@@ -881,11 +854,7 @@ fn rearm(
         NodeState::Armed,
         now,
         ttl,
-        vec![
-            Effect::OpenSession,
-            Effect::PublishDirectives,
-            Effect::Audit(AuditKind::Armed),
-        ],
+        vec![Effect::OpenSession, Effect::PublishDirectives],
     ))
 }
 
@@ -896,12 +865,7 @@ fn rearm(
 /// 失败时返回对应错误。
 fn reset(current: &NodeRuntime, now: Timestamp) -> Result<Transition, TransitionError> {
     require_state(current, NodeState::Failed, NodeEventKind::Reset)?;
-    Ok(enter(
-        NodeState::Idle,
-        now,
-        &Ttl::standard(),
-        vec![Effect::Audit(AuditKind::Reset)],
-    ))
+    Ok(enter(NodeState::Idle, now, &Ttl::standard(), Vec::new()))
 }
 
 /// `Armed → Installing`。
@@ -920,11 +884,7 @@ fn installer_started(
         now,
         ttl,
         // 安装器已从 ISO 启动并载入内存，Redfish 虚拟介质此时即可弹出（LAN 节点由执行方忽略）。
-        vec![
-            Effect::PublishDirectives,
-            Effect::EjectMedia,
-            Effect::Audit(AuditKind::InstallStarted),
-        ],
+        vec![Effect::PublishDirectives, Effect::EjectMedia],
     ))
 }
 
@@ -943,12 +903,7 @@ fn installer_finished(
         NodeState::Installing,
         NodeEventKind::InstallerFinished,
     )?;
-    Ok(enter(
-        NodeState::Installed,
-        now,
-        ttl,
-        vec![Effect::Audit(AuditKind::InstallFinished)],
-    ))
+    Ok(enter(NodeState::Installed, now, ttl, Vec::new()))
 }
 
 /// `Installing → Failed`。
@@ -962,7 +917,7 @@ fn installer_failed(current: &NodeRuntime, now: Timestamp) -> Result<Transition,
         NodeState::Installing,
         NodeEventKind::InstallerFailed,
     )?;
-    Ok(enter_failed(now, Outcome::Failure, AuditKind::Failed))
+    Ok(enter_failed(now, Outcome::Failure))
 }
 
 /// `Installed → Configuring`。
@@ -976,12 +931,7 @@ fn agent_started(
     ttl: &Ttl,
 ) -> Result<Transition, TransitionError> {
     require_state(current, NodeState::Installed, NodeEventKind::AgentStarted)?;
-    Ok(enter(
-        NodeState::Configuring,
-        now,
-        ttl,
-        vec![Effect::Audit(AuditKind::AgentStarted)],
-    ))
+    Ok(enter(NodeState::Configuring, now, ttl, Vec::new()))
 }
 
 /// `Configuring → Ready`。
@@ -999,11 +949,7 @@ fn agent_finished(current: &NodeRuntime, now: Timestamp) -> Result<Transition, T
         NodeState::Ready,
         now,
         &Ttl::standard(),
-        vec![
-            Effect::CloseSession(Outcome::Success),
-            Effect::EjectMedia,
-            Effect::Audit(AuditKind::Ready),
-        ],
+        vec![Effect::CloseSession(Outcome::Success), Effect::EjectMedia],
     ))
 }
 
@@ -1014,7 +960,7 @@ fn agent_finished(current: &NodeRuntime, now: Timestamp) -> Result<Transition, T
 /// 失败时返回对应错误。
 fn agent_failed(current: &NodeRuntime, now: Timestamp) -> Result<Transition, TransitionError> {
     require_state(current, NodeState::Configuring, NodeEventKind::AgentFailed)?;
-    Ok(enter_failed(now, Outcome::Failure, AuditKind::Failed))
+    Ok(enter_failed(now, Outcome::Failure))
 }
 
 /// 匹配当前状态与 `state_since` 的超时事件。
@@ -1034,7 +980,7 @@ fn deadline_expired(
     match current.state {
         NodeState::Armed => Ok(leave_to_idle(now)),
         NodeState::Installing | NodeState::Installed | NodeState::Configuring => {
-            Ok(enter_failed(now, Outcome::Timeout, AuditKind::Failed))
+            Ok(enter_failed(now, Outcome::Timeout))
         }
         NodeState::Idle | NodeState::Ready | NodeState::Failed => {
             Err(TransitionError::StaleDeadline)
@@ -1101,13 +1047,12 @@ fn leave_to_idle(_now: Timestamp) -> Transition {
             Effect::CloseSession(Outcome::Cancelled),
             Effect::PublishDirectives,
             Effect::EjectMedia,
-            Effect::Audit(AuditKind::Disarmed),
         ],
     }
 }
 
 /// 进入 Failed 并关闭会话。
-fn enter_failed(_now: Timestamp, outcome: Outcome, audit: AuditKind) -> Transition {
+fn enter_failed(_now: Timestamp, outcome: Outcome) -> Transition {
     Transition {
         to: NodeState::Failed,
         deadline: None,
@@ -1115,7 +1060,6 @@ fn enter_failed(_now: Timestamp, outcome: Outcome, audit: AuditKind) -> Transiti
             Effect::CloseSession(outcome),
             Effect::PublishDirectives,
             Effect::EjectMedia,
-            Effect::Audit(audit),
         ],
     }
 }

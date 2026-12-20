@@ -9,7 +9,6 @@ use axum::response::{IntoResponse as _, Response};
 use bytes::Bytes;
 use futures_util::stream;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
-use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use xpxe_domain::SessionId;
 use xpxe_store::{Resource, ServedDoc, StoreError};
@@ -65,7 +64,7 @@ fn text(app: &App, session: &SessionId, name: &str) -> Outcome<Response> {
 ///
 /// # Errors
 ///
-/// 第二次请求返回 410 并写审计。
+/// 第二次请求返回 410 并记录操作日志。
 fn once(app: &App, session: &SessionId, doc: ServedDoc, name: &str, ip: &str) -> Outcome<Response> {
     match app.store.tokens().consume_once(session, doc, app.now()) {
         Ok(()) => text(app, session, name),
@@ -74,12 +73,12 @@ fn once(app: &App, session: &SessionId, doc: ServedDoc, name: &str, ip: &str) ->
                 name: "boot".to_owned(),
                 ip: ip.to_owned(),
             };
-            app.audit(&actor.record(
+            app.log_op(
+                &actor,
                 "boot.replay",
                 &format!("session:{}", session.as_str()),
                 "denied",
-                json!({ "doc": name }),
-            ));
+            );
             Err(Failure::from(StoreError::AlreadyServed))
         }
         Err(error) => Err(Failure::from(error)),

@@ -387,7 +387,7 @@ sc_K() {
 # ---------- L：伪造 ProxyDHCP ----------
 sc_L() {
   # 产品语义：ProxyDHCP 模式下 bootnet 周期探测现网；发现下发 next-server/filename 的服务器即暂停应答（health=conflict），
-  # 管理员确认（acknowledge，写审计）前不恢复 ProxyDHCP 应答。
+  # 管理员确认（acknowledge）前不恢复 ProxyDHCP 应答。
   set_bootnet proxy_dhcp > /dev/null || true
   local node mac; mac="$(mac_of f5)"
   node="$(register_node acc-l "${mac}" uefi)"; api POST "/nodes/${node}/arm" '{}' > /dev/null
@@ -410,7 +410,6 @@ sc_L() {
   done
   sudo "${LAB_BIN}" pxe-client --iface "${BR}" --mac "${mac}" --uefi > "${D}/acked.log" 2>&1 || true
   grep -q '"from":"10.77.0.1:67"' "${D}/acked.log" && check "确认后恢复" 0 "确认后 bootnet 恢复 ProxyDHCP 应答" || check "确认后恢复" 1 "$(head -c 300 "${D}/acked.log")"
-  api GET "/audit?action=bootnet.acknowledge_conflict" | grep -q acknowledge_conflict && check "审计" 0 "确认动作写入审计（bootnet.acknowledge_conflict）" || check "审计" 1 "审计中未见 acknowledge"
   "${LAB_DIR}/dhcp.sh" stop rogue > /dev/null
   api POST "/nodes/${node}/disarm" '{}' > /dev/null || true
   api POST /bootnet/acknowledge '{"servers":[]}' > /dev/null || true
@@ -547,7 +546,6 @@ YAML
   c1="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}${tok}/preseed.cfg")"; c2="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}${tok}/preseed.cfg")"
   [ "${c1}" = 200 ] && [ "${c2}" = 410 ] && check "preseed 一次性" 0 "第一次 200，第二次 410" || check "preseed 一次性" 1 "${c1} / ${c2}（会话路径 ${tok:-无}）"
   api POST "/nodes/${node}/reset" '{}' > /dev/null 2>&1 || api POST "/nodes/${node}/disarm" '{}' > /dev/null 2>&1 || true
-  ctl audit verify > "${D}/audit-verify.txt" 2>&1 && check "audit verify" 0 "$(cat "${D}/audit-verify.txt")" || check "audit verify" 1 "$(cat "${D}/audit-verify.txt")"
 }
 
 # ---------- Q：WebUI ----------

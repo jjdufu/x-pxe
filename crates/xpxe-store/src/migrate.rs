@@ -17,6 +17,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         "0005_config_archive",
         include_str!("../migrations/0005_config_archive.sql"),
     ),
+    (
+        "0006_drop_audit",
+        include_str!("../migrations/0006_drop_audit.sql"),
+    ),
 ];
 
 /// 把数据库迁移到最新版本。

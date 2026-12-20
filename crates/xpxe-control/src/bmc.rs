@@ -203,12 +203,12 @@ pub(crate) async fn create(
     };
     let version = app.store.configs().create(&body.name, &doc, &author)?;
     app.store.secrets().put(version.object_id, &body.password)?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "bmc.create",
         &format!("bmc:{}", body.name),
         "ok",
-        json!({ "endpoint": doc.endpoint }),
-    ));
+    );
     Ok(Json(json!({ "version": version, "document": doc })))
 }
 
@@ -262,11 +262,7 @@ pub(crate) async fn update(
     let doc = BmcDoc {
         endpoint: body.endpoint,
         username: body.username,
-        pin: if endpoint_changed {
-            None
-        } else {
-            old.pin.clone()
-        },
+        pin: if endpoint_changed { None } else { old.pin },
         profile: trim_opt(body.profile),
         system_id: trim_opt(body.system_id),
     };
@@ -283,23 +279,10 @@ pub(crate) async fn update(
     };
     let expected = body.expected_head.unwrap_or(head.version);
     let version = app.store.configs().save(id, &doc, expected, &author)?;
-    let password_updated =
-        if let Some(password) = body.password.as_deref().filter(|text| !text.is_empty()) {
-            app.store.secrets().put(id, password)?;
-            true
-        } else {
-            false
-        };
-    app.audit(&principal.actor().record(
-        "bmc.update",
-        &format!("bmc:{id}"),
-        "ok",
-        json!({
-            "endpoint": doc.endpoint,
-            "pin_cleared": endpoint_changed && old.pin.is_some(),
-            "password_updated": password_updated,
-        }),
-    ));
+    if let Some(password) = body.password.as_deref().filter(|text| !text.is_empty()) {
+        app.store.secrets().put(id, password)?;
+    }
+    app.log_op(&principal.actor(), "bmc.update", &format!("bmc:{id}"), "ok");
     app.push(
         "config.version",
         json!({ "kind": "bmc", "version": version }),
@@ -385,12 +368,7 @@ pub(crate) async fn trust(
         at: app.now(),
     };
     let version = app.store.configs().save(id, &doc, head.version, &author)?;
-    app.audit(&principal.actor().record(
-        "bmc.trust",
-        &format!("bmc:{id}"),
-        "ok",
-        json!({ "fingerprint": pin.to_string() }),
-    ));
+    app.log_op(&principal.actor(), "bmc.trust", &format!("bmc:{id}"), "ok");
     Ok(Json(json!({ "version": version, "document": doc })))
 }
 
@@ -499,12 +477,12 @@ pub(crate) async fn deploy(
         );
     }
     let outcome = if result.is_ok() { "ok" } else { "failed" };
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "redfish.deploy",
         &format!("node:{id}"),
         outcome,
-        json!({ "steps": steps }),
-    ));
+    );
     result.map_err(|error| redfish_failure(&error))?;
     Ok(Json(json!({ "steps": steps })))
 }
@@ -535,12 +513,12 @@ pub(crate) async fn eject(
     principal.require(Role::Operator)?;
     let result = eject_node(&app, id).await;
     let outcome = if result.is_ok() { "ok" } else { "failed" };
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "redfish.eject",
         &format!("node:{id}"),
         outcome,
-        json!({}),
-    ));
+    );
     result.map(|()| Json(json!({ "ejected": true })))
 }
 
@@ -579,12 +557,12 @@ pub(crate) async fn power(
     let result = session.power(&target, action).await;
     let _closed = session.close().await;
     let outcome = if result.is_ok() { "ok" } else { "failed" };
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "redfish.power",
         &format!("node:{id}"),
         outcome,
-        json!({ "action": body.action }),
-    ));
+    );
     result.map_err(|error| redfish_failure(&error))?;
     Ok(Json(json!({ "action": body.action })))
 }

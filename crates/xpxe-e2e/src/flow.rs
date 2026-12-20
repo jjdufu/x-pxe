@@ -41,30 +41,6 @@ pub struct LanCase<'case> {
     pub firmware_fixture: &'case str,
 }
 
-/// 管理端审计链校验通过。
-///
-/// # Errors
-///
-/// 链断开或请求失败时返回错误。
-pub async fn audit_ok(harness: &Harness, login: &Login) -> Outcome {
-    let report = harness
-        .ok("GET", "/api/v1/audit/verify", login, None)
-        .await?;
-    ensure(
-        report.get("first_broken").is_some_and(Value::is_null),
-        &format!("审计链完整：{report}"),
-    )?;
-    ensure(
-        report
-            .get("checked")
-            .and_then(Value::as_u64)
-            .unwrap_or_default()
-            > 0,
-        "审计非空",
-    )?;
-    Ok(())
-}
-
 /// 会话目录中的令牌原文。
 ///
 /// # Errors
@@ -276,5 +252,5 @@ pub async fn lan_install(harness: &Harness, case: LanCase<'_>) -> Outcome {
         exit.text().contains("exit"),
         &format!("/boot/mac 返回 exit：{}", exit.text()),
     )?;
-    audit_ok(harness, &login).await
+    Ok(())
 }

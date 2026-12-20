@@ -247,12 +247,12 @@ pub(crate) async fn create(
     let author = authorship(&app, &principal, body.comment.clone());
     let name = body.name.clone();
     let version = by_kind!(kind.as_str(), create_of, &app, body, &author)?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "config.create",
         &format!("{kind}:{name}"),
         "ok",
-        version.clone(),
-    ));
+    );
     after_write(&app, &kind);
     app.push(
         "config.version",
@@ -333,12 +333,12 @@ pub(crate) async fn save(
     check_menu(&app, &principal, &kind, &body.document)?;
     let author = authorship(&app, &principal, body.comment.clone());
     let version = by_kind!(kind.as_str(), save_of, &app, id, body, &author)?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "config.save",
         &format!("{kind}:{id}"),
         "ok",
-        version.clone(),
-    ));
+    );
     after_write(&app, &kind);
     app.push(
         "config.version",
@@ -422,12 +422,12 @@ pub(crate) async fn rollback(
     check_menu(&app, &principal, &kind, &target_doc)?;
     let author = authorship(&app, &principal, body.comment.clone());
     let version = by_kind!(kind.as_str(), rollback_of, &app, id, &body, &author)?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "config.rollback",
         &format!("{kind}:{id}"),
         "ok",
-        version.clone(),
-    ));
+    );
     after_write(&app, &kind);
     app.push(
         "config.version",
@@ -528,12 +528,12 @@ pub(crate) async fn archive(
     }
     check_unused_by_nodes(&app, config_kind, id, &info.name)?;
     let archived = app.store.configs().archive(config_kind, id, app.now())?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "config.archive",
         &format!("{kind}:{id}"),
         "ok",
-        json!({ "name": archived.name, "archived_at": archived.archived_at }),
-    ));
+    );
     app.push(
         "config.version",
         json!({ "kind": kind, "object_id": id, "archived": true }),

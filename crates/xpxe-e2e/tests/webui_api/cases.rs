@@ -1,7 +1,7 @@
 //! 预览/差异、节点抽屉、浏览类列表、资产校验与引导网络操作端点。
 
 use serde_json::{Value, json};
-use xpxe_e2e::flow::{agent, audit_ok, installer, register_and_arm, run, session_token};
+use xpxe_e2e::flow::{agent, installer, register_and_arm, run, session_token};
 use xpxe_e2e::harness::{Harness, Launch, Login};
 use xpxe_e2e::seed::Ids;
 use xpxe_e2e::{Outcome, seed};
@@ -264,7 +264,7 @@ async fn node_update(harness: &Harness, login: &Login, ids: Ids, node: i64) -> O
     Ok(())
 }
 
-/// 浏览类列表：用户、会话、令牌、历史、审计与导出。
+/// 浏览类列表：用户、会话、令牌与历史。
 ///
 /// # Errors
 ///
@@ -285,26 +285,6 @@ async fn listings(harness: &Harness, login: &Login) -> Outcome {
         history.as_array().is_some_and(|list| list.len() >= 4),
         "配置历史",
     )?;
-    let audit = harness
-        .ok(
-            "GET",
-            "/api/v1/audit?action=node.armed&page=1&page_size=10",
-            login,
-            None,
-        )
-        .await?;
-    ensure(
-        audit
-            .get("total")
-            .and_then(Value::as_u64)
-            .is_some_and(|total| total >= 1),
-        &format!("审计筛选：{audit}"),
-    )?;
-    let export = harness
-        .admin("GET", "/api/v1/audit/export", Some(login), None)
-        .await?;
-    ensure_eq(&export.status, &200, "审计导出")?;
-    ensure(export.text().lines().count() >= 3, "导出为 NDJSON")?;
     Ok(())
 }
 
@@ -519,6 +499,6 @@ fn webui_api() -> Outcome {
         let bmc_id = bmc_update(&harness, &login).await?;
         config_archive(&harness, &login, ids, bmc_id).await?;
         node_delete_lifecycle(&harness, &login, ids, node).await?;
-        audit_ok(&harness, &login).await
+        Ok(())
     })
 }

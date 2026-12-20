@@ -132,6 +132,5 @@ sudo docker compose up -d
 | 装机卡住 | 节点详情抽屉：事件时间轴、会话日志、截止时间；超时会进入对应失败状态并带 `DeadlineExpired` 事件 |
 | arm 被拒绝 | 错误中的字段路径与代码：`ALIGNMENT_UNAVAILABLE`/ABI 不一致（镜像源与 netboot 不对齐）、`BOOTNET_UNHEALTHY`、`AGENT_MISSING` 等 |
 | 控制面启动失败 `AGENT_DIGEST_MISMATCH` | 镜像内 `xpxe-agent` 与构建时记录的摘要不一致，镜像已损坏，重新导入 |
-| 审计链 | `docker compose exec control xpxe-control audit verify`；导出 `audit export --since <RFC3339>` |
 | 内核 < 5.7 | bootnet 绑定网卡需要 `NET_RAW`：在 `bootnet.cap_add` 中追加 `NET_RAW` |
 | `docker compose exec` 报找不到 shell | 正常：镜像无 shell，只能直接执行二进制（如上） |

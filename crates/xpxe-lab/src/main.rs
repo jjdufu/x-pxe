@@ -11,7 +11,7 @@
 //! - `iso`：生成 UEFI 引导 ISO。
 //! - `render`：用内置预设与节点规格渲染装机输入（Step 4）。
 //! - `render-plan`：用内置初始化预设渲染计划文件（Step 5）。
-//! - `store-smoke`：存储层冒烟（建库、版本、回滚、审计、备份，Step 6）。
+//! - `store-smoke`：存储层冒烟（建库、版本、回滚、备份，Step 6）。
 //! - `assets-smoke`：联网获取并校验资产（Step 7）。
 //! - `assets-align`：netboot 内核 ABI 与镜像源对齐检查（Step 7）。
 //! - `simulate-install`：不启动虚拟机，按目标机请求顺序走完一次装机（Step 12 联调）。

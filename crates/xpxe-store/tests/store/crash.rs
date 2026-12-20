@@ -47,7 +47,7 @@ fn dropped_transaction_leaves_db_consistent() -> TestResult {
     Ok(())
 }
 
-/// 备份可独立打开并通过完整性与审计校验。
+/// 备份可独立打开并通过完整性校验。
 ///
 /// # Errors
 ///
@@ -60,24 +60,12 @@ fn backup_opens_independently() -> TestResult {
         store
             .configs()
             .create("t", &Timeouts::from_ttl(Ttl::standard()), &by("初版", 0))?;
-    let _audit_id = store.audit().append(
-        &xpxe_store::AuditRecord {
-            actor: "system".to_owned(),
-            ip: "-".to_owned(),
-            action: "backup".to_owned(),
-            target: "db".to_owned(),
-            outcome: "ok".to_owned(),
-            detail: json!({}),
-        },
-        at(1),
-    )?;
     let restored = dir.path().join("restored");
     std::fs::create_dir_all(&restored)?;
     store.backup(&restored.join(DB_FILE))?;
     ensure(store.backup(&restored.join(DB_FILE)).is_err(), "目标已存在")?;
     let copy = Store::open(&restored, key_a())?;
     ensure(copy.integrity_check()?.is_empty(), "备份完整")?;
-    ensure_eq(&copy.audit().verify()?.first_broken, &None, "审计链完整")?;
     ensure_eq(
         &copy.schema_version()?,
         &store.schema_version()?,
@@ -253,7 +241,6 @@ fn node_delete_checks_busy_and_cleans_relations() -> TestResult {
             xpxe_domain::NodeState::Idle,
             xpxe_domain::NodeState::Armed,
         )?,
-        audit: Vec::new(),
         outbox: vec![xpxe_store::OutboxItem {
             node_id,
             session_id: Some(issued.session.clone()),

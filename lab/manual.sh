@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Step 14 手动 ISO 网络引导实验室场景：lab/manual.sh [--version <镜像标签>] [--fresh] [--keep] <manual-sanboot|manual-pve>…
 #   manual-sanboot：hybrid ISO（Debian ipxe 包的 ipxe.iso）经 sanboot 在 OVMF 与 SeaBIOS 下启动
-#                   （判定：选中条目后 ISO 内的 iPXE 再次联网并命中菜单 → 第二次 manual.menu_hit）。
+#                   （判定：选中条目后 ISO 内的 iPXE 再次联网并命中菜单 → 第二次 manual_menu 观测）。
 #   manual-pve：Proxmox VE 9.2 ISO（--pve-iso <文件>，默认 ~/labruns/isos/proxmox-ve_9.2-1.iso，校验 SHA-256）
 #               上传后识别为 PVE 并预填路径，kernel_initrd + embed_iso；OVMF 与 SeaBIOS 各一台进入安装器，串口无 “no cdrom found”。
 # 引导链路按计划 3.2 节：bootnet 为 external_dhcp，现网 DHCP（lab-dhcp + 产品 Kea 片段）把 iPXE 指向 /boot.ipxe；
@@ -84,13 +84,13 @@ wait_extracts() { # <秒>：所有启用条目都不再是“抽取中/待抽取
   done
   echo "${s}" > "${D}/menu-status.json"; return 1
 }
-audit_count() { # <action> <mac>
-  api GET "/audit/export?since=0" | jq -s --arg a "$1" --arg t "mac:$2" '[.[] | select(.action==$a and .target==$t)] | length'
+obs_count() { # <kind> <mac>
+  api GET /bootnet/observations | jq --arg k "$1" --arg m "$2" '[.[] | select(.mac == $m and .kind == $k)] | length'
 }
-wait_audit() { # <action> <mac> <至少几条> <秒>
+wait_obs() { # <kind> <mac> <至少几条> <秒>
   local deadline=$((SECONDS + $4))
   while [ "${SECONDS}" -lt "${deadline}" ]; do
-    [ "$(audit_count "$1" "$2")" -ge "$3" ] && return 0
+    [ "$(obs_count "$1" "$2")" -ge "$3" ] && return 0
     sleep 5
   done
   return 1
@@ -109,10 +109,10 @@ sc_manual_sanboot() {
   for fw in ovmf seabios; do
     mac="$(mac_of "e$((i + 1))")"
     vm="$(vm_start "ms-${fw}" "${fw}" virtio-net-pci "${mac}" "${TAPS[i]}" --disks 1G,1G)"
-    if wait_audit manual.select "${mac}" 1 "${BOOT_TIMEOUT}" && wait_audit manual.menu_hit "${mac}" 2 300; then
-      check "sanboot(${fw})" 0 "菜单命中 → 选中 ipxe-iso → ISO 内 iPXE 再次联网命中菜单（menu_hit $(audit_count manual.menu_hit "${mac}") 次）"
+    if wait_obs manual_select "${mac}" 1 "${BOOT_TIMEOUT}" && wait_obs manual_menu "${mac}" 2 300; then
+      check "sanboot(${fw})" 0 "菜单命中 → 选中 ipxe-iso → ISO 内 iPXE 再次联网命中菜单（manual_menu $(obs_count manual_menu "${mac}") 次）"
     else
-      check "sanboot(${fw})" 1 "menu_hit $(audit_count manual.menu_hit "${mac}") / select $(audit_count manual.select "${mac}")"
+      check "sanboot(${fw})" 1 "manual_menu $(obs_count manual_menu "${mac}") / manual_select $(obs_count manual_select "${mac}")"
     fi
     screendump "${vm}"; cp "${vm}/screen.ppm" "${D}/screen-${fw}.ppm" 2>/dev/null || true
     vm_keep_serial "${vm}" "${fw}"; vm_stop "${vm}"
@@ -143,7 +143,7 @@ sc_manual_pve() {
   i=0
   for fw in ovmf seabios; do
     mac="$(mac_of "e$((i + 3))")"; vm="${REPO_DIR}/lab/work/vm/acc-mp-${fw}"
-    ok_if "选择(${fw})" "菜单命中并选中 pve" wait_audit manual.select "${mac}" 1 "${BOOT_TIMEOUT}"
+    ok_if "选择(${fw})" "菜单命中并选中 pve" wait_obs manual_select "${mac}" 1 "${BOOT_TIMEOUT}"
     pve_installer "${vm}" "${fw}" 1800
     i=$((i + 1))
   done

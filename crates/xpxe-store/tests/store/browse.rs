@@ -1,11 +1,8 @@
-//! 管理界面浏览查询：用户、会话、令牌、审计分页、事件详情与结果统计。
+//! 管理界面浏览查询：用户、会话、令牌、事件详情与结果统计。
 
 use serde_json::json;
 use xpxe_domain::{EventId, NodeState};
-use xpxe_store::{
-    AuditQuery, AuditRecord, EventRecord, LoginAttempt, Role, Scope, StoreError, TokenGrant,
-    UserPatch,
-};
+use xpxe_store::{EventRecord, LoginAttempt, Role, Scope, StoreError, TokenGrant, UserPatch};
 use xpxe_test_support::{TempDataDir, TestResult, ensure, ensure_eq};
 
 use crate::install::armed;
@@ -76,38 +73,15 @@ fn accounts_listing() -> TestResult {
     Ok(())
 }
 
-/// 审计分页与筛选；事件详情与按日结果统计。
+/// 跨节点事件详情与按日结果统计。
 ///
 /// # Errors
 ///
 /// 断言失败时返回错误。
 #[test]
-fn audit_and_events() -> TestResult {
+fn events_and_outcomes() -> TestResult {
     let dir = TempDataDir::new()?;
     let store = open(dir.path())?;
-    for n in 0..7_u64 {
-        let record = AuditRecord {
-            actor: if n % 2 == 0 { "admin" } else { "ops" }.to_owned(),
-            ip: String::new(),
-            action: "node.arm".to_owned(),
-            target: format!("node:{n}"),
-            outcome: "ok".to_owned(),
-            detail: json!({}),
-        };
-        let _id = store.audit().append(&record, at(n))?;
-    }
-    let page = store.audit().page(&AuditQuery {
-        actor: Some("admin".to_owned()),
-        limit: 2,
-        ..AuditQuery::default()
-    })?;
-    ensure_eq(&page.total, &4, "筛选总数")?;
-    ensure_eq(&page.entries.len(), &2, "分页")?;
-    ensure_eq(
-        &page.actors,
-        &vec!["admin".to_owned(), "ops".to_owned()],
-        "候选",
-    )?;
     let (node_id, issued) = armed(&store)?;
     let event = EventRecord {
         event_id: EventId::parse("admin.arm.1")?,

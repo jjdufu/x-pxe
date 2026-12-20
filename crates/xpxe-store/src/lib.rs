@@ -1,4 +1,4 @@
-//! x-pxe 持久化层：SQLite 存储与迁移、不可变配置版本链、审计哈希链、
+//! x-pxe 持久化层：SQLite 存储与迁移、不可变配置版本链、
 //! BMC 密码信封加密、账户/会话/API Token 与装机令牌。
 //!
 //! 对外是同步 API；控制面通过 `tokio::task::spawn_blocking` 调用。
@@ -7,7 +7,6 @@
 #![doc(test(attr(deny(warnings), forbid(unsafe_code))))]
 
 mod assets;
-mod audit;
 mod auth;
 mod browse;
 mod config;
@@ -30,15 +29,13 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use xpxe_domain::{ConfigError, NodeState, Timestamp};
 
 pub use assets::{AssetMeta, AssetRecord, AssetSource, AssetStage, Assets, NewAsset};
-pub use audit::{Audit, AuditRecord, ChainReport};
 pub use auth::{
     ARGON2_M_KIB, ARGON2_P, ARGON2_T, Accounts, ApiPrincipal, BACKOFF_CAP_SECS, LoginAttempt,
     NewSession, PASSWORD_MAX, PASSWORD_MIN, Role, SESSION_ABSOLUTE, SESSION_IDLE, Scope,
     SessionUser, TOKEN_MAX_TTL, TOKEN_PREFIX, TokenGrant, User, backoff_delay,
 };
 pub use browse::{
-    AUDIT_PAGE_MAX, AuditEntry, AuditPage, AuditQuery, DayOutcome, EventDetail, SESSION_KEY_LEN,
-    SessionInfo, TokenInfo, UserPatch, UserSummary,
+    DayOutcome, EventDetail, SESSION_KEY_LEN, SessionInfo, TokenInfo, UserPatch, UserSummary,
 };
 pub use config::{Authorship, Configs, ObjectInfo, VersionInfo, VersionRef};
 pub use crypto::{MasterKey, Secrets};
@@ -288,12 +285,6 @@ impl Store {
     #[must_use]
     pub const fn assets(&self) -> Assets<'_> {
         Assets::new(self)
-    }
-
-    /// 审计哈希链。
-    #[must_use]
-    pub const fn audit(&self) -> Audit<'_> {
-        Audit::new(self)
     }
 
     /// BMC 密码密文。

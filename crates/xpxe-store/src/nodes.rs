@@ -5,7 +5,6 @@ use serde::Serialize;
 use serde_json::Value;
 use xpxe_domain::{EventId, Hostname, MacAddr, NodeState, SessionId, Timestamp};
 
-use crate::audit::{AuditRecord, append_tx};
 use crate::outbox::{OutboxItem, insert_tx};
 use crate::sqlval::{exec, parse_opt_ts, parse_ts, query_i64, query_opt, query_vec, ts};
 use crate::{Store, StoreError, StoreResult};
@@ -160,7 +159,7 @@ impl<'store> Nodes<'store> {
         self.store.write(|tx| record_event(tx, node_id, event))
     }
 
-    /// 原子地记录事件、更新运行态、追加审计并写入发件箱；重复的 `event_id` 不改动任何东西。
+    /// 原子地记录事件、更新运行态并写入发件箱；重复的 `event_id` 不改动任何东西。
     ///
     /// # Errors
     ///
@@ -237,7 +236,7 @@ impl<'store> Nodes<'store> {
     }
 }
 
-/// 删除节点后的元数据（用于清理磁盘会话产物、内存告警与写审计/推送 SSE）。
+/// 删除节点后的元数据（用于清理磁盘会话产物、内存告警与推送 SSE）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeletedNode {
     /// 节点 ID。
@@ -252,13 +251,11 @@ pub struct DeletedNode {
     pub sessions: Vec<String>,
 }
 
-/// 一次完整的状态提交：事件、审计与副作用。
+/// 一次完整的状态提交：事件与副作用。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
     /// 事件与新运行态。
     pub event: EventRecord,
-    /// 同事务追加的审计记录。
-    pub audit: Vec<AuditRecord>,
     /// 同事务写入的副作用。
     pub outbox: Vec<OutboxItem>,
 }
@@ -331,7 +328,7 @@ fn parse_state(raw: &str) -> StoreResult<NodeState> {
     Ok(serde_json::from_value(Value::String(raw.to_owned()))?)
 }
 
-/// 事务内写事件、审计与副作用。
+/// 事务内写事件与副作用。
 ///
 /// # Errors
 ///
@@ -340,9 +337,6 @@ fn commit_tx(tx: &Transaction<'_>, node_id: i64, change: &Commit) -> StoreResult
     let inserted = record_event(tx, node_id, &change.event)?;
     if matches!(inserted, EventInsert::Duplicate) {
         return Ok(inserted);
-    }
-    for record in &change.audit {
-        let _id = append_tx(tx, record, change.event.at)?;
     }
     for item in &change.outbox {
         insert_tx(tx, item, change.event.at)?;

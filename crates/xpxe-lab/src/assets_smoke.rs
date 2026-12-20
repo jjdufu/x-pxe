@@ -58,7 +58,6 @@ fn lab_actor() -> Actor {
         user_id: None,
         name: "xpxe-lab".to_owned(),
         role: Role::Admin,
-        ip: "127.0.0.1".to_owned(),
     }
 }
 
@@ -102,14 +101,7 @@ pub(crate) fn run_smoke(args: &Args) -> LabResult {
             actor: &actor,
             now: started,
         };
-        let outcome = rt.block_on(fetch_one(ingest, kind, mirror, started));
-        let asset = match outcome {
-            Ok(asset) => asset,
-            Err(error) => {
-                catalog.record_failure(kind, None, &error, op)?;
-                return Err(error.into());
-            }
-        };
+        let asset = rt.block_on(fetch_one(ingest, kind, mirror, started))?;
         let record = catalog.register(&asset, op)?;
         emit(&json!({
             "step": "asset", "id": record.id, "kind": kind, "stage": record.stage,
@@ -121,10 +113,7 @@ pub(crate) fn run_smoke(args: &Args) -> LabResult {
             emit(&json!({ "step": "alignment", "report": report }))?;
         }
     }
-    let report = store.audit().verify()?;
-    emit(
-        &json!({ "step": "audit", "checked": report.checked, "first_broken": report.first_broken }),
-    )
+    Ok(())
 }
 
 /// 获取一种资产。

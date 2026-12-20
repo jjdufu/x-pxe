@@ -11,8 +11,9 @@ use tokio::sync::{Notify, watch};
 use xpxe_assets::{AlignmentReport, FetchPolicy, Fetcher, TrustStore};
 use xpxe_domain::{HeartbeatRecord, Timestamp};
 use xpxe_redfish::Timing;
-use xpxe_store::{AuditRecord, MasterKey, Store};
+use xpxe_store::{MasterKey, Store};
 
+use crate::auth::Actor;
 use crate::clock::{Clock, WallTime};
 use crate::hub::Hub;
 use crate::settings::Settings;
@@ -254,10 +255,17 @@ impl App {
         self.timers_wake.notify_one();
     }
 
-    /// 写一条审计（失败只记日志，不影响主流程）。
-    pub(crate) fn audit(&self, record: &AuditRecord) {
-        if let Err(error) = self.store.audit().append(record, self.now()) {
-            tracing::error!(%error, action = %record.action, "写审计失败");
-        }
+    /// 写一条结构化操作日志（仅标量字段，不记录敏感详情）。
+    pub(crate) fn log_op(&self, actor: &Actor, action: &str, target: &str, outcome: &str) {
+        tracing::info!(
+            target: "xpxe.op",
+            at = self.now().unix_seconds(),
+            actor = %actor.name,
+            ip = %actor.ip,
+            action,
+            target,
+            outcome,
+            "op",
+        );
     }
 }

@@ -30,9 +30,8 @@ pub use inventory::{
     BmcId, BootChannel, FirmwareMode, NodeNetwork, NodeSpec, NodeSpecParts, OsFamily,
 };
 pub use lifecycle::{
-    AuditKind, Effect, EventEnvelope, EventId, EventSource, FailReason, NodeEvent, NodeEventKind,
-    NodeRuntime, NodeState, Outcome, Persisted, SessionId, Timestamp, Transition, TransitionError,
-    Ttl, apply,
+    Effect, EventEnvelope, EventId, EventSource, FailReason, NodeEvent, NodeEventKind, NodeRuntime,
+    NodeState, Outcome, Persisted, SessionId, Timestamp, Transition, TransitionError, Ttl, apply,
 };
 pub use manual::{BootMenu, BootMenuEntry, EntryArch, EntryKind};
 pub use option93::ClientArch;

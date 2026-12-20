@@ -1,4 +1,4 @@
-//! 管理界面的只读浏览查询：用户、会话、API Token、审计分页、跨节点事件与装机结果统计。
+//! 管理界面的只读浏览查询：用户、会话、API Token、跨节点事件与装机结果统计。
 
 use rusqlite::{Connection, Row};
 use serde::Serialize;
@@ -11,8 +11,6 @@ use crate::{StoreError, StoreResult};
 
 /// 会话标识前缀长度（取会话 ID 哈希的前 16 位十六进制，不暴露 Cookie 原值）。
 pub const SESSION_KEY_LEN: usize = 16;
-/// 审计分页上限。
-pub const AUDIT_PAGE_MAX: u32 = 500;
 
 /// 用户列表项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -72,59 +70,6 @@ pub struct TokenInfo {
     pub expires_at: Timestamp,
     /// 最近使用。
     pub last_used_at: Option<Timestamp>,
-}
-
-/// 审计筛选（`None` 表示不限）。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct AuditQuery {
-    /// 操作者。
-    pub actor: Option<String>,
-    /// 动作。
-    pub action: Option<String>,
-    /// 结果。
-    pub outcome: Option<String>,
-    /// 起始时间（含）。
-    pub since: Option<Timestamp>,
-    /// 截止时间（含）。
-    pub until: Option<Timestamp>,
-    /// 偏移。
-    pub offset: u32,
-    /// 条数（上限 [`AUDIT_PAGE_MAX`]）。
-    pub limit: u32,
-}
-
-/// 一条审计记录。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AuditEntry {
-    /// ID。
-    pub id: i64,
-    /// 时间。
-    pub at: String,
-    /// 操作者。
-    pub actor: String,
-    /// 来源 IP。
-    pub ip: String,
-    /// 动作。
-    pub action: String,
-    /// 对象。
-    pub target: String,
-    /// 结果。
-    pub outcome: String,
-    /// 详情。
-    pub detail: Value,
-}
-
-/// 审计分页结果。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AuditPage {
-    /// 满足筛选的总条数。
-    pub total: u64,
-    /// 本页记录（从新到旧）。
-    pub entries: Vec<AuditEntry>,
-    /// 出现过的操作者（筛选候选）。
-    pub actors: Vec<String>,
-    /// 出现过的动作（筛选候选）。
-    pub actions: Vec<String>,
 }
 
 /// 带详情的节点事件。
@@ -299,83 +244,6 @@ pub(crate) fn tokens(conn: &Connection, user_id: i64) -> StoreResult<Vec<TokenIn
             })
         },
     )
-}
-
-/// 审计筛选条件（`?1`–`?5`）。
-const AUDIT_FILTER: &str = "WHERE (?1 IS NULL OR actor = ?1) AND (?2 IS NULL OR action = ?2)
-  AND (?3 IS NULL OR outcome = ?3) AND (?4 IS NULL OR at >= ?4) AND (?5 IS NULL OR at <= ?5)";
-
-/// 行 → 审计记录。
-///
-/// # Errors
-///
-/// 列类型不符时返回错误。
-fn audit_row(row: &Row<'_>) -> StoreResult<AuditEntry> {
-    let detail: String = row.get(7)?;
-    Ok(AuditEntry {
-        id: row.get(0)?,
-        at: row.get(1)?,
-        actor: row.get(2)?,
-        ip: row.get(3)?,
-        action: row.get(4)?,
-        target: row.get(5)?,
-        outcome: row.get(6)?,
-        detail: serde_json::from_str(&detail).unwrap_or(Value::String(detail)),
-    })
-}
-
-/// 去重列值。
-///
-/// # Errors
-///
-/// 查询失败时返回错误。
-fn distinct(conn: &Connection, column: &str) -> StoreResult<Vec<String>> {
-    query_vec(
-        conn,
-        &format!("SELECT DISTINCT {column} FROM audit_log ORDER BY {column} LIMIT 200"),
-        [],
-        |row| Ok(row.get::<_, String>(0)?),
-    )
-}
-
-/// 审计分页查询。
-///
-/// # Errors
-///
-/// 查询失败时返回错误。
-pub(crate) fn audit_page(conn: &Connection, query: &AuditQuery) -> StoreResult<AuditPage> {
-    let since = query.since.map(ts).transpose()?;
-    let until = query.until.map(ts).transpose()?;
-    let params = rusqlite::params![query.actor, query.action, query.outcome, since, until];
-    let total = to_u64(query_i64(
-        conn,
-        &format!("SELECT count(*) FROM audit_log {AUDIT_FILTER}"),
-        params,
-    )?)?;
-    let limit = query.limit.clamp(1, AUDIT_PAGE_MAX);
-    let entries = query_vec(
-        conn,
-        &format!(
-            "SELECT id, at, actor, ip, action, target, outcome, detail FROM audit_log {AUDIT_FILTER}
-             ORDER BY id DESC LIMIT ?6 OFFSET ?7"
-        ),
-        rusqlite::params![
-            query.actor,
-            query.action,
-            query.outcome,
-            since,
-            until,
-            limit,
-            query.offset
-        ],
-        audit_row,
-    )?;
-    Ok(AuditPage {
-        total,
-        entries,
-        actors: distinct(conn, "actor")?,
-        actions: distinct(conn, "action")?,
-    })
 }
 
 /// 状态文本 → 枚举。

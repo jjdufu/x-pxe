@@ -265,7 +265,7 @@ fn hash_and_inspect(path: &std::path::Path) -> std::io::Result<(String, Value)> 
     Ok((sha, detection))
 }
 
-/// 摘要不符：删除部分文件、结束上传并审计。
+/// 摘要不符：删除部分文件、结束上传并记录操作日志。
 async fn reject(
     app: &App,
     actor: &crate::auth::Actor,
@@ -277,12 +277,7 @@ async fn reject(
     if let Err(error) = app.store.isos().end_upload(&upload.id) {
         tracing::warn!(%error, "结束上传失败");
     }
-    app.audit(&actor.record(
-        "iso.upload",
-        &format!("iso:{sha}"),
-        "rejected",
-        json!({ "reason": "sha256_mismatch", "expected": upload.expected_sha256, "label": upload.label }),
-    ));
+    app.log_op(actor, "iso.upload", &format!("iso:{sha}"), "rejected");
     Failure::invalid(vec![crate::FieldIssue::new(
         "/expected_sha256",
         "sha256_mismatch",
@@ -353,7 +348,7 @@ pub(crate) async fn complete(
     let id = app.store.isos().insert(&iso, app.now())?;
     app.store.isos().end_upload(&upload_id)?;
     let summary = json!({ "id": id, "sha256": sha, "size": upload.size, "label": upload.label, "family": iso.detected_family });
-    app.audit(&actor.record("iso.upload", &format!("iso:{sha}"), "ok", summary.clone()));
+    app.log_op(&actor, "iso.upload", &format!("iso:{sha}"), "ok");
     app.push("iso.uploaded", summary);
     Ok(Json(
         json!({ "id": id, "sha256": sha, "size": upload.size, "label": upload.label, "detection": detection }),

@@ -1,7 +1,7 @@
 //! 认证、授权、CSRF、令牌隔离、登录退避与端口隔离。
 
 use serde_json::json;
-use xpxe_e2e::flow::{agent_event, audit_ok, register_and_arm, run, session_token};
+use xpxe_e2e::flow::{agent_event, register_and_arm, run, session_token};
 use xpxe_e2e::harness::{Harness, Launch, Login};
 use xpxe_e2e::http::Call;
 use xpxe_e2e::{Outcome, seed};
@@ -239,6 +239,6 @@ fn security() -> Outcome {
         viewer_asset_delete_denied(&harness, &login).await?;
         token_guards(&harness, &login, node, &session).await?;
         login_backoff(&harness).await?;
-        audit_ok(&harness, &login).await
+        Ok(())
     })
 }

@@ -196,12 +196,12 @@ pub(crate) async fn register(
         },
         now,
     )?;
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "node.create",
         &format!("node:{}", row.id),
         "ok",
-        json!({ "hostname": row.hostname }),
-    ));
+    );
     Ok(Json(node_json(&app, &row, &doc)))
 }
 
@@ -338,12 +338,12 @@ pub(crate) async fn delete(
         }
     }
     purge_node_artifacts(&app, &deleted.sessions);
-    app.audit(&principal.actor().record(
+    app.log_op(
+        &principal.actor(),
         "node.delete",
         &format!("node:{}", deleted.id),
         "ok",
-        json!({ "hostname": deleted.hostname, "mac": deleted.mac, "from": deleted.state }),
-    ));
+    );
     app.push(
         "node.state",
         json!({

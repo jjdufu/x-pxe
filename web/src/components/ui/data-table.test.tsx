@@ -67,19 +67,18 @@ describe("DataTable 全选与半选", () => {
     expect(screen.getAllByRole("checkbox")).toHaveLength(4);
   });
 
-  it("未传 searchText 隐藏搜索框，未传 selectable 且无 bulkActions 隐藏复选框列，列菜单忽略空表头", async () => {
-    const user = userEvent.setup();
+  it("未传 searchText 隐藏搜索框，未传 selectable 且无 bulkActions 隐藏复选框列，不渲染列选择菜单且全部列保持可见", () => {
     const columns: Column<Row>[] = [
       { id: "host", header: "主机名", cell: (item) => item.host },
-      { id: "flag", header: "   ", cell: () => "当前" },
+      { id: "flag", header: "状态标记", cell: () => "当前" },
     ];
     render(<DataTable id="t4" label="只读表" rows={ROWS} rowKey={(item) => item.id} columns={columns} />);
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByText(/已选/u)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "显示列" }));
-    const items = await screen.findAllByRole("menuitemcheckbox");
-    expect(items).toHaveLength(1);
-    expect(items[0]?.textContent).toContain("主机名");
+    expect(screen.queryByRole("button", { name: "显示列" })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "主机名" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "状态标记" })).toBeTruthy();
+    expect(screen.getAllByText("当前")).toHaveLength(ROWS.length);
   });
 });

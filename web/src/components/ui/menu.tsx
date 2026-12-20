@@ -1,46 +1,28 @@
-// 参考实现：.ui-dropdown、.ui-dropdown-menu、.ui-dropdown-item(.danger)、.ui-dropdown-divider；index.html #customContextMenu（带 kbd 提示）。
+// 参考实现：.ui-dropdown、.ui-dropdown-menu、.ui-dropdown-item(.danger)、.ui-dropdown-divider。
 import { Menu as ArkMenu } from "@ark-ui/react/menu";
-import { Check } from "lucide-react";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { onDismissOverlays } from "../../lib/overlay-bus";
 import { cx } from "../../lib/cx";
 import { FIXED, Layer } from "./layer";
 
 export type MenuEntry =
-  | { kind: "item"; value: string; label: string; danger?: boolean; shortcut?: string; disabled?: boolean }
-  | { kind: "check"; value: string; label: string; checked: boolean }
+  | { kind: "item"; value: string; label: string; danger?: boolean; disabled?: boolean }
   | { kind: "divider"; value: string };
 
 interface MenuListProps {
+  header?: ReactNode;
   entries: readonly MenuEntry[];
   onSelect: (value: string) => void;
-  onCheck?: (value: string, checked: boolean) => void;
 }
 
-function MenuList({ entries, onSelect, onCheck }: MenuListProps) {
+function MenuList({ header, entries, onSelect }: MenuListProps) {
   return (
     <Layer>
       <ArkMenu.Positioner>
         <ArkMenu.Content className="ui-dropdown-menu">
+          {header !== undefined && <div className="menu-header">{header}</div>}
           {entries.map((entry) => {
             if (entry.kind === "divider") return <ArkMenu.Separator key={entry.value} className="ui-dropdown-divider" />;
-            if (entry.kind === "check") {
-              return (
-                <ArkMenu.CheckboxItem
-                  key={entry.value}
-                  value={entry.value}
-                  checked={entry.checked}
-                  closeOnSelect={false}
-                  onCheckedChange={(checked) => onCheck?.(entry.value, checked)}
-                  className="ui-dropdown-item"
-                >
-                  <ArkMenu.ItemText>{entry.label}</ArkMenu.ItemText>
-                  <ArkMenu.ItemIndicator>
-                    <Check size={14} aria-hidden="true" />
-                  </ArkMenu.ItemIndicator>
-                </ArkMenu.CheckboxItem>
-              );
-            }
             return (
               <ArkMenu.Item
                 key={entry.value}
@@ -52,7 +34,6 @@ function MenuList({ entries, onSelect, onCheck }: MenuListProps) {
                 className={cx("ui-dropdown-item", entry.danger === true && "danger")}
               >
                 <span>{entry.label}</span>
-                {entry.shortcut !== undefined && <kbd>{entry.shortcut}</kbd>}
               </ArkMenu.Item>
             );
           })}

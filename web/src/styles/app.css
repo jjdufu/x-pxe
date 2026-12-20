@@ -33,11 +33,10 @@
 :is(.ui-dropdown-menu, .ui-select-menu, .combobox-dropdown, .ui-popover, .ui-menu):focus-visible {
   box-shadow: var(--glass-popover-shadow);
 }
-:is(.ui-dialog, .ui-drawer, .cmd-dialog):focus-visible {
+:is(.ui-dialog, .ui-drawer):focus-visible {
   box-shadow: var(--glass-dialog-shadow);
 }
-.ui-drawer-body:focus-visible,
-.cmd-input-wrap input:focus-visible {
+.ui-drawer-body:focus-visible {
   box-shadow: none;
 }
 
@@ -47,7 +46,6 @@
   .modal-backdrop,
   .ui-dialog,
   .ui-drawer,
-  .cmd-dialog,
   .toast,
   .skeleton,
   .section-title,
@@ -88,7 +86,6 @@
   .save-bar,
   .ui-dialog,
   .ui-drawer,
-  .cmd-dialog,
   .ui-dropdown-menu,
   .ui-select-menu,
   .combobox-dropdown,

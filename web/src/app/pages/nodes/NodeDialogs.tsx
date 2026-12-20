@@ -594,7 +594,7 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
         await perform({
           success: `${node.hostname}：已删除`,
           failure: `${node.hostname}：删除失败`,
-          invalidate: [["nodes"], ["overview"], ["history"], ["audit"]],
+          invalidate: [["nodes"], ["overview"], ["history"]],
           run: () => deleteNode(node.id),
         });
       } else {

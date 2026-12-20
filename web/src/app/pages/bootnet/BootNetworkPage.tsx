@@ -1,6 +1,5 @@
-// 引导网络（step-12 §3.6）：模式 RadioCards、网卡、DHCP 规则、守护状态、现网扫描与冲突确认、外部 DHCP 片段、观测。
+// 引导网络（step-12 §3.6）：模式 RadioCards、网卡、DHCP 规则、守护状态、现网扫描与冲突确认、外部 DHCP 片段。
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { Button } from "../../../components/ui/button";
 import { CodeBlock } from "../../../components/ui/code";
 import { RadioCards, Switch } from "../../../components/ui/controls";
@@ -13,16 +12,13 @@ import { Select } from "../../../components/ui/select";
 import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
-import type { BootnetStatus, DhcpLease, DhcpServerConfig, Observation, ProbeReport } from "../../../lib/types";
+import type { BootnetStatus, DhcpLease, DhcpServerConfig, ProbeReport } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
-import { useAction, useBootnetLeases, useBootnetStatus, useObservations, useRole, useSnippets, useSystemInfo } from "../../data";
+import { useAction, useBootnetLeases, useBootnetStatus, useRole, useSnippets, useSystemInfo } from "../../data";
 import { SingletonSave, useSingleton } from "../configs/singleton";
 import {
   bootnetModeLabel,
   DEFAULT_LEASE_TTL,
-  formatObsArch,
-  formatObsDetail,
-  formatObsKind,
   leaseBadge,
   parseDnsList,
   readDhcpConfig,
@@ -144,7 +140,7 @@ function ProbeCard({ probe }: { probe: ProbeReport | null }) {
         open={confirm}
         onOpenChange={setConfirm}
         title="确认现网冲突"
-        description="确认后本机将继续应答 PXE 请求；同网段的其他引导服务器可能导致机器从错误来源引导。此操作写入审计。"
+        description="确认后本机将继续应答 PXE 请求；同网段的其他引导服务器可能导致机器从错误来源引导。"
         confirmLabel="确认冲突"
         busy={busy}
         onConfirm={() => {
@@ -168,50 +164,6 @@ function SnippetTabs() {
       <CardLabel>现有 DHCP 配置片段</CardLabel>
       <Tabs label="DHCP 片段" value={current} onChange={setTab} items={items.map((item) => ({ value: item.kind, label: item.kind, content: <CodeBlock code={item.text} label={`${item.kind} 片段`} /> }))} />
     </Card>
-  );
-}
-
-function Observations() {
-  const query = useObservations();
-  const navigate = useNavigate();
-  const { canOperate } = useRole();
-  return (
-    <Section title="DHCP 观测" description="最近收到的 PXE 请求；未登记的 MAC 可导入为节点。">
-      <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "暂无观测", description: "守护进程收到 PXE 请求后显示在这里。" }}>
-        {(rows) => (
-          <DataTable<Observation>
-            id="observations"
-            label="DHCP 观测"
-            rows={rows}
-            rowKey={(row) => String(row.id)}
-            searchText={(row) => `${row.mac} ${formatObsArch(row.arch)} ${row.kind} ${formatObsKind(row.kind)} ${formatObsDetail(row.kind, row.detail)}`}
-            columns={[
-              { id: "at", header: "时间", cell: (row) => fmtTime(row.at), sortValue: (row) => row.at, data: true },
-              { id: "mac", header: "MAC", cell: (row) => row.mac || "—", data: true, hideable: false },
-              { id: "arch", header: "架构", cell: (row) => formatObsArch(row.arch) },
-              { id: "kind", header: "类型", cell: (row) => <Badge>{formatObsKind(row.kind)}</Badge> },
-              {
-                id: "detail",
-                header: "说明",
-                cell: (row) => {
-                  const summary = formatObsDetail(row.kind, row.detail);
-                  return (
-                    <span className="truncate-cell" title={summary}>
-                      {summary}
-                    </span>
-                  );
-                },
-              },
-            ]}
-            rowMenu={(row) => [{ kind: "item", value: "import", label: "导入为节点", disabled: row.mac === "" || !canOperate }]}
-            onRowMenu={(row) => {
-              if (row.mac === "" || !canOperate) return;
-              void navigate(`/nodes?import=${encodeURIComponent(row.mac)}`);
-            }}
-          />
-        )}
-      </AsyncView>
-    </Section>
   );
 }
 
@@ -441,7 +393,7 @@ function LeasesSection({ showEmpty }: { showEmpty: boolean }) {
             rowKey={(row) => row.ip}
             searchText={(row) => `${row.ip} ${row.mac} ${row.hostname ?? ""}`}
             columns={[
-              { id: "ip", header: "IP", cell: (row) => row.ip, data: true, hideable: false },
+              { id: "ip", header: "IP", cell: (row) => row.ip, data: true },
               { id: "mac", header: "MAC", cell: (row) => row.mac, data: true },
               { id: "hostname", header: "主机名", cell: (row) => row.hostname ?? "—" },
               {
@@ -619,10 +571,7 @@ function Editor() {
 export function BootNetworkPage() {
   return (
     <div className="page-stack">
-      <Section title="引导网络" description="与现网 DHCP 的协作方式；保存后守护进程在下一次轮询生效。">
-        <Editor />
-      </Section>
-      <Observations />
+      <Editor />
     </div>
   );
 }

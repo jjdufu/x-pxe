@@ -6,7 +6,6 @@ import { api, ApiError } from "../lib/api";
 import type {
   ArchivableConfigKind,
   AssetsView,
-  AuditPage,
   BmcCreateInput,
   BmcCreateResponse,
   BmcItem,
@@ -53,7 +52,8 @@ export function useRole(): RoleInfo {
     isAdmin: role === "admin",
   };
 }
-export const useSystemInfo = () => useQuery({ queryKey: ["system"], queryFn: () => api<SystemInfo | null>("/system/info") });
+export const useSystemInfo = (enabled = true) =>
+  useQuery({ queryKey: ["system"], queryFn: () => api<SystemInfo | null>("/system/info"), enabled, retry: false });
 export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => api<Overview | null>("/overview") });
 export const useNodes = () => useQuery({ queryKey: ["nodes"], queryFn: () => api<NodeRow[]>("/nodes") });
 export const useTimeline = (id: number | null) =>
@@ -75,7 +75,6 @@ export const useBootnetLeases = () => useQuery({ queryKey: ["bootnet", "leases"]
 export const useObservations = () => useQuery({ queryKey: ["bootnet", "observations"], queryFn: () => api<Observation[]>("/bootnet/observations") });
 export const useSnippets = (enabled: boolean) => useQuery({ queryKey: ["bootnet", "snippets"], queryFn: () => api<Snippets | null>("/bootnet/snippets"), enabled });
 export const useHistory = () => useQuery({ queryKey: ["history"], queryFn: () => api<HistoryRow[]>("/history") });
-export const useAudit = (params: string) => useQuery({ queryKey: ["audit", params], queryFn: () => api<AuditPage | null>(`/audit?${params}`), placeholderData: (previous) => previous });
 export const useUsers = (enabled: boolean) => useQuery({ queryKey: ["users"], queryFn: () => api<UserSummary[]>("/users"), enabled });
 export const useSessions = () => useQuery({ queryKey: ["me", "sessions"], queryFn: () => api<SessionInfo[]>("/me/sessions") });
 export const useTokens = () => useQuery({ queryKey: ["me", "tokens"], queryFn: () => api<TokenInfo[]>("/me/tokens") });

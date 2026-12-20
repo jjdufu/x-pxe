@@ -33,7 +33,7 @@ export function HoverCard({ content, children }: { content: ReactNode; children:
 
 export function Popover({ title, content, children }: { title: string; content: ReactNode; children: ReactElement }) {
   return (
-    <ArkPopover.Root positioning={FIXED}>
+    <ArkPopover.Root positioning={FIXED} lazyMount unmountOnExit>
       <ArkPopover.Trigger asChild>{children}</ArkPopover.Trigger>
       <Layer>
         <ArkPopover.Positioner>

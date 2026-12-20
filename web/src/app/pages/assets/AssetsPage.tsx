@@ -7,7 +7,7 @@ import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge, Steps } from "../../../components/ui/feedback";
 import { Field, Input, Textarea } from "../../../components/ui/field";
 import { FileDrop } from "../../../components/ui/file-drop";
-import { Card, CardLabel, Section } from "../../../components/ui/layout";
+import { Card, CardLabel } from "../../../components/ui/layout";
 import { Tabs } from "../../../components/ui/tabs";
 import { Menu, type MenuEntry } from "../../../components/ui/menu";
 import { HoverCard } from "../../../components/ui/overlay";
@@ -120,9 +120,11 @@ function KindCard({
         { kind: "item", value: "upload", label: "上传文件", disabled: kind.startsWith("debian") || !role.canOperate },
       ];
   return (
-    <Card>
+    <Card className="asset-kind-card">
       <div className="row-between">
-        <CardLabel>{title}</CardLabel>
+        <CardLabel className="asset-kind-title" title={title}>
+          {title}
+        </CardLabel>
         <Menu
           trigger={
             <Button size="sm" variant="outline" disabled={busy || !role.canOperate}>
@@ -138,7 +140,9 @@ function KindCard({
         />
       </div>
       {active === undefined ? (
-        <p className="muted-text">尚未激活任何版本{candidates.length > 0 ? `（有 ${String(candidates.length)} 个候选）` : ""}</p>
+        <p className="muted-text asset-kind-placeholder">
+          尚未激活任何版本{candidates.length > 0 ? `（有 ${String(candidates.length)} 个候选）` : ""}
+        </p>
       ) : (
         <dl className="kv">
           <dt>当前版本</dt>
@@ -161,6 +165,7 @@ function KindCard({
         <Button
           size="sm"
           variant="ghost"
+          className="asset-kind-rollback"
           disabled={!role.isAdmin}
           onClick={() => {
             onPending({ type: "rollback", kind });
@@ -265,7 +270,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
           if (!open) close();
         }}
         title="激活资产"
-        description="未执行金丝雀装机时必须填写跳过理由（写入审计）。"
+        description="未执行金丝雀装机时必须填写跳过理由。"
         confirmLabel="激活"
         busy={busy}
         confirmDisabled={reason.trim() === ""}
@@ -274,7 +279,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
           void perform({
             success: "已激活",
             failure: "激活失败",
-            invalidate: [["assets"], ["audit"]],
+            invalidate: [["assets"]],
             run: () => api("/assets/activate", { method: "POST", body: { kind: pending.asset.kind, asset_id: pending.asset.id, skip_canary_reason: reason.trim() } }),
           }).then(done);
         }}
@@ -317,7 +322,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         busy={busy}
         onConfirm={() => {
           if (pending?.type !== "rollback") return;
-          void perform({ success: "已回滚", failure: "回滚失败", invalidate: [["assets"], ["audit"]], run: () => api("/assets/rollback", { method: "POST", body: { kind: pending.kind } }) }).then(done);
+          void perform({ success: "已回滚", failure: "回滚失败", invalidate: [["assets"]], run: () => api("/assets/rollback", { method: "POST", body: { kind: pending.kind } }) }).then(done);
         }}
       >
         {pending?.type === "rollback" && (
@@ -473,7 +478,7 @@ function NetbootAssets() {
                 filter={{ label: "种类", options: KINDS.map((item) => ({ value: item.kind, label: item.title })), match: (row, value) => row.kind === value }}
                 columns={[
                   { id: "kind", header: "种类", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
-                  { id: "label", header: "标签", cell: (row) => row.label, hideable: false },
+                  { id: "label", header: "标签", cell: (row) => row.label },
                   { id: "sha", header: "SHA-256", cell: (row) => <Sha value={row.sha256} />, data: true },
                   { id: "size", header: "大小", cell: (row) => fmtBytes(row.size), sortValue: (row) => row.size, data: true },
                   { id: "source", header: "来源", cell: (row) => SOURCE_LABEL[row.source] ?? row.source },
@@ -518,16 +523,14 @@ function NetbootAssets() {
 export function AssetsPage() {
   const [tab, setTab] = useState("netboot");
   return (
-    <Section title="资产" description="iPXE 与 Debian 网络引导的版本、校验与激活；手动网络引导用的安装 ISO。">
-      <Tabs
-        label="资产类别"
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: "netboot", label: "iPXE 与网络引导", content: <NetbootAssets /> },
-          { value: "iso", label: "ISO 镜像", content: <IsoTab /> },
-        ]}
-      />
-    </Section>
+    <Tabs
+      label="资产类别"
+      value={tab}
+      onChange={setTab}
+      items={[
+        { value: "netboot", label: "iPXE 与网络引导", content: <NetbootAssets /> },
+        { value: "iso", label: "ISO 镜像", content: <IsoTab /> },
+      ]}
+    />
   );
 }

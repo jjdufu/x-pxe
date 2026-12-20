@@ -1,7 +1,7 @@
 // 总览（step-12 §3.2）：状态计数、引导网络健康、资产就绪、近 30 天装机结果、最近事件。
 import { Link, useNavigate } from "react-router";
 import { Alert, Badge, Timeline, Tracker, type TrackerDay } from "../../components/ui/feedback";
-import { Card, CardLabel, Section } from "../../components/ui/layout";
+import { Card, CardLabel } from "../../components/ui/layout";
 import { fmtTime, shortSha, stateLabel } from "../../lib/format";
 import type { AssetsView, BootnetStatus, Overview } from "../../lib/types";
 import { AsyncView } from "../AsyncView";
@@ -149,10 +149,8 @@ function OverviewBody({ data }: { data: Overview }) {
 export function OverviewPage() {
   const query = useOverview();
   return (
-    <Section title="总览" description="节点状态、引导网络与资产就绪情况。">
-      <AsyncView query={query} isEmpty={(data) => data === null} empty={{ title: "暂无概况", description: "控制面尚未返回运行概况。" }}>
-        {(data) => (data === null ? null : <OverviewBody data={data} />)}
-      </AsyncView>
-    </Section>
+    <AsyncView query={query} isEmpty={(data) => data === null} empty={{ title: "暂无概况", description: "控制面尚未返回运行概况。" }}>
+      {(data) => (data === null ? null : <OverviewBody data={data} />)}
+    </AsyncView>
   );
 }

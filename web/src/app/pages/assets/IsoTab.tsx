@@ -39,7 +39,6 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
       setLabel("");
       setExpected("");
       void client.invalidateQueries({ queryKey: ["isos"] });
-      void client.invalidateQueries({ queryKey: ["audit"] });
     } catch (error) {
       notify("上传失败", "danger", errorText(error));
     } finally {
@@ -51,24 +50,26 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
       <div className="page-stack">
         <CardLabel>上传 ISO</CardLabel>
         <FileDrop label="ISO 文件" accept=".iso,application/x-iso9660-image" maxBytes={maxBytes} onFiles={setFiles} />
-        <Field label="标签" hint="留空时使用文件名">
-          <Input
-            value={label}
-            maxLength={128}
-            onChange={(event) => {
-              setLabel(event.target.value);
-            }}
-          />
-        </Field>
-        <Field label="期望的 SHA-256" hint="可选；不一致即拒收" {...(badSha ? { error: "须为 64 位十六进制" } : {})}>
-          <Input
-            className="mono"
-            value={expected}
-            onChange={(event) => {
-              setExpected(event.target.value);
-            }}
-          />
-        </Field>
+        <div className="field-grid">
+          <Field label="标签" hint="留空时使用文件名">
+            <Input
+              value={label}
+              maxLength={128}
+              onChange={(event) => {
+                setLabel(event.target.value);
+              }}
+            />
+          </Field>
+          <Field label="期望的 SHA-256" hint="可选；不一致即拒收" {...(badSha ? { error: "须为 64 位十六进制" } : {})}>
+            <Input
+              className="mono"
+              value={expected}
+              onChange={(event) => {
+                setExpected(event.target.value);
+              }}
+            />
+          </Field>
+        </div>
         {ratio !== null && <Progress value={Math.round(ratio * 100)} label="上传进度" />}
         <div className="row-end">
           <Button
@@ -98,7 +99,7 @@ export function IsoTab() {
       <AsyncView
         query={query}
         isEmpty={(view) => view === null || view.items.length === 0}
-        empty={{ title: "暂无 ISO 镜像", description: "上传安装 ISO 后，可在“手动引导菜单”中引用它。" }}
+        empty={{ title: "暂无 ISO 镜像", description: "上传安装 ISO 后，可在“引导菜单”中引用它。" }}
       >
         {(view) =>
           view === null ? null : (
@@ -113,7 +114,7 @@ export function IsoTab() {
                 rowKey={(row) => row.iso.sha256}
                 searchText={(row) => `${row.iso.label} ${row.iso.volume_id} ${row.iso.sha256} ${row.iso.detected_family}`}
                 columns={[
-                  { id: "label", header: "标签", cell: (row) => row.iso.label, hideable: false },
+                  { id: "label", header: "标签", cell: (row) => row.iso.label },
                   { id: "volume", header: "卷标", cell: (row) => <span className="mono">{row.iso.volume_id || "—"}</span> },
                   { id: "size", header: "大小", cell: (row) => fmtBytes(row.iso.size), sortValue: (row) => row.iso.size, data: true },
                   {
@@ -160,7 +161,7 @@ export function IsoTab() {
         busy={busy}
         onConfirm={() => {
           if (pending === null) return;
-          void perform({ success: "已删除", failure: "删除失败", invalidate: [["isos"], ["boot-menu"], ["audit"]], run: () => api(`/isos/${pending.iso.sha256}`, { method: "DELETE" }) }).then((result) => {
+          void perform({ success: "已删除", failure: "删除失败", invalidate: [["isos"], ["boot-menu"]], run: () => api(`/isos/${pending.iso.sha256}`, { method: "DELETE" }) }).then((result) => {
             if (result !== undefined) setPending(null);
           });
         }}

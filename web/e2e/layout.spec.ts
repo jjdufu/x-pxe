@@ -1,6 +1,5 @@
 // 布局几何回归门禁（Batch D）：在 1440×900 与 1280×720 视口下以确定性几何断言验证外壳对齐、编辑器左栏/Schema 钩子、
-// 行菜单截断与焦点契约、抽屉步骤条与初始焦点、底栏按钮间距及区块子块垂直间距（路由拦截，离线）。
-import type { Page } from "@playwright/test";
+// 行菜单截断与焦点契约、抽屉步骤条与初始焦点、底栏按钮间距、设置页 3-Tab 2 列等高卡及资产页首行 3 卡等高齐平（路由拦截，离线）。
 import { expect, mockApi, test } from "./fixtures";
 
 const VIEWPORTS = [
@@ -8,50 +7,12 @@ const VIEWPORTS = [
   { width: 1280, height: 720 },
 ] as const;
 
-interface SectionGap {
-  section: string;
-  prev: string;
-  next: string;
-  gap: number;
-}
-
-/** 校验页面上每个 .showcase-section 内相邻可见直系子块的垂直间距 >= minGapPx。 */
-async function assertSectionGaps(page: Page, minGapPx: number, minPairs: number): Promise<void> {
-  const gaps = await page.evaluate((): SectionGap[] => {
-    const describe = (element: HTMLElement): string => {
-      const classes = element.className.trim();
-      return classes === "" ? element.tagName.toLowerCase() : `${element.tagName.toLowerCase()}.${classes.split(/\s+/u).join(".")}`;
-    };
-    const results: SectionGap[] = [];
-    for (const section of document.querySelectorAll<HTMLElement>(".showcase-section")) {
-      const title = section.querySelector(".section-title")?.textContent.trim() ?? "(unnamed)";
-      const visibleChildren = Array.from(section.children).filter((child): child is HTMLElement => {
-        if (!(child instanceof HTMLElement)) return false;
-        const style = getComputedStyle(child);
-        if (style.display === "none" || style.visibility === "hidden" || style.position === "fixed" || style.position === "absolute") return false;
-        const rect = child.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-      });
-      for (let index = 1; index < visibleChildren.length; index += 1) {
-        const prev = visibleChildren[index - 1];
-        const next = visibleChildren[index];
-        if (prev === undefined || next === undefined) continue;
-        const prevRect = prev.getBoundingClientRect();
-        const nextRect = next.getBoundingClientRect();
-        results.push({
-          section: title,
-          prev: describe(prev),
-          next: describe(next),
-          gap: nextRect.top - prevRect.bottom,
-        });
-      }
-    }
-    return results;
-  });
-  expect(gaps.length).toBeGreaterThanOrEqual(minPairs);
-  for (const item of gaps) {
-    expect(item.gap, `${item.section}: ${item.prev} → ${item.next} 间距仅 ${item.gap.toFixed(1)} px`).toBeGreaterThanOrEqual(minGapPx);
-  }
+interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  height: number;
 }
 
 for (const viewport of VIEWPORTS) {
@@ -77,11 +38,35 @@ for (const viewport of VIEWPORTS) {
         expect(Math.abs(seam.sidebarBottom - seam.topbarBottom)).toBeLessThanOrEqual(1);
       }
       await expect(page.locator(".topbar .divider-v")).toHaveCount(0);
-      const mainBackdrop = await page.evaluate(() => {
+      const mainStyle = await page.evaluate(() => {
         const main = document.querySelector(".app-main");
-        return main === null ? "" : getComputedStyle(main).backdropFilter;
+        if (main === null) return null;
+        const style = getComputedStyle(main);
+        return {
+          backdropFilter: style.backdropFilter,
+          borderTopWidth: style.borderTopWidth,
+          borderRightWidth: style.borderRightWidth,
+          borderBottomWidth: style.borderBottomWidth,
+          borderLeftWidth: style.borderLeftWidth,
+        };
       });
-      expect(mainBackdrop).toContain("blur(");
+      expect(mainStyle).not.toBeNull();
+      if (mainStyle !== null) {
+        expect(mainStyle.backdropFilter).toContain("blur(");
+        expect(mainStyle.borderTopWidth).toBe("0px");
+        expect(mainStyle.borderRightWidth).toBe("0px");
+        expect(mainStyle.borderBottomWidth).toBe("0px");
+        expect(mainStyle.borderLeftWidth).toBe("0px");
+      }
+
+      const userBtn = page.locator(".topbar-user-btn");
+      await expect(userBtn).toBeVisible();
+      await userBtn.click();
+      const divider = page.locator('[role="menu"][data-state="open"] hr.ui-dropdown-divider');
+      await expect(divider).toBeVisible();
+      const dividerBorderTop = await divider.evaluate((el) => getComputedStyle(el).borderTopWidth);
+      expect(dividerBorderTop).toBe("0px");
+      await page.keyboard.press("Escape");
       expect(external).toHaveLength(0);
     });
 
@@ -234,24 +219,76 @@ for (const viewport of VIEWPORTS) {
       expect(external).toHaveLength(0);
     });
 
-    test("设置页与审计页区块相邻子块垂直间距 >= 12px", async ({ page, external }) => {
+    test("设置页 3-Tab 2 列等高卡与资产页首行 3 卡等高齐平", async ({ page, external }) => {
       await mockApi(page);
 
       await page.goto("/settings");
-      await expect(page.getByRole("button", { name: "修改密码" })).toBeVisible();
-      await expect(page.getByRole("table", { name: "活动会话" })).toBeVisible();
-      await expect(page.getByRole("table", { name: "API 令牌" })).toBeVisible();
-      await expect(page.getByRole("table", { name: "用户" })).toBeVisible();
-      await expect(page.getByText("启动配置（只读）")).toBeVisible();
-      await expect(page.getByRole("button", { name: "主题设置" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "系统与装机" })).toHaveAttribute("aria-selected", "true");
+      const settingsTabsBorder = await page
+        .locator('.tabs-bar[role="tablist"]')
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderBottomWidth);
+      expect(settingsTabsBorder).toBe("0px");
+      await expect(page.getByText("装机超时")).toBeVisible();
+      await expect(page.getByText("运行环境（只读）")).toBeVisible();
+      await expect(page.getByRole("button", { name: "主题设置" })).toHaveCount(0);
       await expect(page.locator(".skeleton")).toHaveCount(0);
-      await assertSectionGaps(page, 12, 5);
 
-      await page.goto("/audit");
-      await expect(page.getByRole("table", { name: "审计日志" })).toBeVisible();
-      await page.getByRole("button", { name: "校验哈希链" }).click();
-      await expect(page.getByText("哈希链完整")).toBeVisible();
-      await assertSectionGaps(page, 12, 3);
+      const settingsGrid = page.locator(".settings-grid-2");
+      await expect(settingsGrid).toBeVisible();
+      const settingsBoxes = await settingsGrid.evaluate((container): Box[] =>
+        Array.from(container.children).map((child) => {
+          const rect = child.getBoundingClientRect();
+          return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height };
+        }),
+      );
+      expect(settingsBoxes).toHaveLength(2);
+      const [leftCard, rightCard] = settingsBoxes;
+      expect(leftCard).toBeDefined();
+      expect(rightCard).toBeDefined();
+      if (leftCard !== undefined && rightCard !== undefined) {
+        expect(Math.abs(leftCard.top - rightCard.top)).toBeLessThanOrEqual(2);
+        expect(Math.abs(leftCard.height - rightCard.height)).toBeLessThanOrEqual(2);
+        expect(Math.abs(leftCard.bottom - rightCard.bottom)).toBeLessThanOrEqual(2);
+        expect(rightCard.left).toBeGreaterThanOrEqual(leftCard.right);
+      }
+
+      await page.getByRole("tab", { name: "会话与令牌" }).click();
+      await expect(page.getByRole("table", { name: "API 令牌" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "活动会话" })).toBeVisible();
+
+      await page.getByRole("tab", { name: "用户管理" }).click();
+      await expect(page.getByRole("table", { name: "用户" })).toBeVisible();
+
+      await page.goto("/assets");
+      const assetsTabsBorder = await page
+        .locator('.tabs-bar[role="tablist"]')
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderBottomWidth);
+      expect(assetsTabsBorder).toBe("0px");
+      const assetGrid = page.locator(".asset-kind-grid");
+      await expect(assetGrid).toBeVisible();
+      const assetBoxes = await assetGrid.evaluate((container): Box[] =>
+        Array.from(container.children).map((child) => {
+          const rect = child.getBoundingClientRect();
+          return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height };
+        }),
+      );
+      expect(assetBoxes.length).toBeGreaterThanOrEqual(3);
+      const [c0, c1, c2] = assetBoxes;
+      expect(c0).toBeDefined();
+      expect(c1).toBeDefined();
+      expect(c2).toBeDefined();
+      if (c0 !== undefined && c1 !== undefined && c2 !== undefined) {
+        const tops = [c0.top, c1.top, c2.top];
+        const heights = [c0.height, c1.height, c2.height];
+        const bottoms = [c0.bottom, c1.bottom, c2.bottom];
+        expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+        expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(2);
+        expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(2);
+        expect(c1.left).toBeGreaterThanOrEqual(c0.right);
+        expect(c2.left).toBeGreaterThanOrEqual(c1.right);
+      }
 
       expect(external).toHaveLength(0);
     });

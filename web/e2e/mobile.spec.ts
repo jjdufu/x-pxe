@@ -16,7 +16,7 @@ for (const width of [375, 767]) {
     await expect(menu).toBeVisible();
     await menu.click();
     await expect(page.locator(".sidebar")).toHaveClass(/open/u);
-    await page.getByRole("link", { name: "资产" }).click();
+    await page.getByRole("link", { name: "资产配置" }).click();
     await expect(page.locator(".sidebar")).not.toHaveClass(/open/u);
     expect(external).toHaveLength(0);
   });

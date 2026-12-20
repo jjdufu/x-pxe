@@ -6,14 +6,13 @@ export type ApiState = "populated" | "empty" | "loading" | "error";
 
 export const PAGES: { path: string; name: string; endpoint: string }[] = [
   { path: "/", name: "总览", endpoint: "/api/v1/overview" },
-  { path: "/nodes", name: "节点", endpoint: "/api/v1/nodes" },
+  { path: "/nodes", name: "节点配置", endpoint: "/api/v1/nodes" },
+  { path: "/observations", name: "地址观测", endpoint: "/api/v1/bootnet/observations" },
   { path: "/profiles", name: "装机配置", endpoint: "/api/v1/configs/profile" },
   { path: "/init-plans", name: "初始化计划", endpoint: "/api/v1/configs/init_plan" },
   { path: "/boot-network", name: "引导网络", endpoint: "/api/v1/configs/boot_network" },
-  { path: "/assets", name: "资产", endpoint: "/api/v1/assets" },
-  { path: "/boot-menu", name: "手动引导菜单", endpoint: "/api/v1/configs/boot_menu" },
-  { path: "/history", name: "配置历史", endpoint: "/api/v1/history" },
-  { path: "/audit", name: "审计日志", endpoint: "/api/v1/audit" },
+  { path: "/assets", name: "资产配置", endpoint: "/api/v1/assets" },
+  { path: "/boot-menu", name: "引导菜单", endpoint: "/api/v1/configs/boot_menu" },
   { path: "/settings", name: "设置", endpoint: "/api/v1/me" },
 ];
 
@@ -110,16 +109,6 @@ const POPULATED: Record<string, unknown> = {
     { kind: "profile", object_id: 1, name: "nexus-lvm", head_version: 2, version: 2, parent_version: 1, author: "admin", created_at: NOW - 100, comment: "调整 NTP", content_sha256: "a".repeat(64) },
     { kind: "profile", object_id: 1, name: "nexus-lvm", head_version: 2, version: 1, parent_version: null, author: "admin", created_at: NOW - 1000, comment: "", content_sha256: "c".repeat(64) },
   ],
-  "/api/v1/audit": {
-    total: 2,
-    actors: ["admin"],
-    actions: ["auth.login", "node.armed"],
-    entries: [
-      { id: 2, at: "2026-11-18T12:00:00Z", actor: "admin", ip: "10.0.0.5", action: "node.armed", target: "node:2", outcome: "ok", detail: {} },
-      { id: 1, at: "2026-11-18T11:59:00Z", actor: "admin", ip: "10.0.0.5", action: "auth.login", target: "user:1", outcome: "ok", detail: {} },
-    ],
-  },
-  "/api/v1/audit/verify": { checked: 42, first_broken: null },
   "/api/v1/users": [{ id: 1, username: "admin", role: "admin", disabled: false, must_change_password: false, created_at: NOW - 86400 }],
   "/api/v1/me/sessions": [{ key: "77ba047a3f1aab11", created_at: NOW - 600, last_seen_at: NOW, expires_at: NOW + 43200, ip: "10.0.0.5", user_agent: "Mozilla/5.0", current: true }],
   "/api/v1/me/tokens": [{ id: 1, name: "ci", prefix: "xpxe_ab12", scopes: ["read"], created_at: NOW - 600, expires_at: NOW + 86400 * 90 }],
@@ -160,13 +149,13 @@ const POPULATED: Record<string, unknown> = {
 const EMPTY: Record<string, unknown> = {
   "/api/v1/overview": null,
   "/api/v1/nodes": [],
+  "/api/v1/bootnet/observations": [],
   "/api/v1/configs/profile": [],
   "/api/v1/configs/init_plan": [],
   "/api/v1/configs/boot_network": [],
   "/api/v1/configs/boot_menu": [],
   "/api/v1/assets": { assets: [], channels: { channels: {} } },
   "/api/v1/history": [],
-  "/api/v1/audit": null,
   "/api/v1/me": null,
 };
 

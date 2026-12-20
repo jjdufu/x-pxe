@@ -5,7 +5,6 @@ import { useSearchParams } from "react-router";
 import { Button } from "../../../components/ui/button";
 import { DataTable, type Column } from "../../../components/ui/data-table";
 import { Badge } from "../../../components/ui/feedback";
-import { Section } from "../../../components/ui/layout";
 import type { MenuEntry } from "../../../components/ui/menu";
 import { notify } from "../../../components/ui/toast";
 import { copyText } from "../../../lib/clipboard";
@@ -29,7 +28,7 @@ function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean })
     { kind: "item", value: "reset", label: "重置为空闲", disabled: !role.canOperate || node.state !== "failed" },
     { kind: "divider", value: "d1" },
     { kind: "item", value: "copy", label: "复制 MAC" },
-    { kind: "item", value: "open", label: "打开详情", shortcut: "Enter" },
+    { kind: "item", value: "open", label: "打开详情" },
     { kind: "divider", value: "d2" },
     { kind: "item", value: "delete", label: "删除节点", danger: true, disabled: !role.isAdmin || !DELETABLE_STATES.has(node.state) },
   ];
@@ -74,7 +73,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
     }
   };
 
-  // 命令面板 “武装 <主机名>” 跳转：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
+  // URL 参数触发武装确认：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
   const action = params.get("action");
   const shown: Pending = pending ?? (action === "arm" && openNode !== undefined ? { kind: "arm", nodes: [openNode] } : null);
 
@@ -86,13 +85,13 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
   }, [profiles.data, plans.data]);
 
   const columns: Column<NodeRow>[] = [
-    { id: "hostname", header: "主机名", cell: (row) => row.hostname, sortValue: (row) => row.hostname, hideable: false },
+    { id: "hostname", header: "主机名", cell: (row) => row.hostname, sortValue: (row) => row.hostname },
     { id: "mac", header: "MAC", cell: (row) => row.mac, sortValue: (row) => row.mac, data: true },
     { id: "channel", header: "通道", cell: (row) => <Badge tone="outline">{row.channel.type === "redfish" ? "Redfish" : "LAN"}</Badge> },
     { id: "firmware", header: "固件", cell: (row) => row.firmware.toUpperCase() },
     { id: "profile", header: "装机配置", cell: (row) => names.get(`p${String(row.profile_id)}`) ?? `#${String(row.profile_id)}` },
     { id: "plan", header: "初始化计划", cell: (row) => names.get(`i${String(row.init_plan_id)}`) ?? `#${String(row.init_plan_id)}` },
-    { id: "state", header: "状态", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state, hideable: false },
+    { id: "state", header: "状态", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state },
     { id: "deadline", header: "截止", cell: (row) => <Countdown deadline={row.deadline_at} />, data: true },
     { id: "since", header: "状态起始", cell: (row) => fmtTime(row.state_since), sortValue: (row) => row.state_since, data: true },
   ];
@@ -263,13 +262,11 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
 export function NodesPage() {
   const query = useNodes();
   return (
-    <Section title="节点" description="已登记的目标机与当前状态。">
-      <AsyncView
-        query={query}
-        loading={<DataTable id="nodes" label="节点" rows={[]} rowKey={(row: NodeRow) => String(row.id)} columns={[]} loading />}
-      >
-        {(rows) => <NodesTable rows={rows} />}
-      </AsyncView>
-    </Section>
+    <AsyncView
+      query={query}
+      loading={<DataTable id="nodes" label="节点" rows={[]} rowKey={(row: NodeRow) => String(row.id)} columns={[]} loading />}
+    >
+      {(rows) => <NodesTable rows={rows} />}
+    </AsyncView>
   );
 }

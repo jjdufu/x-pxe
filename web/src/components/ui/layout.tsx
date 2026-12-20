@@ -28,7 +28,3 @@ export function Section({ title, description, actions, children, id }: { title: 
     </section>
   );
 }
-
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>;
-}

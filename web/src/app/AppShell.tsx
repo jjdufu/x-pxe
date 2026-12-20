@@ -1,79 +1,129 @@
-// 应用外壳：取自参考实现 index.html 与 styles.css 第 2 节（.app-shell、.sidebar、.topbar、.canvas、移动端离屏抽屉）。
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LogOut, Menu as MenuIcon, Moon, Palette, Search, Sun } from "lucide-react";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+// 应用外壳：固定侧栏（桌面可折叠）+ 内嵌磨砂工作区 + 顶栏控制区 + 移动端离屏抽屉。
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ChevronDown, ChevronsLeft, ChevronsRight, Menu as MenuIcon, Monitor, Moon, Network, Sun } from "lucide-react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Badge } from "../components/ui/feedback";
-import { CommandPalette, type Command } from "../components/ui/command-palette";
+import { InfoHint } from "../components/ui/info-hint";
+import { Menu, type MenuEntry } from "../components/ui/menu";
+import { Popover, Tooltip } from "../components/ui/overlay";
 import { api } from "../lib/api";
 import { onUnauthorized } from "../lib/auth-bus";
 import { cx } from "../lib/cx";
 import { roleLabel } from "../lib/format";
 import { onDismissOverlays } from "../lib/overlay-bus";
-import type { NodeRow } from "../lib/types";
+import { readItem, writeItem } from "../lib/storage";
+import { useTheme, type ModeChoice } from "../theme/ThemeProvider";
 import { DefaultSkeleton } from "./AsyncView";
-import { useBootnetStatus, useMe } from "./data";
-import { ForcedPasswordDialog } from "./PasswordForm";
-import { useTheme } from "../theme/ThemeProvider";
-import { ThemeEditor } from "../theme/ThemeEditor";
+import { useBootnetStatus, useMe, useSystemInfo } from "./data";
 import { registerGlobalEvents } from "./global-events";
-import { ALL_PAGES, NAV, pageLabel } from "./nav";
+import { NAV, pageMeta } from "./nav";
+import { bootnetModeLabel } from "./pages/bootnet/dhcp-form";
+import { ForcedPasswordDialog, PasswordDialog } from "./PasswordForm";
 import { useEventStream } from "./use-event-stream";
 
-function SidebarFooter({ authed }: { authed: boolean }) {
-  const me = useMe();
-  const navigate = useNavigate();
-  const client = useQueryClient();
-  const bootnet = useBootnetStatus(authed);
-  const user = me.data?.user;
-  const healthy = bootnet.data?.healthy;
+const SIDEBAR_COLLAPSED_KEY = "xpxe.sidebar.collapsed";
+
+const MODE_LABEL: Record<ModeChoice, string> = {
+  system: "跟随系统",
+  light: "浅色",
+  dark: "深色",
+};
+
+function SidebarFooter({
+  authed,
+  collapsed,
+  onToggle,
+}: {
+  authed: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  const system = useSystemInfo(authed);
+  const rawVersion = system.data?.version;
+  const version = rawVersion === undefined || rawVersion === "" ? "" : rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
+  const label = collapsed ? "展开导航栏" : "收起导航栏";
   return (
     <div className="sidebar-footer">
-      <div className="sidebar-user">
-        <div className="sidebar-user-meta">
-          <span className="sidebar-username">{user?.username ?? "未登录"}</span>
-          {user !== undefined && <Badge tone="outline">{roleLabel(user.role)}</Badge>}
-        </div>
-        {user !== undefined && (
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="退出"
-            onClick={() => {
-              void api("/auth/logout", { method: "POST" })
-                .catch(() => undefined)
-                .then(() => {
-                  client.clear();
-                  void navigate("/login");
-                });
-            }}
-          >
-            <LogOut size={14} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-      <div className="sidebar-status">
-        <Badge tone={healthy === undefined ? "outline" : healthy ? "success" : "danger"} dot>
-          引导网络 {healthy === undefined ? "未知" : healthy ? "健康" : "异常"}
-        </Badge>
-      </div>
+      <span className="sidebar-version">{version}</span>
+      <Tooltip content={label}>
+        <button type="button" className="icon-btn" aria-label={label} aria-pressed={collapsed} onClick={onToggle}>
+          {collapsed ? <ChevronsRight size={16} aria-hidden="true" /> : <ChevronsLeft size={16} aria-hidden="true" />}
+        </button>
+      </Tooltip>
     </div>
   );
 }
 
+function BootnetPopover({ authed }: { authed: boolean }) {
+  const bootnet = useBootnetStatus(authed);
+  const healthy = bootnet.data?.healthy;
+  const unhealthy = bootnet.isError || healthy === false;
+  const beat = bootnet.data?.heartbeat?.heartbeat ?? null;
+  const statusLabel = unhealthy ? "异常" : healthy === true ? "健康" : "未知";
+  const dotClass = cx("status-dot", unhealthy ? "is-danger bad" : healthy === true ? "is-success" : "is-muted");
+  const revText = bootnet.data !== undefined && bootnet.data !== null ? `rev ${String(bootnet.data.rev)}` : "—";
+
+  return (
+    <Popover
+      title="引导网络"
+      content={
+        <div className="page-stack">
+          <dl className="kv">
+            <dt>状态</dt>
+            <dd>
+              <Badge tone={unhealthy ? "danger" : healthy === true ? "success" : "outline"} dot>
+                {statusLabel}
+              </Badge>
+            </dd>
+            <dt>模式</dt>
+            <dd>{bootnetModeLabel(beat?.mode)}</dd>
+            <dt>指令版本</dt>
+            <dd className="mono tabular">{revText}</dd>
+            {beat !== null && beat.version !== "" && (
+              <>
+                <dt>守护版本</dt>
+                <dd className="mono tabular">{beat.version}</dd>
+              </>
+            )}
+          </dl>
+          <Link to="/boot-network" className="ui-btn ui-btn-secondary ui-btn-sm">
+            查看详情
+          </Link>
+        </div>
+      }
+    >
+      <button type="button" className="icon-btn topbar-bootnet-btn" aria-label={`引导网络：${statusLabel}`}>
+        <Network size={15} aria-hidden="true" />
+        <span className={dotClass} aria-hidden="true" />
+      </button>
+    </Popover>
+  );
+}
+
 export function AppShell() {
-  const { mode, toggleMode, setEditorOpen } = useTheme();
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const { choice, cycleMode } = useTheme();
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => readItem(SIDEBAR_COLLAPSED_KEY) === "1");
   const [scrolled, setScrolled] = useState(false);
   const mainRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const client = useQueryClient();
   const me = useMe();
+  const user = me.data?.user;
   const authed = me.isSuccess && me.data !== null && !me.data.user.must_change_password;
   const stream = useEventStream(authed);
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: () => api<NodeRow[]>("/nodes"), enabled: paletteOpen && authed });
+
+  const toggleSidebar = useCallback(() => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      writeItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const mainEl = mainRef.current;
@@ -93,15 +143,7 @@ export function AppShell() {
     };
   }, [location.pathname]);
 
-  useEffect(
-    () =>
-      registerGlobalEvents({
-        openPalette: () => {
-          setPaletteOpen(true);
-        },
-      }),
-    [],
-  );
+  useEffect(() => registerGlobalEvents(), []);
 
   useEffect(
     () =>
@@ -114,90 +156,68 @@ export function AppShell() {
     [navigate],
   );
 
-  const commands = useMemo<Command[]>(
+  const modeLabel = MODE_LABEL[choice];
+
+  const userMenuEntries = useMemo<MenuEntry[]>(
     () => [
-      ...ALL_PAGES.map((page) => ({
-        id: `go:${page.path}`,
-        label: page.label,
-        group: "跳转页面",
-        keywords: page.path,
-        run: () => {
-          void navigate(page.path);
-        },
-      })),
-      { id: "theme:toggle", label: mode === "dark" ? "切换到浅色模式" : "切换到深色模式", group: "主题", run: toggleMode },
-      {
-        id: "theme:editor",
-        label: "主题设置",
-        group: "主题",
-        run: () => {
-          setEditorOpen(true);
-        },
-      },
-      ...(nodes.data ?? []).flatMap((node) => [
-        {
-          id: `node:${String(node.id)}`,
-          label: node.hostname,
-          group: "节点",
-          keywords: node.mac,
-          hint: <span className="mono tabular muted-text">{node.mac}</span>,
-          run: () => {
-            void navigate(`/nodes?node=${String(node.id)}`);
-          },
-        },
-        ...(["idle", "failed"].includes(node.state)
-          ? [
-              {
-                id: `arm:${String(node.id)}`,
-                label: `武装 ${node.hostname}`,
-                group: "节点操作",
-                keywords: node.mac,
-                hint: <kbd>武装</kbd>,
-                run: () => {
-                  void navigate(`/nodes?node=${String(node.id)}&action=arm`);
-                },
-              },
-            ]
-          : []),
-      ]),
+      { kind: "item", value: "password", label: "修改密码", disabled: !authed },
+      { kind: "divider", value: "sep-logout" },
+      { kind: "item", value: "logout", label: "退出登录", danger: true, disabled: user === undefined },
     ],
-    [mode, navigate, setEditorOpen, toggleMode, nodes.data],
+    [authed, user],
   );
 
   const closeNav = () => {
     setNavOpen(false);
   };
 
+  const meta = pageMeta(location.pathname);
+  const backTo = meta.backTo;
+  const username = user?.username ?? "未登录";
+  const rawInitial = user?.username.trim().slice(0, 1) ?? "";
+  const initial = rawInitial === "" ? "?" : rawInitial.toUpperCase();
+
   return (
     <div className="app-shell">
-      <aside className={cx("sidebar", navOpen && "open")} aria-label="主导航">
+      <aside className={cx("sidebar", collapsed && "collapsed", navOpen && "open")} aria-label="主导航">
         <div className="sidebar-header">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              x
-            </span>
-            <div>
-              <div className="brand-title">x-pxe</div>
-              <div className="brand-sub">Debian 13 自动装机</div>
-            </div>
-          </div>
+          <Link to="/" className="brand brand-link" aria-label="x-pxe 首页" onClick={closeNav}>
+            <span className="brand-mark" data-mark="x" aria-hidden="true" />
+            <span className="brand-title">x-pxe</span>
+          </Link>
         </div>
         <nav className="sidebar-nav">
           {NAV.map((group) => (
             <div key={group.label}>
               <div className="nav-group-label">{group.label}</div>
-              {group.items.map((item) => (
-                <NavLink key={item.path} to={item.path} end={item.path === "/"} className={({ isActive }) => cx("nav-item", isActive && "active")} onClick={closeNav}>
-                  <span className="nav-item-left">
-                    <item.icon size={15} aria-hidden="true" />
-                    <span className="nav-name">{item.label}</span>
-                  </span>
-                </NavLink>
-              ))}
+              {group.items.map((item) => {
+                const link = (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    end={item.path === "/"}
+                    aria-label={item.label}
+                    className={({ isActive }) => cx("nav-item", isActive && "active")}
+                    onClick={closeNav}
+                  >
+                    <span className="nav-item-left">
+                      <item.icon size={15} aria-hidden="true" />
+                      <span className="nav-name">{item.label}</span>
+                    </span>
+                  </NavLink>
+                );
+                return collapsed ? (
+                  <Tooltip key={item.path} content={item.label}>
+                    {link}
+                  </Tooltip>
+                ) : (
+                  link
+                );
+              })}
             </div>
           ))}
         </nav>
-        <SidebarFooter authed={authed} />
+        <SidebarFooter authed={authed} collapsed={collapsed} onToggle={toggleSidebar} />
       </aside>
       <div className={cx("sidebar-backdrop", navOpen && "open")} onClick={closeNav} aria-hidden="true" />
       <div className="main-wrap app-main" ref={mainRef}>
@@ -214,9 +234,22 @@ export function AppShell() {
             >
               <MenuIcon size={16} aria-hidden="true" />
             </button>
-            <div className="breadcrumb">
-              x-pxe / <strong>{pageLabel(location.pathname)}</strong>
-            </div>
+            {backTo !== undefined && (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="返回"
+                onClick={() => {
+                  void navigate(backTo);
+                }}
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
+              </button>
+            )}
+            <h1 key={meta.title} className="topbar-title ui-title-enter">
+              {meta.title}
+            </h1>
+            {meta.description !== undefined && <InfoHint text={meta.description} />}
             {authed && stream !== "open" && (
               <Badge tone="warn" dot>
                 <span className="hide-sm">实时推送</span>
@@ -224,36 +257,49 @@ export function AppShell() {
               </Badge>
             )}
           </div>
-          <button
-            type="button"
-            className="cmd-trigger topbar-search"
-            aria-label="搜索或跳转 ⌘K"
-            onClick={() => {
-              setPaletteOpen(true);
-            }}
-          >
-            <span className="cmd-trigger-left">
-              <Search size={14} aria-hidden="true" />
-              <span className="hide-sm">搜索或跳转</span>
-            </span>
-            <kbd className="hide-sm">⌘K</kbd>
-          </button>
           <div className="topbar-actions">
-            <button
-              type="button"
-              className="ui-btn ui-btn-ghost ui-btn-sm"
-              aria-label="主题"
-              onClick={() => {
-                setEditorOpen(true);
+            <BootnetPopover authed={authed} />
+            <Tooltip content={`外观：${modeLabel}`}>
+              <button type="button" className="icon-btn" aria-label={`切换外观：当前${modeLabel}`} onClick={cycleMode}>
+                {choice === "system" ? (
+                  <Monitor size={15} aria-hidden="true" />
+                ) : choice === "light" ? (
+                  <Sun size={15} aria-hidden="true" />
+                ) : (
+                  <Moon size={15} aria-hidden="true" />
+                )}
+              </button>
+            </Tooltip>
+            <Menu
+              trigger={
+                <button type="button" className="topbar-user-btn" aria-label={`账户：${username}`}>
+                  <span className="ui-avatar" data-initial={initial} aria-hidden="true" />
+                  <span className="topbar-user-name hide-sm">{username}</span>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+              }
+              header={
+                <>
+                  <span className="topbar-user-name">{username}</span>
+                  {user !== undefined && <Badge tone="outline">{roleLabel(user.role)}</Badge>}
+                </>
+              }
+              entries={userMenuEntries}
+              onSelect={(value) => {
+                if (value === "password") {
+                  setPasswordOpen(true);
+                  return;
+                }
+                if (value === "logout") {
+                  void api("/auth/logout", { method: "POST" })
+                    .catch(() => undefined)
+                    .then(() => {
+                      client.clear();
+                      void navigate("/login");
+                    });
+                }
               }}
-            >
-              <Palette size={14} aria-hidden="true" />
-              <span className="hide-sm">主题</span>
-            </button>
-            <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={toggleMode} aria-label={mode === "dark" ? "切换到浅色模式" : "切换到深色模式"}>
-              {mode === "dark" ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
-              <span className="hide-sm">{mode === "dark" ? "浅色" : "深色"}</span>
-            </button>
+            />
           </div>
         </header>
         <main className="canvas" id="main" ref={canvasRef}>
@@ -265,8 +311,7 @@ export function AppShell() {
           )}
         </main>
       </div>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
-      <ThemeEditor />
+      <PasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} username={user?.username} />
       <ForcedPasswordDialog open={me.data?.user.must_change_password === true} username={me.data?.user.username} />
     </div>
   );

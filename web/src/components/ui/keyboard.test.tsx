@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { MultiCombobox } from "./combobox";
-import { CommandPalette, filterCommands } from "./command-palette";
 import { Menu } from "./menu";
 import { Select } from "./select";
 
@@ -136,45 +135,5 @@ describe("Combobox 多选键盘", () => {
     });
     await user.click(screen.getByRole("button", { name: "移除 UTC" }));
     expect(onChange).toHaveBeenLastCalledWith(["Asia/Shanghai"]);
-  });
-});
-
-describe("CommandPalette", () => {
-  it("按名称、关键字与分组过滤", () => {
-    const commands = [
-      { id: "a", label: "节点", group: "跳转页面", keywords: "/nodes", run: () => undefined },
-      { id: "b", label: "资产", group: "跳转页面", run: () => undefined },
-      { id: "c", label: "切换主题", group: "主题", run: () => undefined },
-    ];
-    expect(filterCommands(commands, "nodes").map((item) => item.id)).toEqual(["a"]);
-    expect(filterCommands(commands, "主题").map((item) => item.id)).toEqual(["c"]);
-    expect(filterCommands(commands, "  ")).toHaveLength(3);
-  });
-
-  it("↑↓ 移动高亮（aria-activedescendant）、Enter 执行并关闭", async () => {
-    const user = userEvent.setup();
-    const run = vi.fn();
-    const onOpenChange = vi.fn();
-    render(
-      <CommandPalette
-        open
-        onOpenChange={onOpenChange}
-        commands={[
-          { id: "a", label: "节点", group: "跳转页面", run: () => undefined },
-          { id: "b", label: "资产", group: "跳转页面", run },
-        ]}
-      />,
-    );
-    const input = await screen.findByRole("combobox", { name: "输入命令或页面名" });
-    await act(async () => {
-      input.focus();
-      await Promise.resolve();
-    });
-    await user.keyboard("{ArrowDown}");
-    const active = input.getAttribute("aria-activedescendant") ?? "";
-    expect(document.getElementById(active)?.textContent).toContain("资产");
-    await user.keyboard("{Enter}");
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

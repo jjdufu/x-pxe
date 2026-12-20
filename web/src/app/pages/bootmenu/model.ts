@@ -1,4 +1,4 @@
-// 手动引导菜单文档的纯函数：默认值、排序、条目校验（与 xpxe-domain::manual 的白名单一致）。
+// 引导菜单文档的纯函数：默认值、排序、条目校验（与 xpxe-domain::manual 的白名单一致）。
 import type { BootMenuDoc, BootMenuEntry, EntryKind, IsoDetection } from "../../../lib/types";
 
 export const EMPTY_MENU: BootMenuDoc = { enabled: false, show_unknown: false, allow_macs: [], default_entry: null, timeout_s: 10, chain_prefixes: [], entries: [] };

@@ -289,24 +289,6 @@ export interface HistoryRow {
   content_sha256: string;
 }
 
-export interface AuditEntry {
-  id: number;
-  at: string | number;
-  actor: string;
-  ip: string;
-  action: string;
-  target: string;
-  outcome: string;
-  detail: unknown;
-}
-
-export interface AuditPage {
-  total: number;
-  entries: AuditEntry[];
-  actors: string[];
-  actions: string[];
-}
-
 export type UserRole = "admin" | "operator" | "viewer";
 
 export interface Me {
@@ -381,7 +363,17 @@ export interface SystemInfo {
   boot_base_url: string;
   https: boolean;
   offline: boolean;
+  admin_listen?: string;
+  boot_listen?: string;
+  internal_listen?: string;
+  data_dir?: string;
+  web_dir?: string;
+  master_key_file?: string;
+  admin_password_file?: string;
+  bootnet_token_file?: string;
+  agent_file?: string;
   bootnet_allowed_ifaces?: string[];
+  tls_cert_file?: string | null;
   [key: string]: unknown;
 }
 

@@ -1,4 +1,6 @@
-// 设置（step-12 §3.10）：我的账户（改密、会话、API 令牌）、用户管理（管理员）、装机超时、启动配置（只读）、外观。
+// 设置：3-Tab（系统与装机 / 会话与令牌 / 用户管理）。
+import { NumberInput } from "@ark-ui/react/number-input";
+import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { CopyButton } from "../../../components/ui/code";
@@ -7,14 +9,14 @@ import { DataTable } from "../../../components/ui/data-table";
 import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
-import { Card, CardLabel, Section } from "../../../components/ui/layout";
+import { InfoHint } from "../../../components/ui/info-hint";
+import { Card, CardLabel } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
+import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
 import type { Me, SessionInfo, SystemInfo, TokenInfo, UserRole, UserSummary } from "../../../lib/types";
-import { useTheme } from "../../../theme/ThemeProvider";
 import { AsyncView } from "../../AsyncView";
-import { PasswordForm } from "../../PasswordForm";
 import { useAction, useMe, useRole, useSessions, useSystemInfo, useTokens, useUsers } from "../../data";
 import { SingletonSave, useSingleton } from "../configs/singleton";
 
@@ -46,10 +48,10 @@ function Sessions() {
           rowKey={(row) => row.key}
           searchText={(row) => `${row.ip} ${row.user_agent}`}
           columns={[
-            { id: "ip", header: "IP", cell: (row) => row.ip, data: true, hideable: false },
+            { id: "ip", header: "IP", cell: (row) => row.ip, data: true },
             { id: "ua", header: "客户端", cell: (row) => <span className="truncate-cell">{row.user_agent}</span> },
             { id: "seen", header: "最近活动", cell: (row) => fmtTime(row.last_seen_at), sortValue: (row) => row.last_seen_at, data: true },
-            { id: "current", header: "", cell: (row) => (row.current ? <Badge tone="success">当前</Badge> : null), hideable: false },
+            { id: "current", header: "", cell: (row) => (row.current ? <Badge tone="success">当前</Badge> : null) },
           ]}
           rowMenu={(row) => [{ kind: "item", value: "revoke", label: "注销", danger: true, disabled: row.current }]}
           onRowMenu={(row) => {
@@ -102,7 +104,7 @@ function Tokens() {
             searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
             primaryAction={createButton}
             columns={[
-              { id: "name", header: "名称", cell: (row) => row.name, hideable: false },
+              { id: "name", header: "名称", cell: (row) => row.name },
               { id: "prefix", header: "前缀", cell: (row) => row.prefix ?? "—", data: true },
               { id: "scopes", header: "作用域", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
               { id: "expires", header: "过期时间", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
@@ -229,7 +231,7 @@ function Users() {
             primaryAction={createButton}
             searchText={(row) => row.username}
             columns={[
-              { id: "name", header: "用户名", cell: (row) => row.username, sortValue: (row) => row.username, hideable: false },
+              { id: "name", header: "用户名", cell: (row) => row.username, sortValue: (row) => row.username },
               { id: "role", header: "角色", cell: (row) => ROLES.find((item) => item.value === row.role)?.label ?? row.role },
               { id: "state", header: "状态", cell: (row) => (row.disabled ? <Badge tone="danger">已禁用</Badge> : row.must_change_password ? <Badge tone="warn">待改密</Badge> : <Badge tone="success">正常</Badge>) },
               { id: "created", header: "创建时间", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
@@ -316,26 +318,46 @@ function Timeouts() {
   const { canOperate } = useRole();
   const doc = state.doc ?? Object.fromEntries(TIMEOUTS.map((item) => [item.key, item.fallback]));
   return (
-    <Card>
+    <Card className="settings-card">
       <div className="page-stack">
-        <CardLabel>装机超时</CardLabel>
-        <div className="field-grid">
+        <div className="row-gap">
+          <CardLabel>装机超时</CardLabel>
+          <InfoHint text="各装机阶段允许的最长耗时，超时后节点自动转入失败状态。" label="装机超时说明" />
+        </div>
+        <div className="page-stack">
           {TIMEOUTS.map((item) => {
             const raw = doc[item.key];
             const secs = typeof raw === "number" ? raw : item.fallback;
             return (
-              <NumberField
+              <NumberInput.Root
                 key={item.key}
-                label={item.label}
-                unit="分钟"
+                className="timeout-row"
+                value={String(Math.round(secs / 60))}
                 min={1}
                 max={1440}
+                step={1}
                 disabled={!canOperate}
-                value={Math.round(secs / 60)}
-                onChange={(value) => {
-                  state.setDoc({ ...doc, [item.key]: value * 60 });
+                clampValueOnBlur
+                onValueChange={(details) => {
+                  if (Number.isFinite(details.valueAsNumber)) {
+                    state.setDoc({ ...doc, [item.key]: details.valueAsNumber * 60 });
+                  }
                 }}
-              />
+              >
+                <NumberInput.Label className="ui-label">
+                  {item.label}
+                  <span className="muted-text">（分钟）</span>
+                </NumberInput.Label>
+                <NumberInput.Control className="stepper">
+                  <NumberInput.DecrementTrigger aria-label="减少">
+                    <Minus size={14} aria-hidden="true" />
+                  </NumberInput.DecrementTrigger>
+                  <NumberInput.Input className="stepper-input tabular" />
+                  <NumberInput.IncrementTrigger aria-label="增加">
+                    <Plus size={14} aria-hidden="true" />
+                  </NumberInput.IncrementTrigger>
+                </NumberInput.Control>
+              </NumberInput.Root>
             );
           })}
         </div>
@@ -349,75 +371,131 @@ function Timeouts() {
   );
 }
 
-const SECRET = /(_file|password|token|key)$/u;
+const INTERNAL_FILE_KEYS = ["web_dir", "master_key_file", "admin_password_file", "bootnet_token_file", "agent_file"] as const;
 
-function StartupConfig({ info }: { info: SystemInfo }) {
-  const entries = Object.entries(info).filter(([key]) => key !== "version");
+function textOrDash(value: unknown): string {
+  return typeof value === "string" && value !== "" ? value : "—";
+}
+
+function RuntimeInfo({ info }: { info: SystemInfo | null }) {
+  const listens = info === null ? [] : [info.admin_listen, info.boot_listen, info.internal_listen].filter((item): item is string => typeof item === "string" && item !== "");
+  const ifaces = info !== null && Array.isArray(info.bootnet_allowed_ifaces) && info.bootnet_allowed_ifaces.length > 0 ? info.bootnet_allowed_ifaces.join(", ") : "—";
+  const hasInternal = info !== null && INTERNAL_FILE_KEYS.some((key) => typeof info[key] === "string" && info[key] !== "");
   return (
-    <Card>
-      <CardLabel>启动配置（只读）</CardLabel>
-      <p className="muted-text">需修改启动配置（环境变量）后重启 xpxe-control 才会生效。</p>
-      <dl className="kv">
-        {entries.map(([key, value]) => (
-          <div key={key} className="kv-row">
-            <dt className="mono">{key}</dt>
-            <dd className="mono">{SECRET.test(key) && key !== "tls_cert_file" ? (value === null ? "未配置" : "已配置") : value === null ? "—" : Array.isArray(value) ? value.join(", ") : typeof value === "object" ? JSON.stringify(value) : String(value as string | number | boolean)}</dd>
-          </div>
-        ))}
-      </dl>
+    <Card className="settings-card">
+      <div className="page-stack">
+        <div className="row-gap">
+          <CardLabel>运行环境（只读）</CardLabel>
+          <InfoHint text="环境变量配置需重启 xpxe-control 后生效。" label="运行环境说明" />
+        </div>
+        {info === null ? (
+          <p className="muted-text">—</p>
+        ) : (
+          <dl className="kv">
+            <div className="kv-row">
+              <dt>系统版本</dt>
+              <dd className="mono">{textOrDash(info.version)}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>引导基址</dt>
+              <dd className="mono">{textOrDash(info.boot_base_url)}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>管理/引导/内部监听</dt>
+              <dd className="mono">{listens.length > 0 ? listens.join(" / ") : "—"}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>允许网口</dt>
+              <dd className="mono">{ifaces}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>HTTPS</dt>
+              <dd>
+                <Badge tone={info.https ? "success" : "neutral"}>{info.https ? "已启用" : "未启用"}</Badge>
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>离线模式</dt>
+              <dd>
+                <Badge tone={info.offline ? "warn" : "neutral"}>{info.offline ? "已启用" : "未启用"}</Badge>
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>数据目录</dt>
+              <dd className="mono">{textOrDash(info.data_dir)}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>TLS 证书</dt>
+              <dd className="mono">{textOrDash(info.tls_cert_file)}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>凭据与内置组件</dt>
+              <dd>
+                <Badge tone={hasInternal ? "success" : "neutral"}>{hasInternal ? "已配置" : "未配置"}</Badge>
+              </dd>
+            </div>
+          </dl>
+        )}
+      </div>
     </Card>
   );
 }
 
-function Account({ me }: { me: Me }) {
+function SettingsContent({ me }: { me: Me }) {
   const system = useSystemInfo();
-  const { setEditorOpen } = useTheme();
   const { isAdmin } = useRole();
   const admin = isAdmin || me.role === "admin";
-  return (
-    <div className="page-stack">
-      <Section title="我的账户" description={`${me.user.username} · ${ROLES.find((item) => item.value === me.role)?.label ?? me.role}`}>
-        <Card>
-          <CardLabel>修改密码</CardLabel>
-          <div className="narrow-form">
-            <PasswordForm />
-          </div>
-        </Card>
-        <Sessions />
-        <Tokens />
-      </Section>
-      {admin && (
-        <Section title="用户管理">
-          <Users />
-        </Section>
-      )}
-      <Section title="装机">
-        <Timeouts />
-      </Section>
-      {system.data != null && (
-        <Section title="系统">
-          <StartupConfig info={system.data} />
-        </Section>
-      )}
-      <Section title="外观">
-        <Button
-          variant="outline"
-          onClick={() => {
-            setEditorOpen(true);
-          }}
-        >
-          主题设置
-        </Button>
-      </Section>
-    </div>
-  );
+  const [tab, setTab] = useState("general");
+  const items = [
+    {
+      value: "general",
+      label: "系统与装机",
+      content: (
+        <div className="settings-grid-2">
+          <Timeouts />
+          <RuntimeInfo info={system.data ?? null} />
+        </div>
+      ),
+    },
+    {
+      value: "access",
+      label: "会话与令牌",
+      content: (
+        <div className="page-stack">
+          <Card>
+            <div className="page-stack">
+              <CardLabel>API 令牌</CardLabel>
+              <Tokens />
+            </div>
+          </Card>
+          <Card>
+            <div className="page-stack">
+              <CardLabel>活动会话</CardLabel>
+              <Sessions />
+            </div>
+          </Card>
+        </div>
+      ),
+    },
+    ...(admin
+      ? [
+          {
+            value: "users",
+            label: "用户管理",
+            content: <Users />,
+          },
+        ]
+      : []),
+  ];
+  const activeTab = !admin && tab === "users" ? "general" : tab;
+  return <Tabs label="设置分类" value={activeTab} onChange={setTab} items={items} />;
 }
 
 export function SettingsPage() {
   const me = useMe();
   return (
     <AsyncView query={me} isEmpty={(data) => data === null} empty={{ title: "未登录", description: "登录后显示账户信息。" }}>
-      {(data) => (data === null ? null : <Account me={data} />)}
+      {(data) => (data === null ? null : <SettingsContent me={data} />)}
     </AsyncView>
   );
 }

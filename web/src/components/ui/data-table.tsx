@@ -1,6 +1,6 @@
 // DataTable（规范 §3 TABLE & CHECKBOX）：以参考实现 components.js #sec-table 与 app.js getFilteredTableRows、
 // syncTableSelectAll、renderTableRows 为蓝本。全选只作用于过滤后的可见行；行复选框用 tbody 事件委托。
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, MoreHorizontal, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cx } from "../../lib/cx";
 import { readJson, writeJson } from "../../lib/storage";
@@ -17,8 +17,6 @@ export interface Column<Row> {
   sortValue?: (row: Row) => string | number;
   /** 数值、时间、MAC、IP、SHA-256、大小列：tabular + mono。 */
   data?: boolean;
-  /** 能否在列菜单中隐藏（默认可以）。 */
-  hideable?: boolean;
 }
 
 export interface TableFilter<Row> {
@@ -55,14 +53,19 @@ export interface DataTableProps<Row> {
 }
 
 interface TablePrefs {
-  hidden: string[];
   sort: { id: string; dir: "asc" | "desc" } | null;
+}
+
+function isSort(value: unknown): value is { id: string; dir: "asc" | "desc" } {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.id === "string" && (record.dir === "asc" || record.dir === "desc");
 }
 
 function isPrefs(value: unknown): value is TablePrefs {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
-  return Array.isArray(record.hidden) && record.hidden.every((item) => typeof item === "string") && (record.sort === null || typeof record.sort === "object");
+  return record.sort === null || isSort(record.sort);
 }
 
 /** 行复选框的变化由 tbody 委托处理；这里只满足 React 受控输入的要求。 */
@@ -94,7 +97,10 @@ function moveFocus(from: Element, delta: 1 | -1): boolean {
 }
 
 export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, filter, loading = false, bulkActions, selectable, primaryAction, filters = [], initialFilter, rowMenu, onRowMenu, onRowActivate, activeKey = null }: DataTableProps<Row>) {
-  const [prefs, setPrefs] = useState<TablePrefs>(() => readJson(prefsKey(id), isPrefs) ?? { hidden: [], sort: null });
+  const [prefs, setPrefs] = useState<TablePrefs>(() => {
+    const saved = readJson(prefsKey(id), isPrefs);
+    return { sort: saved?.sort ?? null };
+  });
   const [query, setQuery] = useState("");
   const [filterValue, setFilterValue] = useState(initialFilter ?? ALL);
   const [extraValues, setExtraValues] = useState<readonly string[]>(() => filters.map(() => ALL));
@@ -112,7 +118,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
     writeJson(prefsKey(id), next);
   };
 
-  const shown = columns.filter((column) => !prefs.hidden.includes(column.id));
+  const shown = columns;
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -169,7 +175,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
     if (column.sortValue === undefined) return;
     const current = prefs.sort;
     const dir = current?.id === column.id && current.dir === "asc" ? "desc" : "asc";
-    updatePrefs({ ...prefs, sort: { id: column.id, dir } });
+    updatePrefs({ sort: { id: column.id, dir } });
   };
 
   const resetFilters = () => {
@@ -215,21 +221,16 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
   const contextRow = contextKey === null ? undefined : visible.find((row) => rowKey(row) === contextKey);
   const hasMenu = rowMenu !== undefined;
   const canSelect = selectable ?? bulkActions !== undefined;
-  const columnEntries = columns
-    .filter((column) => column.hideable !== false && column.header.trim() !== "")
-    .map((column) => ({ kind: "check" as const, value: column.id, label: column.header, checked: !prefs.hidden.includes(column.id) }));
 
   return (
     <div className="data-table">
       <div className="table-toolbar row-between">
         <div className="table-toolbar-left row-gap">
           {searchText !== undefined && (
-            <label className="input-group table-search">
-              <span className="input-addon">
-                <Search size={14} aria-hidden="true" />
-              </span>
+            <div className="table-search">
+              <Search className="table-search-icon" size={14} aria-hidden="true" />
               <input
-                className="table-search-input"
+                className="ui-input table-search-input"
                 type="search"
                 aria-label={`搜索${label}`}
                 placeholder="搜索"
@@ -239,7 +240,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                 }}
                 onKeyDown={onSearchKey}
               />
-            </label>
+            </div>
           )}
           {filter !== undefined && (
             <Select
@@ -272,21 +273,6 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
         </div>
         <div className="table-toolbar-right row-gap">
           {bulkActions?.(actionable)}
-          {columnEntries.length > 0 && (
-            <Menu
-              trigger={
-                <Button variant="outline" size="sm" aria-label="显示列">
-                  <Columns3 size={14} aria-hidden="true" />
-                  <span className="hide-sm">列</span>
-                </Button>
-              }
-              entries={columnEntries}
-              onSelect={() => undefined}
-              onCheck={(value, checked) => {
-                updatePrefs({ ...prefs, hidden: checked ? prefs.hidden.filter((item) => item !== value) : [...prefs.hidden, value] });
-              }}
-            />
-          )}
           {primaryAction}
         </div>
       </div>

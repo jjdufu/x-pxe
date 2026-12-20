@@ -1,11 +1,10 @@
 // 组件样例页（独立入口 gallery.html，不进入生产产物）：门禁第 7、8 项在此页上跑 axe 与键盘用例。
-// URL 参数 ?mode=light|dark&gray=…&accent=…&radius=… 直接设定主题，便于矩阵测试。
+// URL 参数 ?mode=light|dark 直接设定明暗模式。
 import { useState } from "react";
 import { Accordion } from "../components/ui/accordion";
 import { Button, IconButton } from "../components/ui/button";
 import { CodeBlock, CopyButton, DiffView } from "../components/ui/code";
 import { MultiCombobox } from "../components/ui/combobox";
-import { CommandPalette } from "../components/ui/command-palette";
 import { Checkbox, NumberField, RadioCards, RangeSlider, Slider, Switch } from "../components/ui/controls";
 import { DataTable, type Column } from "../components/ui/data-table";
 import { AlertDialog, Dialog, Drawer } from "../components/ui/dialog";
@@ -37,7 +36,7 @@ const ROWS: Row[] = [
 ];
 
 const COLUMNS: Column<Row>[] = [
-  { id: "host", header: "主机名", cell: (row) => row.host, sortValue: (row) => row.host, hideable: false },
+  { id: "host", header: "主机名", cell: (row) => row.host, sortValue: (row) => row.host },
   { id: "mac", header: "MAC", cell: (row) => row.mac, data: true },
   { id: "state", header: "状态", cell: (row) => <Badge tone={row.state === "就绪" ? "success" : row.state === "失败" ? "danger" : "warn"}>{row.state}</Badge> },
 ];
@@ -55,7 +54,6 @@ export function Gallery() {
   const [dialog, setDialog] = useState(false);
   const [alert, setAlert] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [palette, setPalette] = useState(false);
   const [lastAction, setLastAction] = useState("无");
   const [on, setOn] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -164,7 +162,7 @@ export function Gallery() {
               </Button>
             }
             entries={[
-              { kind: "item", value: "arm", label: "武装", shortcut: "A" },
+              { kind: "item", value: "arm", label: "武装" },
               { kind: "item", value: "disarm", label: "取消武装" },
               { kind: "divider", value: "d1" },
               { kind: "item", value: "delete", label: "删除", danger: true },
@@ -201,14 +199,6 @@ export function Gallery() {
           <Button
             variant="outline"
             onClick={() => {
-              setPalette(true);
-            }}
-          >
-            命令面板
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
               notify("已保存", "success", "装机配置版本 3");
             }}
           >
@@ -227,7 +217,7 @@ export function Gallery() {
         <ContextMenu
           className="context-zone"
           entries={[
-            { kind: "item", value: "copy", label: "复制 MAC", shortcut: "⌘C" },
+            { kind: "item", value: "copy", label: "复制 MAC" },
             { kind: "item", value: "arm", label: "武装" },
           ]}
           onSelect={(value) => {
@@ -294,7 +284,7 @@ export function Gallery() {
         <ErrorState error={new Error("控制面不可达")} onRetry={() => undefined} />
         <Grid cols={2}>
           <Alert tone="info" title="信息">后台出现新版本。</Alert>
-          <Alert tone="success" title="成功">哈希链校验通过。</Alert>
+          <Alert tone="success" title="成功">配置已同步。</Alert>
           <Alert tone="warn" title="警告">资产 ABI 未对齐。</Alert>
           <Alert tone="danger" title="错误">引导网络冲突。</Alert>
         </Grid>
@@ -310,15 +300,6 @@ export function Gallery() {
         <p className="muted-text">node-01</p>
         <Button variant="outline">抽屉内按钮</Button>
       </Drawer>
-      <CommandPalette
-        open={palette}
-        onOpenChange={setPalette}
-        commands={[
-          { id: "nodes", label: "节点", group: "跳转页面", run: () => { setLastAction("命令 节点"); } },
-          { id: "assets", label: "资产", group: "跳转页面", run: () => { setLastAction("命令 资产"); } },
-          { id: "theme", label: "切换主题", group: "主题", run: () => { setLastAction("命令 切换主题"); } },
-        ]}
-      />
     </main>
   );
 }

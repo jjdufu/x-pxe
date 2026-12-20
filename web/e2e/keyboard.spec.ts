@@ -1,4 +1,4 @@
-// 门禁第 8 项：仅用 Tab/↑/↓/Enter/ESC 完成 Select、Combobox 多选、Menu、命令面板、Dialog、AlertDialog、Drawer；
+// 门禁第 8 项：仅用 Tab/↑/↓/Enter/ESC 完成 Select、Combobox 多选、Menu、Dialog、AlertDialog、Drawer；
 // 每个可聚焦元素有可见 :focus-visible 环（--ring → box-shadow）。
 import type { Locator, Page } from "@playwright/test";
 import { expect, mockApi, test } from "./fixtures";
@@ -74,26 +74,6 @@ test("Menu：Enter 打开、↓↓ 移动、Enter 执行", async ({ page, extern
   expect(external).toHaveLength(0);
 });
 
-test("命令面板：⌘K/按钮打开、输入过滤、↓ + Enter 执行、ESC 关闭", async ({ page, external }) => {
-  await tabTo(page, page.getByRole("button", { name: "命令面板" }));
-  await page.keyboard.press("Enter");
-  const input = page.getByRole("combobox", { name: "输入命令或页面名" });
-  await expect(input).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("last-action")).toContainText("命令 资产");
-  await page.getByRole("button", { name: "命令面板" }).focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("主题");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("last-action")).toContainText("命令 切换主题");
-  await page.getByRole("button", { name: "命令面板" }).focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-  await expect(input).toBeHidden();
-  expect(external).toHaveLength(0);
-});
-
 test("Dialog：打开后聚焦第一个输入，ESC 关闭并归还焦点", async ({ page, external }) => {
   const opener = page.getByRole("button", { name: "打开对话框" });
   await tabTo(page, opener);
@@ -134,21 +114,48 @@ test("Drawer：Enter 打开、Tab 在内部循环、ESC 关闭", async ({ page, 
   expect(external).toHaveLength(0);
 });
 
-test("应用外壳：⌘K 打开命令面板并跳转页面；Theme Editor 可用键盘打开与关闭", async ({ page, external }) => {
+test("应用外壳：无全局搜索与全局快捷键、按钮折叠侧栏、Logo 返回首页、用户菜单键盘可达", async ({ page, external }) => {
   await page.goto("/");
-  await expect(page.locator(".breadcrumb")).toContainText("总览");
+  await expect(page.locator(".topbar-title")).toContainText("总览");
+  await expect(page.locator(".cmd-trigger")).toHaveCount(0);
+
+  const sidebar = page.locator("aside.sidebar");
+  await expect(sidebar).not.toHaveClass(/\bcollapsed\b/u);
+
   await page.keyboard.press("ControlOrMeta+k");
-  const input = page.getByRole("combobox", { name: "输入命令或页面名" });
-  await expect(input).toBeFocused();
-  await page.keyboard.type("审计");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(sidebar).not.toHaveClass(/\bcollapsed\b/u);
+
+  const toggle = page.locator(".sidebar-footer button");
+  await expect(toggle).toHaveAttribute("aria-label", "收起导航栏");
+  await toggle.click();
+  await expect(sidebar).toHaveClass(/\bcollapsed\b/u);
+  await expect(toggle).toHaveAttribute("aria-label", "展开导航栏");
+  await toggle.click();
+  await expect(sidebar).not.toHaveClass(/\bcollapsed\b/u);
+  await expect(toggle).toHaveAttribute("aria-label", "收起导航栏");
+
+  await page.getByRole("link", { name: "资产配置" }).click();
+  await expect(page).toHaveURL(/\/assets$/u);
+  await expect(page.locator(".topbar-title")).toContainText("资产配置");
+
+  await page.locator(".brand-link").click();
+  await expect(page).toHaveURL(/\/$/u);
+  await expect(page.locator(".topbar-title")).toContainText("总览");
+
+  const userBtn = page.locator(".topbar-user-btn");
+  await expect(userBtn).toBeVisible();
+  await tabTo(page, userBtn);
+  expect(await hasRing(page)).toBe(true);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/audit$/u);
-  await tabTo(page, page.getByRole("button", { name: "主题" }));
-  await page.keyboard.press("Enter");
-  const editor = page.getByRole("dialog", { name: "主题" });
-  await expect(editor).toBeVisible();
+  await expect(userBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(":focus")).toHaveAttribute("role", "menu");
+  await expect(page.getByRole("menuitem", { name: "修改密码" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "退出登录" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(editor).toBeHidden();
+  await expect(userBtn).toHaveAttribute("aria-expanded", "false");
   expect(external).toHaveLength(0);
 });
 

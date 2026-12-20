@@ -92,16 +92,16 @@ describe("useEventStream", () => {
     expect(screen.getByTestId("status").textContent).toBe("open");
 
     const expected: Record<EventKind, readonly (readonly string[])[]> = {
-      "node.state": [["nodes"], ["overview"], ["audit"]],
+      "node.state": [["nodes"], ["overview"]],
       "node.event": [["nodes"], ["overview"]],
-      "node.alert": [["nodes"], ["audit"]],
+      "node.alert": [["nodes"]],
       "task.progress": [["nodes"], ["assets"], ["overview"]],
       "config.version": [["configs"], ["assets"], ["history"], ["overview"], ["bootnet"], ["boot-menu"], ["nodes"]],
       "bootnet.health": [["bootnet"], ["overview"]],
       "bootnet.observations": [["bootnet"]],
       "bootnet.leases": [["bootnet"]],
-      "iso.uploaded": [["isos"], ["audit"]],
-      "iso.deleted": [["isos"], ["boot-menu"], ["audit"]],
+      "iso.uploaded": [["isos"]],
+      "iso.deleted": [["isos"], ["boot-menu"]],
       "iso.extracted": [["isos"], ["boot-menu"]],
       "iso.extract_failed": [["isos"], ["boot-menu"]],
     };

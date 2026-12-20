@@ -1,9 +1,8 @@
-// 手动引导菜单页（Step 14 §3.5）：总开关、MAC 白名单、默认项、倒计时、条目列表与编辑抽屉、右侧实时预览 menu.ipxe。
-// 开启菜单、修改白名单、开启“对所有未知机器显示”都先经 AlertDialog 确认；保存走版本链（配置历史页可看差异并回滚）。
+// 引导菜单页（Step 14 §3.5）：总开关、MAC 白名单、默认项、倒计时、条目列表与编辑抽屉、右侧实时预览 menu.ipxe。
+// 开启菜单、修改白名单、开启“对所有未知机器显示”都先经 AlertDialog 确认；保存走版本链。
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
 import { Button } from "../../../components/ui/button";
 import { CodeBlock } from "../../../components/ui/code";
 import { MultiCombobox } from "../../../components/ui/combobox";
@@ -11,7 +10,7 @@ import { NumberField, Switch } from "../../../components/ui/controls";
 import { AlertDialog } from "../../../components/ui/dialog";
 import { Alert } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
-import { Card, CardLabel, Section } from "../../../components/ui/layout";
+import { Card, CardLabel } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { api } from "../../../lib/api";
 import type { BootMenuDoc, BootMenuEntry } from "../../../lib/types";
@@ -58,7 +57,7 @@ function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean
   );
   const candidate = extra.trim().toLowerCase().replaceAll("-", ":");
   const ask = (macs: string[]) => {
-    onAsk({ title: "修改 MAC 白名单", description: `白名单内的机器在未武装时会看到手动引导菜单（共 ${String(macs.length)} 个）。`, next: { ...doc, allow_macs: macs } });
+    onAsk({ title: "修改 MAC 白名单", description: `白名单内的机器在未武装时会看到引导菜单（共 ${String(macs.length)} 个）。`, next: { ...doc, allow_macs: macs } });
   };
   return (
     <div className="page-stack">
@@ -103,11 +102,11 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
           <div className="page-stack">
             <CardLabel>入口</CardLabel>
             <Switch
-              label="启用手动引导菜单"
+              label="启用引导菜单"
               checked={doc.enabled}
               disabled={!admin}
               onChange={(enabled) => {
-                if (enabled) setPending({ title: "启用手动引导菜单", description: "未武装且命中白名单的机器将看到菜单并可手动装机。", next: { ...doc, enabled } });
+                if (enabled) setPending({ title: "启用引导菜单", description: "未武装且命中白名单的机器将看到菜单并可手动装机。", next: { ...doc, enabled } });
                 else setDoc({ ...doc, enabled });
               }}
             />
@@ -185,7 +184,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
           setPending(null);
         }}
       >
-        <p className="muted-text">确认后需保存生效；保存写入配置历史与审计。</p>
+        <p className="muted-text">确认后需保存生效。</p>
       </AlertDialog>
     </div>
   );
@@ -197,23 +196,17 @@ export function BootMenuPage() {
   const [creating, setCreating] = useState(false);
   const doc = state.doc === null ? (creating ? EMPTY_MENU : null) : normalize(state.doc);
   return (
-    <Section
-      title="手动引导菜单"
-      description="未武装的机器经 PXE 进入菜单后手动选择 ISO 装机；默认关闭。"
-      actions={
-        <span className="row-gap">
-          <Link to="/history" className="muted-text">
-            版本历史
-          </Link>
-          {admin && doc !== null && <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />}
-        </span>
-      }
-    >
+    <div className="page-stack">
+      {admin && doc !== null && (
+        <div className="row-end">
+          <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />
+        </div>
+      )}
       <AsyncView
         query={state.list}
         isEmpty={(objects) => objects.length === 0 && !creating}
         empty={{
-          title: "尚未配置手动引导菜单",
+          title: "尚未配置引导菜单",
           description: "添加条目并开启后，白名单内未武装的机器 PXE 启动会看到菜单。",
           ...(admin
             ? {
@@ -246,6 +239,6 @@ export function BootMenuPage() {
           )
         }
       </AsyncView>
-    </Section>
+    </div>
   );
 }

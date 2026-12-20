@@ -70,8 +70,8 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   });
 
-  await test.step("2. 上传 iPXE 夹具 → 激活（跳过金丝雀并填写理由）→ 审计页出现记录", async () => {
-    await page.getByRole("link", { name: "资产" }).click();
+  await test.step("2. 上传 iPXE 夹具 → 激活（跳过金丝雀并填写理由）", async () => {
+    await page.getByRole("link", { name: "资产配置" }).click();
     const uploads: [string, string][] = [
       ["iPXE BIOS（undionly.kpxe）", "undionly.kpxe"],
       ["iPXE UEFI（ipxe.efi）", "snponly.efi"],
@@ -96,8 +96,6 @@ test("WebUI 联调 8 步", async ({ page }) => {
       await expect(confirm).toBeHidden();
       await expect(row(page, kind).first()).toContainText("已激活");
     }
-    await page.getByRole("link", { name: "审计日志" }).click();
-    await expect(row(page, "asset.activate").first()).toBeVisible();
   });
 
   await test.step("3. 由 nexus-lvm 新建装机配置 → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
@@ -174,7 +172,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
   });
 
   await test.step("6. 新建节点 → 武装 → 徽章已武装、倒计时开始", async () => {
-    await page.getByRole("link", { name: "节点" }).click();
+    await page.getByRole("link", { name: "节点配置" }).click();
     await page.getByRole("button", { name: "新建节点" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建节点" });
     await dialog.getByRole("textbox", { name: "主机名" }).fill(HOST);

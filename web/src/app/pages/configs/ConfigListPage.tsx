@@ -7,7 +7,6 @@ import { Button } from "../../../components/ui/button";
 import { DataTable, type Column } from "../../../components/ui/data-table";
 import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Field, Input } from "../../../components/ui/field";
-import { Section } from "../../../components/ui/layout";
 import { RadioCards } from "../../../components/ui/controls";
 import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
@@ -18,7 +17,7 @@ import { archiveConfig, useAction, useConfigs, useHistory, useNodes, usePresets,
 interface ListSpec {
   kind: "profile" | "init_plan";
   title: string;
-  description: string;
+  description?: string;
   route: string;
   emptyTitle: string;
   blank: Record<string, unknown>;
@@ -139,7 +138,7 @@ export function ConfigListPage(spec: ListSpec) {
       return { ...item, summary, detail, refs, author: last?.author ?? "—", updated: last?.created_at ?? null };
     });
   const columns: Column<Row>[] = [
-    { id: "name", header: "名称", cell: (row) => row.name, sortValue: (row) => row.name, hideable: false },
+    { id: "name", header: "名称", cell: (row) => row.name, sortValue: (row) => row.name },
     { id: "summary", header: spec.kind === "profile" ? "镜像源" : "模块", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
     { id: "detail", header: spec.kind === "profile" ? "分区方案" : "关闭", cell: (row) => row.detail },
     { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true },
@@ -161,7 +160,7 @@ export function ConfigListPage(spec: ListSpec) {
     </Button>
   );
   return (
-    <Section title={spec.title} description={spec.description}>
+    <>
       <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "可从内置预设或空白模板新建", ...(canOperate ? { action: newButton } : {}) }}>
         {(items) => (
           <DataTable
@@ -173,14 +172,12 @@ export function ConfigListPage(spec: ListSpec) {
             searchText={(row) => `${row.name} ${row.summary}`}
             primaryAction={newButton}
             rowMenu={(row) => [
-              { kind: "item", value: "edit", label: "编辑", shortcut: "Enter" },
-              { kind: "item", value: "history", label: "查看历史" },
+              { kind: "item", value: "edit", label: "编辑" },
               { kind: "divider", value: "d1" },
               { kind: "item", value: "archive", label: "归档", danger: true, disabled: !canOperate || row.refs > 0 },
             ]}
             onRowMenu={(row, value) => {
               if (value === "edit") void navigate(`${spec.route}/${String(row.id)}`);
-              else if (value === "history") void navigate(`/history?object=${spec.kind}:${String(row.id)}`);
               else if (value === "archive" && canOperate && row.refs === 0) setArchiving(row);
             }}
             onRowActivate={(row) => {
@@ -220,6 +217,6 @@ export function ConfigListPage(spec: ListSpec) {
           </dl>
         )}
       </AlertDialog>
-    </Section>
+    </>
   );
 }

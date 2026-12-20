@@ -61,9 +61,7 @@ export function LoginPage() {
         }}
       >
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            x
-          </span>
+          <span className="brand-mark" data-mark="x" aria-hidden="true" />
           <div>
             <h1 className="brand-title">x-pxe</h1>
             <div className="brand-sub">Debian 13 自动装机</div>

@@ -7,14 +7,13 @@ import { EmptyState } from "./AsyncView";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage").then((module) => ({ default: module.OverviewPage })));
 const NodesPage = lazy(() => import("./pages/nodes/NodesPage").then((module) => ({ default: module.NodesPage })));
+const ObservationsPage = lazy(() => import("./pages/bootnet/ObservationsPage").then((module) => ({ default: module.ObservationsPage })));
 const ConfigListPage = lazy(() => import("./pages/configs/ConfigListPage").then((module) => ({ default: module.ConfigListPage })));
 const ProfileEditorPage = lazy(() => import("./pages/configs/ProfileEditor").then((module) => ({ default: module.ProfileEditorPage })));
 const PlanEditorPage = lazy(() => import("./pages/configs/PlanEditor").then((module) => ({ default: module.PlanEditorPage })));
 const BootNetworkPage = lazy(() => import("./pages/bootnet/BootNetworkPage").then((module) => ({ default: module.BootNetworkPage })));
 const AssetsPage = lazy(() => import("./pages/assets/AssetsPage").then((module) => ({ default: module.AssetsPage })));
 const BootMenuPage = lazy(() => import("./pages/bootmenu/BootMenuPage").then((module) => ({ default: module.BootMenuPage })));
-const HistoryPage = lazy(() => import("./pages/admin/HistoryPage").then((module) => ({ default: module.HistoryPage })));
-const AuditPage = lazy(() => import("./pages/admin/AuditPage").then((module) => ({ default: module.AuditPage })));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 const LoginPage = lazy(() => import("./pages/LoginPage").then((module) => ({ default: module.LoginPage })));
 
@@ -77,6 +76,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <OverviewPage /> },
       { path: "nodes", element: <NodesPage /> },
+      { path: "observations", element: <ObservationsPage /> },
       {
         path: "profiles",
         element: <ConfigListPage kind="profile" title="装机配置" description="Debian 安装参数版本链" route="/profiles" emptyTitle="暂无装机配置" blank={PROFILE_BLANK} />,
@@ -90,8 +90,6 @@ export const routes: RouteObject[] = [
       { path: "boot-network", element: <BootNetworkPage /> },
       { path: "assets", element: <AssetsPage /> },
       { path: "boot-menu", element: <BootMenuPage /> },
-      { path: "history", element: <HistoryPage /> },
-      { path: "audit", element: <AuditPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

@@ -144,7 +144,7 @@ export function EntryDrawer({ entry, others, isos, onClose, onSave }: { entry: B
         <Field label="标题" {...(errors["title"] === undefined ? {} : { error: errors["title"] })}>
           <Input disabled={!isAdmin} value={current.title} maxLength={64} onChange={(event) => { update({ title: event.target.value }); }} />
         </Field>
-        <Field label="ID" hint="菜单标签与审计中使用" {...(errors["id"] === undefined ? {} : { error: errors["id"] })}>
+        <Field label="ID" hint="菜单标签中使用" {...(errors["id"] === undefined ? {} : { error: errors["id"] })}>
           <Input className="mono" disabled={!isAdmin} value={current.id} maxLength={32} onChange={(event) => { update({ id: event.target.value }); }} />
         </Field>
         <Select label="固件" disabled={!isAdmin} options={ARCHES} value={current.arch} onChange={(arch) => { update({ arch: arch as BootMenuEntry["arch"] }); }} />

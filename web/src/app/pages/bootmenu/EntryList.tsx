@@ -67,7 +67,7 @@ export function EntryList({ entries, status, defaultEntry, disabled = false, onC
               className="drag-handle"
               data-handle={index}
               disabled={disabled}
-              aria-label={`移动 ${entry.title}（↑/↓）`}
+              aria-label={`移动 ${entry.title}`}
               onKeyDown={(event) => {
                 onKey(event, index);
               }}

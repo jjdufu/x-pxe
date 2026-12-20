@@ -1,4 +1,4 @@
-// 修改密码表单：设置页与强制改密对话框共用。
+// 修改密码表单：用户菜单弹窗与强制改密对话框共用。
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type SyntheticEvent } from "react";
 import { Button } from "../components/ui/button";
@@ -88,6 +88,30 @@ export function ForcedPasswordDialog({ open, username }: { open: boolean; userna
   return (
     <Dialog open={open} onOpenChange={() => undefined} closable={false} title="请修改初始密码" description="首次登录必须先修改密码才能继续使用。">
       <PasswordForm username={username} />
+    </Dialog>
+  );
+}
+
+/** 常规修改密码对话框：可关闭，成功后自动关闭。 */
+export function PasswordDialog({
+  open,
+  onOpenChange,
+  username,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  username?: string | undefined;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="修改密码">
+      {open && (
+        <PasswordForm
+          username={username}
+          onDone={() => {
+            onOpenChange(false);
+          }}
+        />
+      )}
     </Dialog>
   );
 }

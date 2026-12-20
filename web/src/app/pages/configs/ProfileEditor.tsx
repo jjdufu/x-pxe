@@ -5,7 +5,6 @@ import { Accordion } from "../../../components/ui/accordion";
 import { Checkbox, NumberField, RadioCards, Switch } from "../../../components/ui/controls";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Textarea } from "../../../components/ui/field";
-import { Section } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { Segmented } from "../../../components/ui/tabs";
 import { AsyncView } from "../../AsyncView";
@@ -264,9 +263,5 @@ function Editor({ id }: { id: number }) {
 export function ProfileEditorPage() {
   const params = useParams();
   const id = Number(params.id);
-  return (
-    <Section title="编辑装机配置" description="实时预览 preseed 与 iPXE 渲染结果">
-      <Editor key={id} id={id} />
-    </Section>
-  );
+  return <Editor key={id} id={id} />;
 }

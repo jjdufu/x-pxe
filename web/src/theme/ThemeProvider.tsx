@@ -1,33 +1,34 @@
-// 主题上下文：偏好状态、系统明暗跟随、应用到 <html>、持久化，以及 Theme Editor 的开关。
+// 主题上下文：明暗模式偏好、系统跟随、三态循环切换与 <html> 同步。
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import type { Mode } from "./presets";
-import { resolveAccent, type ResolvedAccent } from "./resolve-accent";
-import { applyTheme, effectiveMode, loadTheme, saveTheme, type ThemePrefs } from "./state";
+import { applyTheme, effectiveMode, loadModeChoice, saveModeChoice, type Mode, type ModeChoice } from "./state";
+
+export type { Mode, ModeChoice } from "./state";
 
 export interface ThemeContextValue {
-  prefs: ThemePrefs;
+  choice: ModeChoice;
   mode: Mode;
-  resolved: ResolvedAccent;
-  setPrefs: (next: ThemePrefs) => void;
-  toggleMode: () => void;
-  editorOpen: boolean;
-  setEditorOpen: (open: boolean) => void;
+  setChoice: (next: ModeChoice) => void;
+  cycleMode: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+const NEXT_MODE: Record<ModeChoice, ModeChoice> = {
+  system: "light",
+  light: "dark",
+  dark: "system",
+};
+
 function systemPrefersDark(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(DARK_QUERY).matches;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [prefs, setPrefsState] = useState<ThemePrefs>(loadTheme);
+  const [choice, setChoiceState] = useState<ModeChoice>(loadModeChoice);
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const mode = effectiveMode(prefs.mode, systemDark);
-  const resolved = useMemo(() => resolveAccent(prefs.accent, mode, prefs.gray), [prefs.accent, prefs.gray, mode]);
+  const mode = effectiveMode(choice, systemDark);
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;
@@ -42,27 +43,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useLayoutEffect(() => {
-    applyTheme(prefs, mode);
-  }, [prefs, mode]);
+    applyTheme(mode);
+  }, [mode]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
-      prefs,
+      choice,
       mode,
-      resolved,
-      setPrefs: (next) => {
-        setPrefsState(next);
-        saveTheme(next);
+      setChoice: (next) => {
+        setChoiceState(next);
+        saveModeChoice(next);
       },
-      toggleMode: () => {
-        const next = { ...prefs, mode: mode === "dark" ? ("light" as const) : ("dark" as const) };
-        setPrefsState(next);
-        saveTheme(next);
+      cycleMode: () => {
+        const next = NEXT_MODE[choice];
+        setChoiceState(next);
+        saveModeChoice(next);
       },
-      editorOpen,
-      setEditorOpen,
     }),
-    [prefs, mode, resolved, editorOpen],
+    [choice, mode],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -4,8 +4,8 @@
 #         H no-reinstall  I disk-select  J timeouts  K restart-resume  L rogue-dhcp  M offline
 #         N abi-mismatch  O assets-rollback  P security  Q webui  R gates；lab = A–R
 #   选项：--version <镜像标签>（默认 git describe --always）  --accel kvm|tcg（默认 kvm；宿主 KVM 不可用时用 tcg）
-#         --fresh（清空被测部署的数据卷后重新初始化）  --keep（保留虚拟机）  --report <文件>
-# 流程：lab/setup.sh 与 lab/net.sh up → docker compose（deploy/compose.yaml + compose.lab.yaml）部署被测镜像
+#         --fresh（清空被测部署的 data/ 与 backups/ 后重新初始化）  --keep（保留虚拟机）  --report <文件>
+# 流程：lab/setup.sh 与 lab/net.sh up → docker compose（deploy/config/compose.yml + compose.lab.yml）部署被测镜像
 #       → 经管理 API 初始化（改密、资产、实验室 Profile 与 deb13-init-scripts 计划、引导网络）→ 依次运行场景
 #       → 每个场景输出 PASS/FAIL、耗时与日志目录（lab/out/accept/<场景>/：串口日志、br-lab 抓包、事件/审计导出）
 #       → 汇总为 docs/acceptance/<日期>.md。

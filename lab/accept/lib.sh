@@ -3,10 +3,13 @@
 # 约定：任何 secret（初始密码、管理员新密码、API 令牌、BMC 密码）只存放在 ${ACC}/ 下 0600 文件中，绝不 echo 到日志。
 ACC="${WORK}/accept"
 DEPLOY="${REPO_DIR}/deploy"
+LAB_DATA_ROOT="${DEPLOY}/.lab-data"
+LAB_RUN_UID="${RUN_UID:-10001}"
+LAB_RUN_GID="${RUN_GID:-10001}"
 ENV_FILE="${ACC}/env"
 API="http://127.0.0.1:8088/api/v1"
 BASE="http://${LAB_IP}:8080"
-COMPOSE=(docker compose --project-name x-pxe-lab --env-file "${ENV_FILE}" -f "${DEPLOY}/compose.yaml" -f "${DEPLOY}/compose.lab.yaml")
+COMPOSE=(docker compose --project-name x-pxe-lab --project-directory "${DEPLOY}/config" --env-file "${ENV_FILE}" -f "${DEPLOY}/config/compose.yml" -f "${DEPLOY}/config/compose.lab.yml")
 mkdir -p "${ACC}"
 chmod 0700 "${ACC}"
 
@@ -37,23 +40,34 @@ svc_start_user() { # <名字> <命令…>
 # ---------- 被测部署 ----------
 write_env() { # [offline=false]
   cat > "${ENV_FILE}" <<ENV
+XPXE_IMAGE=x-pxe
 XPXE_VERSION=${XPXE_VERSION}
 XPXE_BOOT_BASE_URL=http://${LAB_IP}:8080
 XPXE_BOOTNET_ALLOWED_IFACES=${BR}
 XPXE_OFFLINE=${1:-false}
 XPXE_LOG=info
+RUN_UID=${LAB_RUN_UID}
+RUN_GID=${LAB_RUN_GID}
 ENV
 }
 deploy_up() { # [offline]
   docker image inspect "x-pxe:${XPXE_VERSION}" >/dev/null 2>&1 || die "缺少镜像 x-pxe:${XPXE_VERSION}（先 docker build）"
   write_env "${1:-false}"
-  "${REPO_DIR}/scripts/init-secrets.sh" "${DEPLOY}/secrets" > /dev/null
+  mkdir -p "${LAB_DATA_ROOT}/data" "${LAB_DATA_ROOT}/backups"
+  sudo chown "${LAB_RUN_UID}:${LAB_RUN_GID}" "${LAB_DATA_ROOT}/data" "${LAB_DATA_ROOT}/backups"
+  sudo chmod 0700 "${LAB_DATA_ROOT}/data" "${LAB_DATA_ROOT}/backups"
+  "${DEPLOY}/scripts/init-secrets.sh" --owner "${LAB_RUN_UID}:${LAB_RUN_GID}" "${DEPLOY}/secrets" > /dev/null
   "${COMPOSE[@]}" up -d --wait --wait-timeout 180 >> "${ACC}/compose.log" 2>&1 || {
     "${COMPOSE[@]}" ps >&2; "${COMPOSE[@]}" logs --tail 50 >&2; die "compose up 失败"; }
   wait_http "${API%/api/v1}/" 60 || die "管理端不可达"
 }
 deploy_down() { "${COMPOSE[@]}" down >> "${ACC}/compose.log" 2>&1 || true; }
-deploy_wipe() { "${COMPOSE[@]}" down -v >> "${ACC}/compose.log" 2>&1 || true; rm -f "${ACC}/token" "${ACC}/admin-password" "${ACC}/ids.json"; }
+deploy_wipe() {
+  "${COMPOSE[@]}" down >> "${ACC}/compose.log" 2>&1 || true
+  [ "${LAB_DATA_ROOT}" = "${DEPLOY}/.lab-data" ] || die "拒绝清理异常 LAB_DATA_ROOT: ${LAB_DATA_ROOT}"
+  sudo rm -rf -- "${LAB_DATA_ROOT}/data" "${LAB_DATA_ROOT}/backups"
+  rm -f "${ACC}/token" "${ACC}/admin-password" "${ACC}/ids.json"
+}
 wait_http() { # <url> <秒>
   local deadline=$((SECONDS + $2))
   while [ "${SECONDS}" -lt "${deadline}" ]; do curl -s -m 3 -o /dev/null "$1" && return 0; sleep 2; done

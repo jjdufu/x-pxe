@@ -94,13 +94,14 @@ jobs:
           docker run --rm xpxe:ci --version
           if docker run --rm --entrypoint /bin/sh xpxe:ci -c true 2>/dev/null; then echo "镜像里不应有 shell"; exit 1; fi
           docker run --rm --entrypoint /usr/local/bin/xpxe-bootnet xpxe:ci --version
-      - name: Compose 文件校验（不启动）
+      - name: Compose 与部署脚本校验（不启动）
         run: |
-          cd deploy
-          cp .env.example .env
-          mkdir -p secrets && touch secrets/master_key secrets/admin_initial_password secrets/bootnet_token
-          docker compose -f compose.yaml config -q
-          XPXE_VERSION=ci docker compose -f compose.yaml -f compose.lab.yaml config -q
+          bash -n deploy/lib/*.sh deploy/scripts/*.sh scripts/accept.sh lab/accept/*.sh
+          cp deploy/config/.env.example deploy/config/.env
+          mkdir -p deploy/secrets
+          touch deploy/secrets/master_key deploy/secrets/admin_initial_password deploy/secrets/bootnet_token
+          docker compose --project-directory deploy/config -f deploy/config/compose.yml config -q
+          XPXE_VERSION=ci docker compose --project-directory deploy/config -f deploy/config/compose.yml -f deploy/config/compose.lab.yml config -q
 
   lab:
     name: KVM 实验室（仅在 /dev/kvm 可用时运行）

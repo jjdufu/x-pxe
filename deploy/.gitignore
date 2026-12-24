@@ -1,0 +1,6 @@
+/data/
+/backups/
+/.lab-data/
+/config/.env
+/secrets/*
+!/secrets/README.md

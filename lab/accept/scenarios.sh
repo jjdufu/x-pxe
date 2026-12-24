@@ -499,12 +499,12 @@ sc_P() {
   local capeff; capeff="$(grep CapEff "/proc/$(docker inspect -f '{{.State.Pid}}' "$(cid bootnet)")/status" | awk '{print $2}')"
   [ "${capeff}" = 0000000000000400 ] && check "bootnet CapEff" 0 "0x400" || check "bootnet CapEff" 1 "${capeff}"
   docker run --rm --entrypoint /bin/sh "x-pxe:${XPXE_VERSION}" -c true > /dev/null 2>&1 && check "无 shell" 1 "镜像里有 /bin/sh" || check "无 shell" 0 "docker run --entrypoint /bin/sh 失败"
-  local vol; vol="$(docker volume inspect -f '{{.Mountpoint}}' x-pxe-lab_xpxe-data)"
+  local vol="${LAB_DATA_ROOT}/data"
   local mk; mk="$(sudo base64 -w0 "${DEPLOY}/secrets/master_key")"
-  if sudo grep -rqaF "${mk}" "${vol}" || sudo grep -rqaF -f <(sudo cat "${DEPLOY}/secrets/master_key") "${vol}" 2>/dev/null; then check "数据卷无主密钥" 1 "数据卷中检索到主密钥"
-  else check "数据卷无主密钥" 0 "主密钥（原文与 base64）不在数据卷中"; fi
-  if [ -f "${WORK}/sushy/password" ] && sudo grep -rqaF "$(cat "${WORK}/sushy/password")" "${vol}"; then check "数据卷无 BMC 明文" 1 "检索到 BMC 密码"
-  else check "数据卷无 BMC 明文" 0 "BMC 密码不以明文出现在数据卷中"; fi
+  if sudo grep -rqaF "${mk}" "${vol}" || sudo grep -rqaF -f <(sudo cat "${DEPLOY}/secrets/master_key") "${vol}" 2>/dev/null; then check "数据目录无主密钥" 1 "数据目录中检索到主密钥"
+  else check "数据目录无主密钥" 0 "主密钥（原文与 base64）不在数据目录中"; fi
+  if [ -f "${WORK}/sushy/password" ] && sudo grep -rqaF "$(cat "${WORK}/sushy/password")" "${vol}"; then check "数据目录无 BMC 明文" 1 "检索到 BMC 密码"
+  else check "数据目录无 BMC 明文" 0 "BMC 密码不以明文出现在数据目录中"; fi
   local code; code="$(curl -s -o /dev/null -w '%{http_code}' "${API}/nodes")"
   [ "${code}" = 401 ] && check "未认证 401" 0 "GET /api/v1/nodes → 401" || check "未认证 401" 1 "${code}"
   local cookie; cookie="$(curl -s -D - -o /dev/null -H 'Content-Type: application/json' --data "$(jq -n --arg p "$(cat "${ACC}/admin-password")" '{username:"admin",password:$p}')" "${API}/auth/login" | grep -i '^set-cookie: xpxe_session' | tr -d '\r')"
@@ -514,7 +514,7 @@ sc_P() {
   local T="${ACC}/tls"; mkdir -p "${T}"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 -subj /CN=127.0.0.1 -addext "subjectAltName=IP:127.0.0.1" \
     -keyout "${T}/key.pem" -out "${T}/cert.pem" 2>/dev/null
-  sudo chown 10001:10001 "${T}"/*.pem; sudo chmod 0400 "${T}"/*.pem
+  sudo chown "${LAB_RUN_UID}:${LAB_RUN_GID}" "${T}"/*.pem; sudo chmod 0400 "${T}"/*.pem
   cat > "${ACC}/compose.tls.yaml" <<YAML
 services:
   control:

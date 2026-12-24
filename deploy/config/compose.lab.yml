@@ -1,6 +1,7 @@
 # 实验室覆盖文件（scripts/accept.sh 使用）：
-#   docker compose -f deploy/compose.yaml -f deploy/compose.lab.yaml up -d
+#   docker compose --project-directory deploy/config -f deploy/config/compose.yml -f deploy/config/compose.lab.yml up -d
 # 引导地址指向 br-lab（10.77.0.1），bootnet 只在 br-lab 上应答；管理端只发布到回环；
+# 数据与备份隔离到 deploy/.lab-data/，避免污染普通部署目录 deploy/data/；
 # control 网络固定子网 172.30.77.0/24，离线场景（M）在 DOCKER-USER 链按该子网封禁出站。
 services:
   control:
@@ -11,7 +12,10 @@ services:
     environment:
       XPXE_BOOT_BASE_URL: http://10.77.0.1:8080
       XPXE_BOOTNET_ALLOWED_IFACES: br-lab
-    networks: [lab]
+    volumes: !override
+      - ../.lab-data/data:/data
+      - ../.lab-data/backups:/backups
+    networks: !override [lab]
   bootnet:
     environment:
       XPXE_BOOTNET_ALLOWED_IFACES: br-lab

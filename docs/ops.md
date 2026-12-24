@@ -15,7 +15,7 @@
 
 ```bash
 # 1) 取得镜像（二选一；离线环境使用 docker load）
-docker pull dex2all/xpxe:v1.2.0
+docker pull dex2all/xpxe:v1.3.0
 # 或本地构建（须在 config/.env 中同步设置 XPXE_IMAGE=x-pxe 与对应的 XPXE_VERSION）：
 docker build -f deploy/Dockerfile -t x-pxe:"$(git describe --always)" .
 

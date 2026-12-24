@@ -14,7 +14,7 @@ import { Card, CardLabel } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { api } from "../../../lib/api";
 import type { BootMenuDoc, BootMenuEntry } from "../../../lib/types";
-import { AsyncView, DefaultSkeleton } from "../../AsyncView";
+import { AsyncView, DefaultSkeleton, EmptyState } from "../../AsyncView";
 import { useBootMenuStatus, useIsos, useNodes, useObservations, useRole } from "../../data";
 import { SingletonSave, useSingleton } from "../configs/singleton";
 import { EntryDrawer } from "./EntryDrawer";
@@ -62,7 +62,7 @@ function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean
   return (
     <div className="page-stack">
       <MultiCombobox label="MAC 白名单" disabled={disabled} options={[...known].sort().map((mac) => ({ value: mac, label: mac }))} value={doc.allow_macs} onChange={ask} />
-      <div className="inline-field-row">
+      <div className="inline-field-row mac-add">
         <Field label="添加其他 MAC" {...(candidate !== "" && !MAC_RE.test(candidate) ? { error: "格式 aa:bb:cc:dd:ee:ff" } : {})}>
           <Input className="mono" disabled={disabled} value={extra} onChange={(event) => { setExtra(event.target.value); }} />
         </Field>
@@ -73,7 +73,7 @@ function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean
             setExtra("");
           }}
         >
-          添加
+          添加地址
         </Button>
       </div>
     </div>
@@ -120,27 +120,6 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
               }}
             />
             <MacList doc={doc} disabled={!admin} onAsk={setPending} />
-            <Select
-              label="默认条目"
-              disabled={!admin}
-              options={[{ value: "", label: "无（等待选择）" }, ...enabledEntries.map((entry) => ({ value: entry.id, label: entry.title }))]}
-              value={doc.default_entry ?? ""}
-              onChange={(value) => {
-                setDoc({ ...doc, default_entry: value === "" ? null : value });
-              }}
-            />
-            <NumberField
-              label="倒计时"
-              unit="秒"
-              hint="0 表示一直等待"
-              min={0}
-              max={3600}
-              disabled={!admin}
-              value={doc.timeout_s}
-              onChange={(timeout) => {
-                setDoc({ ...doc, timeout_s: timeout });
-              }}
-            />
           </div>
         </Card>
         <Card>
@@ -150,6 +129,30 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
               <Button disabled={!admin} onClick={() => { setEditing(-1); }}>
                 <Plus size={14} aria-hidden="true" /> 添加条目
               </Button>
+            </div>
+            <div className="field-grid">
+              <Select
+                className="control-md"
+                label="默认条目"
+                disabled={!admin}
+                options={[{ value: "", label: "无（等待选择）" }, ...enabledEntries.map((entry) => ({ value: entry.id, label: entry.title }))]}
+                value={doc.default_entry ?? ""}
+                onChange={(value) => {
+                  setDoc({ ...doc, default_entry: value === "" ? null : value });
+                }}
+              />
+              <NumberField
+                label="倒计时"
+                unit="秒"
+                hint="0 表示一直等待"
+                min={0}
+                max={3600}
+                disabled={!admin}
+                value={doc.timeout_s}
+                onChange={(timeout) => {
+                  setDoc({ ...doc, timeout_s: timeout });
+                }}
+              />
             </div>
             <EntryList
               entries={doc.entries}
@@ -166,7 +169,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
       </div>
       <Card className="sticky-preview">
         <div className="page-stack">
-          <CardLabel>menu.ipxe 预览{preview.data === undefined ? "" : ` · ${preview.data.mac}`}</CardLabel>
+          {preview.data && <span className="muted-text">预览地址 · {preview.data.mac}</span>}
           {preview.isError ? <Alert tone="danger" title="无法渲染">{preview.error.message}</Alert> : <CodeBlock code={preview.data?.script ?? "…"} label="menu.ipxe 预览" />}
         </div>
       </Card>
@@ -198,35 +201,36 @@ export function BootMenuPage() {
   return (
     <div className="page-stack">
       {admin && doc !== null && (
-        <div className="row-end">
+        <div className="row-between">
+          <CardLabel>菜单草稿</CardLabel>
           <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />
         </div>
       )}
-      <AsyncView
-        query={state.list}
-        isEmpty={(objects) => objects.length === 0 && !creating}
-        empty={{
-          title: "尚未配置引导菜单",
-          description: "添加条目并开启后，白名单内未武装的机器 PXE 启动会看到菜单。",
-          ...(admin
-            ? {
-                action: (
-                  <Button
-                    variant="primary"
-                    onClick={() => {
-                      setCreating(true);
-                      state.setDoc(EMPTY_MENU as unknown as Record<string, unknown>);
-                    }}
-                  >
-                    开始配置
-                  </Button>
-                ),
-              }
-            : {}),
-        }}
-      >
-        {() =>
-          doc === null ? (
+      <AsyncView query={state.list}>
+        {(objects) =>
+          objects.length === 0 && !creating ? (
+            <div className="empty-state-compact">
+              <EmptyState
+                title="尚未配置引导菜单"
+                description="添加条目并开启后，白名单内未武装的机器 PXE 启动会看到菜单。"
+                {...(admin
+                  ? {
+                      action: (
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            setCreating(true);
+                            state.setDoc(EMPTY_MENU as unknown as Record<string, unknown>);
+                          }}
+                        >
+                          开始配置
+                        </Button>
+                      ),
+                    }
+                  : {})}
+              />
+            </div>
+          ) : doc === null ? (
             <DefaultSkeleton />
           ) : (
             <Editor

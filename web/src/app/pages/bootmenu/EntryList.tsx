@@ -1,7 +1,7 @@
 // 菜单条目列表：拖拽排序；拖动手柄获得焦点时 ↑/↓ 键等价移动；Switch 启停；不可用条目标红。
 import { ArrowDown, ArrowUp, GripVertical, Pencil, Trash2 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Button, IconButton } from "../../../components/ui/button";
+import { IconButton } from "../../../components/ui/button";
 import { Switch } from "../../../components/ui/controls";
 import { Badge } from "../../../components/ui/feedback";
 import type { BootMenuEntry, BootMenuStatus } from "../../../lib/types";
@@ -99,9 +99,13 @@ export function EntryList({ entries, status, defaultEntry, disabled = false, onC
               <IconButton label={`下移 ${entry.title}`} disabled={disabled || index === entries.length - 1} onClick={() => { shift(index, 1); }}>
                 <ArrowDown size={14} />
               </IconButton>
+            </span>
+            <span className="row-gap">
               <IconButton label={`编辑 ${entry.title}`} disabled={disabled} onClick={() => { onEdit(index); }}>
                 <Pencil size={14} />
               </IconButton>
+            </span>
+            <span>
               <IconButton label={`删除 ${entry.title}`} disabled={disabled} onClick={() => { onChange(entries.filter((_, at) => at !== index)); }}>
                 <Trash2 size={14} />
               </IconButton>
@@ -112,9 +116,6 @@ export function EntryList({ entries, status, defaultEntry, disabled = false, onC
       {entries.length === 0 && (
         <li className="muted-text">
           暂无条目。
-          <Button variant="ghost" disabled={disabled} onClick={() => { onEdit(-1); }}>
-            添加条目
-          </Button>
         </li>
       )}
     </ol>

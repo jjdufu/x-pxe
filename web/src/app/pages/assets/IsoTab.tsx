@@ -15,7 +15,7 @@ import { api } from "../../../lib/api";
 import { fmtBytes, fmtTime, shortSha } from "../../../lib/format";
 import type { IsoItem } from "../../../lib/types";
 import { uploadIso } from "../../../lib/upload";
-import { AsyncView } from "../../AsyncView";
+import { AsyncView, EmptyState } from "../../AsyncView";
 import { errorText, useAction, useIsos, useRole } from "../../data";
 
 export const FAMILY_LABEL: Record<string, string> = { pve: "Proxmox VE 系", casper: "Ubuntu（casper）", live: "Debian Live", debian_installer: "Debian 安装器", unknown: "未识别" };
@@ -46,9 +46,10 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
     }
   };
   return (
-    <Card>
+    <Card className="form-standard">
       <div className="page-stack">
         <CardLabel>上传 ISO</CardLabel>
+        <p className="muted-text">上传安装 ISO 后，可在引导菜单中引用。</p>
         <FileDrop label="ISO 文件" accept=".iso,application/x-iso9660-image" maxBytes={maxBytes} onFiles={setFiles} />
         <div className="field-grid">
           <Field label="标签" hint="留空时使用文件名">
@@ -91,22 +92,33 @@ export function IsoTab() {
   const query = useIsos();
   const { isAdmin: admin } = useRole();
   const { perform, busy } = useAction();
+  const [expanded, setExpanded] = useState(false);
+  const populated = (query.data?.items.length ?? 0) > 0;
   const [pending, setPending] = useState<IsoItem | null>(null);
   return (
     <div className="page-stack">
       {!admin && <Alert title="只读">需要管理员权限</Alert>}
-      {admin && <Uploader maxBytes={query.data?.max_bytes ?? 16 * 1024 * 1024 * 1024} />}
-      <AsyncView
-        query={query}
-        isEmpty={(view) => view === null || view.items.length === 0}
-        empty={{ title: "暂无 ISO 镜像", description: "上传安装 ISO 后，可在“引导菜单”中引用它。" }}
-      >
+      {populated && query.data && (
+        <div className="row-between iso-usage">
+          <span className="muted-text tabular">已用 {fmtBytes(query.data.usage_bytes)} / 配额 {fmtBytes(query.data.quota_bytes)}</span>
+          {admin && <Button variant="outline" aria-expanded={expanded} aria-controls="iso-upload" onClick={() => { setExpanded(!expanded); }}>
+            {expanded ? "收起" : "展开上传表单"}
+          </Button>}
+        </div>
+      )}
+      {admin && query.isSuccess && (
+        <div id="iso-upload" hidden={populated && !expanded}>
+          <Uploader maxBytes={query.data?.max_bytes ?? 16 * 1024 * 1024 * 1024} />
+        </div>
+      )}
+      <AsyncView query={query}>
         {(view) =>
-          view === null ? null : (
+          view === null || view.items.length === 0 ? admin ? null : (
+            <div className="form-standard">
+              <EmptyState title="暂无 ISO 镜像" description="上传安装 ISO 后，可在引导菜单中引用。" />
+            </div>
+          ) : (
             <div className="page-stack">
-              <p className="muted-text tabular">
-                已用 {fmtBytes(view.usage_bytes)} / 配额 {fmtBytes(view.quota_bytes)}
-              </p>
               <DataTable<IsoItem>
                 id="isos"
                 label="ISO 镜像"

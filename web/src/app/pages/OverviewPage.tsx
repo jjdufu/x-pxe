@@ -16,12 +16,12 @@ const ASSET_KINDS = [
   { kind: "debian_firmware_cpio", label: "Debian 非自由固件" },
 ];
 
-const COUNTERS: { key: string; label: string; tone: "outline" | "neutral" | "warn" | "success" | "danger"; states: string[] }[] = [
-  { key: "idle", label: stateLabel("idle"), tone: "outline", states: ["idle"] },
-  { key: "armed", label: stateLabel("armed"), tone: "neutral", states: ["armed"] },
-  { key: "active", label: "进行中", tone: "warn", states: ["installing", "installed", "configuring"] },
-  { key: "ready", label: stateLabel("ready"), tone: "success", states: ["ready"] },
-  { key: "failed", label: stateLabel("failed"), tone: "danger", states: ["failed"] },
+const COUNTERS: { key: string; label: string; states: string[] }[] = [
+  { key: "idle", label: stateLabel("idle"), states: ["idle"] },
+  { key: "armed", label: stateLabel("armed"), states: ["armed"] },
+  { key: "active", label: "进行中", states: ["installing", "installed", "configuring"] },
+  { key: "ready", label: stateLabel("ready"), states: ["ready"] },
+  { key: "failed", label: stateLabel("failed"), states: ["failed"] },
 ];
 
 /** 近 30 天：无装机记录的日子标为 empty。 */
@@ -42,26 +42,28 @@ function BootnetCard({ status }: { status: BootnetStatus | null | undefined }) {
   const conflicts = beat?.probe?.conflicts ?? [];
   return (
     <Card>
-      <CardLabel>引导网络</CardLabel>
-      {conflicts.length > 0 && (
-        <Alert tone="danger" title="现网存在冲突的 DHCP 服务器">
-          {conflicts.join("、")}，<Link to="/boot-network" className="ui-link">前往引导网络页处理</Link>
-        </Alert>
-      )}
-      <dl className="kv">
-        <dt>健康</dt>
-        <dd>
-          <Badge tone={status === undefined || status === null ? "outline" : status.healthy ? "success" : "danger"} dot>
-            {status === undefined || status === null ? "未上报" : status.healthy ? "健康" : "异常"}
-          </Badge>
-        </dd>
-        <dt>模式</dt>
-        <dd>{bootnetModeLabel(beat?.mode)}</dd>
-        <dt>指令版本</dt>
-        <dd className="tabular">{status?.rev ?? "—"}</dd>
-        <dt>最近心跳</dt>
-        <dd className="tabular">{fmtTime(status?.heartbeat?.received_at)}</dd>
-      </dl>
+      <div className="page-stack">
+        <CardLabel>引导网络</CardLabel>
+        {conflicts.length > 0 && (
+          <Alert tone="danger" title="现网存在冲突的 DHCP 服务器">
+            {conflicts.join("、")}，<Link to="/boot-network" className="ui-link">前往引导网络页处理</Link>
+          </Alert>
+        )}
+        <dl className="kv">
+          <dt>状态</dt>
+          <dd>
+            <Badge tone={status === undefined || status === null ? "outline" : status.healthy ? "success" : "danger"} dot>
+              {status === undefined || status === null ? "未上报" : status.healthy ? "健康" : "异常"}
+            </Badge>
+          </dd>
+          <dt>模式</dt>
+          <dd>{bootnetModeLabel(beat?.mode)}</dd>
+          <dt>指令版本</dt>
+          <dd className="tabular">{status?.rev ?? "—"}</dd>
+          <dt>最近心跳</dt>
+          <dd className="tabular">{fmtTime(status?.heartbeat?.received_at)}</dd>
+        </dl>
+      </div>
     </Card>
   );
 }
@@ -95,6 +97,10 @@ function OverviewBody({ data }: { data: Overview }) {
   const assets = useAssets();
   const count = (states: string[]) =>
     states.reduce((sum, state) => sum + (data.states.by_state[state as keyof Overview["states"]["by_state"]] ?? 0), 0);
+  const days = trackerDays(data.outcomes, data.now);
+  const startDate = days[0]?.date ?? "";
+  const endDate = days[days.length - 1]?.date ?? "";
+  const allEmpty = days.every((day) => day.status === "empty");
   return (
     <div className="page-stack">
       <div className="grid-5">
@@ -107,39 +113,67 @@ function OverviewBody({ data }: { data: Overview }) {
               void navigate(`/nodes?state=${counter.key}`);
             }}
           >
-            <Badge tone={counter.tone} dot>
-              {counter.label}
-            </Badge>
+            <span className="muted-text">{counter.label}<span aria-hidden="true" className="stat-arrow">→</span></span>
             <span className="stat-value tabular">{count(counter.states)}</span>
           </button>
         ))}
       </div>
-      <div className="grid-2">
+      <div className="overview-mid-grid">
         <BootnetCard status={bootnet.data} />
         <AssetsCard view={assets.data} />
       </div>
       <Card>
-        <CardLabel>近 30 天装机结果</CardLabel>
-        <Tracker days={trackerDays(data.outcomes, data.now)} label="近 30 天装机结果" />
+        <div className="row-between">
+          <CardLabel>近 30 天装机结果</CardLabel>
+          {allEmpty && <span className="muted-text">近 30 天无装机记录</span>}
+        </div>
+        <Tracker days={days} label="近 30 天装机结果" />
+        <div className="tracker-meta">
+          <span className="tabular">{startDate}</span>
+          <span className="tracker-legend">
+            <span className="tracker-legend-item">
+              <span className="tracker-swatch" aria-hidden="true" />
+              成功
+            </span>
+            <span className="tracker-legend-item">
+              <span className="tracker-swatch degraded" aria-hidden="true" />
+              部分失败
+            </span>
+            <span className="tracker-legend-item">
+              <span className="tracker-swatch down" aria-hidden="true" />
+              失败
+            </span>
+            <span className="tracker-legend-item">
+              <span className="tracker-swatch empty" aria-hidden="true" />
+              无记录
+            </span>
+          </span>
+          <span className="tabular">{endDate}</span>
+        </div>
       </Card>
       <Card>
-        <CardLabel>最近事件</CardLabel>
         {data.events.length === 0 ? (
-          <p className="muted-text">暂无事件</p>
+          <div className="row-between">
+            <CardLabel>最近事件</CardLabel>
+            <span className="muted-text">暂无事件</span>
+          </div>
         ) : (
-          <Timeline
-            entries={data.events.map((event) => ({
-              id: String(event.id),
-              title: (
-                <span>
-                  <strong>{event.hostname}</strong> {event.kind}
-                  {event.to_state !== null && event.from_state !== event.to_state && ` → ${stateLabel(event.to_state)}`}
-                </span>
-              ),
-              meta: fmtTime(event.at),
-              status: event.kind.includes("fail") ? "danger" : event.to_state === "ready" ? "success" : "info",
-            }))}
-          />
+          <>
+            <CardLabel>最近事件</CardLabel>
+            <Timeline
+              entries={data.events.map((event) => ({
+                id: String(event.id),
+                title: (
+                  <span>
+                    <strong>{event.hostname}</strong> {event.kind}
+                    {event.to_state !== null && event.from_state !== event.to_state && ` → ${stateLabel(event.to_state)}`}
+                  </span>
+                ),
+                meta: fmtTime(event.at),
+                status: event.kind.includes("fail") ? "danger" : event.to_state === "ready" ? "success" : "info",
+              }))}
+            />
+          </>
         )}
       </Card>
     </div>

@@ -100,7 +100,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
 
   await test.step("3. 由 nexus-lvm 新建装机配置 → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
     await page.getByRole("link", { name: "装机配置" }).click();
-    await page.getByRole("button", { name: "新建" }).first().click();
+    await page.getByRole("button", { name: "新建装机配置" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建装机配置" });
     await dialog.getByRole("textbox", { name: "名称" }).fill("web-lvm");
     await dialog.getByText("nexus-lvm", { exact: true }).click();
@@ -120,8 +120,8 @@ test("WebUI 联调 8 步", async ({ page }) => {
     const diff = page.getByRole("dialog", { name: "与头版本的差异" });
     await expect(diff.getByTestId("diff-content")).toContainText("/ntp");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "保存", exact: true }).click();
-    const save = page.getByRole("dialog", { name: "保存新版本" });
+    await page.getByRole("button", { name: "保存配置", exact: true }).click();
+    const save = page.getByRole("dialog", { name: "保存配置 ·" });
     await save.getByRole("textbox", { name: "变更说明" }).fill("联调：NTP 与镜像源");
     await save.getByRole("button", { name: "保存" }).click();
     await expect(save).toBeHidden();
@@ -133,7 +133,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
     const fonts = groups.docs_fonts ?? [];
     expect(fonts).toHaveLength(6);
     await page.getByRole("link", { name: "初始化计划" }).click();
-    await page.getByRole("button", { name: "新建" }).first().click();
+    await page.getByRole("button", { name: "新建初始化计划" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建初始化计划" });
     await dialog.getByRole("textbox", { name: "名称" }).fill("web-init");
     await dialog.getByText("deb13-init-scripts", { exact: true }).click();
@@ -143,15 +143,24 @@ test("WebUI 联调 8 步", async ({ page }) => {
     const count = page.getByTestId("package-count");
     await expect(count).toHaveText(/^\d+$/u);
     const before = Number(await count.textContent());
-    await page.getByRole("tab", { name: "本模块脚本" }).click();
-    const script = page.locator(".sticky-preview [role=tabpanel]:not([hidden])");
+    await page.getByTestId("plan-preview-btn").click();
+    const previewDrawer = page.getByTestId("plan-preview-drawer");
+    await expect(previewDrawer).toBeVisible();
+    await previewDrawer.getByRole("tab", { name: "本模块脚本" }).click();
+    const script = previewDrawer.locator("[role=tabpanel]:not([hidden])");
     const probe = fonts.find((name) => name.startsWith("fonts-")) ?? fonts[0] ?? "";
     await expect(script).toContainText(probe);
-    await page.getByText(/^docs_fonts（/u).click();
+    await page.keyboard.press("Escape");
+    await expect(previewDrawer).toBeHidden();
+    await page.getByText(/文档与字体/u).click();
     await expect(count).toHaveText(String(before - 6));
-    await expect(script).not.toContainText(probe);
-    await page.getByRole("button", { name: "保存", exact: true }).click();
-    const save = page.getByRole("dialog", { name: "保存新版本" });
+    await page.getByTestId("plan-preview-btn").click();
+    await expect(previewDrawer).toBeVisible();
+    await expect(previewDrawer.locator("[role=tabpanel]:not([hidden])")).not.toContainText(probe);
+    await page.keyboard.press("Escape");
+    await expect(previewDrawer).toBeHidden();
+    await page.getByRole("button", { name: "保存计划", exact: true }).click();
+    const save = page.getByRole("dialog", { name: "保存计划 ·" });
     await save.getByRole("textbox", { name: "变更说明" }).fill("联调：关闭文档字体");
     await save.getByRole("button", { name: "保存" }).click();
     await expect(save).toBeHidden();
@@ -164,8 +173,8 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await page.getByText("复用现有 DHCP", { exact: true }).click();
     await expect(page.getByRole("tablist", { name: "DHCP 片段" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "kea" })).toBeVisible();
-    await page.getByRole("button", { name: "保存", exact: true }).first().click();
-    const save = page.getByRole("dialog", { name: "保存配置" });
+    await page.getByRole("button", { name: "保存网络设置", exact: true }).first().click();
+    const save = page.getByRole("dialog", { name: "保存网络设置" });
     await save.getByRole("textbox", { name: "变更说明" }).fill("联调：复用现有 DHCP");
     await save.getByRole("button", { name: "保存" }).click();
     await expect(save).toBeHidden();
@@ -181,7 +190,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await page.getByRole("option", { name: "web-lvm" }).click();
     await dialog.getByRole("combobox", { name: "初始化计划" }).click();
     await page.getByRole("option", { name: "web-init" }).click();
-    await dialog.getByRole("button", { name: "登记" }).click();
+    await dialog.getByRole("button", { name: "登记节点" }).click();
     await expect(dialog).toBeHidden();
     await rowAction(page, HOST, "武装");
     const confirm = page.getByRole("alertdialog", { name: "确认武装" });
@@ -194,7 +203,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
   });
 
   await test.step("7. simulate-install：页面无刷新地 Installing → Installed → Configuring → Ready；时间轴增长；搜索与选择保持", async () => {
-    const search = page.locator("main").getByPlaceholder("搜索", { exact: true });
+    const search = page.locator("main").getByRole("searchbox", { name: "搜索节点", exact: true });
     await search.fill(HOST);
     await row(page, HOST).getByRole("checkbox").check();
     await row(page, HOST).getByRole("cell", { name: HOST }).click();

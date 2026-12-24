@@ -8,7 +8,21 @@ import { Switch as ArkSwitch } from "@ark-ui/react/switch";
 import { Check, Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function Switch({ checked, onChange, label, hideLabel = false, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: ReactNode; hideLabel?: boolean; disabled?: boolean }) {
+export function Switch({
+  checked,
+  onChange,
+  label,
+  hideLabel = false,
+  disabled = false,
+  role,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: ReactNode;
+  hideLabel?: boolean;
+  disabled?: boolean;
+  role?: "switch";
+}) {
   return (
     <ArkSwitch.Root
       className="switch-row"
@@ -22,7 +36,7 @@ export function Switch({ checked, onChange, label, hideLabel = false, disabled =
         <ArkSwitch.Thumb className="ui-switch-thumb" />
       </ArkSwitch.Control>
       <ArkSwitch.Label className={hideLabel ? "sr-only" : "switch-label"}>{label}</ArkSwitch.Label>
-      <ArkSwitch.HiddenInput />
+      <ArkSwitch.HiddenInput {...(role === undefined ? {} : { role, "aria-checked": checked })} />
     </ArkSwitch.Root>
   );
 }

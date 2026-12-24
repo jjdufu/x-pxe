@@ -122,6 +122,7 @@ export function EntryDrawer({ entry, others, isos, onClose, onSave }: { entry: B
         if (!open) onClose();
       }}
       title="编辑菜单条目"
+      description="应用后仍需保存菜单才会生效。"
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -135,7 +136,7 @@ export function EntryDrawer({ entry, others, isos, onClose, onSave }: { entry: B
               onSave(current);
             }}
           >
-            应用
+            应用到草稿
           </Button>
         </>
       }

@@ -8,6 +8,7 @@ import { Button } from "./button";
 import { Menu, PointMenu, type MenuEntry } from "./menu";
 import { Select, type Option } from "./select";
 import { Skeleton } from "./feedback";
+import { Pagination } from "./pagination";
 
 export interface Column<Row> {
   id: string;
@@ -17,6 +18,10 @@ export interface Column<Row> {
   sortValue?: (row: Row) => string | number;
   /** 数值、时间、MAC、IP、SHA-256、大小列：tabular + mono。 */
   data?: boolean;
+  /** 建议列宽，例如 "164px" / "96px"。 */
+  width?: string;
+  /** 单元格与表头自定义类名。 */
+  className?: string;
 }
 
 export interface TableFilter<Row> {
@@ -31,6 +36,8 @@ export interface DataTableProps<Row> {
   rows: readonly Row[];
   rowKey: (row: Row) => string;
   columns: readonly Column<Row>[];
+  searchLabel?: string;
+  rowAction?: (row: Row) => ReactNode;
   searchText?: (row: Row) => string;
   filter?: TableFilter<Row>;
   loading?: boolean;
@@ -50,6 +57,10 @@ export interface DataTableProps<Row> {
   onRowActivate?: (row: Row) => void;
   /** 当前打开详情的行（高亮）。 */
   activeKey?: string | null;
+  /** 默认每页条数；传 0 或 false 关闭分页。默认 20。 */
+  pageSize?: number | false;
+  /** 每页条数选项；默认 [20, 50, 100]。 */
+  pageSizeOptions?: readonly number[];
 }
 
 interface TablePrefs {
@@ -73,6 +84,8 @@ const delegated = () => undefined;
 
 const prefsKey = (id: string) => `xpxe.table.${id}.v1`;
 const ALL = "__all__";
+const DEFAULT_PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE_OPTIONS: readonly number[] = [20, 50, 100];
 
 /** 全选框状态：只看可见行。 */
 export function selectAllState(visible: readonly string[], selected: ReadonlySet<string>): { checked: boolean; indeterminate: boolean } {
@@ -91,12 +104,34 @@ function moveFocus(from: Element, delta: 1 | -1): boolean {
   if (row === null) return false;
   const next = (delta === 1 ? row.nextElementSibling : row.previousElementSibling) as HTMLElement | null;
   if (next?.dataset.row === undefined) return false;
-  const button = from.classList.contains("row-menu-btn") ? next.querySelector<HTMLElement>(".row-menu-btn") : null;
+  const button = from.matches(".row-menu-btn, tr") ? next.querySelector<HTMLElement>(".row-menu-btn:not(:disabled)") : null;
   (button ?? next).focus();
   return true;
 }
 
-export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, filter, loading = false, bulkActions, selectable, primaryAction, filters = [], initialFilter, rowMenu, onRowMenu, onRowActivate, activeKey = null }: DataTableProps<Row>) {
+export function DataTable<Row>({
+  id,
+  label,
+  rows,
+  rowKey,
+  columns,
+  searchLabel,
+  rowAction,
+  searchText,
+  filter,
+  loading = false,
+  bulkActions,
+  selectable,
+  primaryAction,
+  filters = [],
+  initialFilter,
+  rowMenu,
+  onRowMenu,
+  onRowActivate,
+  activeKey = null,
+  pageSize = DEFAULT_PAGE_SIZE,
+  pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
+}: DataTableProps<Row>) {
   const [prefs, setPrefs] = useState<TablePrefs>(() => {
     const saved = readJson(prefsKey(id), isPrefs);
     return { sort: saved?.sort ?? null };
@@ -104,6 +139,8 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
   const [query, setQuery] = useState("");
   const [filterValue, setFilterValue] = useState(initialFilter ?? ALL);
   const [extraValues, setExtraValues] = useState<readonly string[]>(() => filters.map(() => ALL));
+  const [page, setPage] = useState(1);
+  const [selectedPageSize, setSelectedPageSize] = useState<number | null>(null);
   const [contextKey, setContextKey] = useState<string | null>(null);
   const [contextPoint, setContextPoint] = useState<{ x: number; y: number } | null>(null);
   const closeContext = useCallback(() => {
@@ -148,6 +185,22 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
   const all = selectAllState(visibleKeys, selected);
   const actionable = visible.filter((row) => selected.has(rowKey(row)));
 
+  const defaultPageSize = pageSize === false || pageSize <= 0 ? null : Math.floor(pageSize);
+  const effectivePageSize = defaultPageSize === null ? null : (selectedPageSize ?? defaultPageSize);
+  const pageCount = effectivePageSize === null ? 1 : Math.max(1, Math.ceil(visible.length / effectivePageSize));
+  const currentPage = Math.max(1, Math.min(page, pageCount));
+  const pageStart = effectivePageSize === null ? 0 : (currentPage - 1) * effectivePageSize;
+  const pageRows = effectivePageSize === null ? visible : visible.slice(pageStart, pageStart + effectivePageSize);
+  const displayStart = visible.length === 0 ? 0 : pageStart + 1;
+  const displayEnd = pageStart + pageRows.length;
+
+  const sizeOptions = useMemo<Option[]>(() => {
+    if (effectivePageSize === null) return [];
+    const unique = new Set<number>(pageSizeOptions.filter((n) => Number.isFinite(n) && n > 0).map((n) => Math.floor(n)));
+    unique.add(effectivePageSize);
+    return [...unique].sort((a, b) => a - b).map((size) => ({ value: String(size), label: `${String(size)} 条/页` }));
+  }, [effectivePageSize, pageSizeOptions]);
+
   useEffect(() => {
     // 同参考实现 syncIndeterminate：indeterminate 只能经 DOM 属性设置
     if (headerBox.current !== null) headerBox.current.indeterminate = all.indeterminate;
@@ -176,12 +229,14 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
     const current = prefs.sort;
     const dir = current?.id === column.id && current.dir === "asc" ? "desc" : "asc";
     updatePrefs({ sort: { id: column.id, dir } });
+    setPage(1);
   };
 
   const resetFilters = () => {
     setQuery("");
     setFilterValue(ALL);
     setExtraValues(filters.map(() => ALL));
+    setPage(1);
   };
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -189,7 +244,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
     const first = bodyRef.current?.querySelector<HTMLElement>("tr[data-row]");
     if (first === undefined || first === null) return;
     event.preventDefault();
-    (first.querySelector<HTMLElement>(".row-menu-btn") ?? first).focus();
+    (first.querySelector<HTMLElement>(".row-menu-btn:not(:disabled)") ?? first).focus();
   };
 
   /** 捕获阶段处理方向键：行操作按钮是 Ark Menu 触发器，冒泡阶段它会把 ↑↓ 当作“打开菜单”。 */
@@ -205,6 +260,16 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
 
   const onBodyKey = (event: KeyboardEvent<HTMLTableSectionElement>) => {
     const target = event.target as HTMLElement;
+    if (rowMenu && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+      const row = target.closest<HTMLElement>("tr[data-row]");
+      if (row?.dataset.row !== undefined) {
+        event.preventDefault();
+        const rect = target.getBoundingClientRect();
+        setContextKey(row.dataset.row);
+        setContextPoint({ x: Math.min(rect.right, window.innerWidth - 16), y: rect.bottom });
+      }
+      return;
+    }
     if (event.key === "Enter" && target.dataset.row !== undefined && onRowActivate !== undefined) {
       const row = visible.find((item) => rowKey(item) === target.dataset.row);
       if (row !== undefined) {
@@ -223,7 +288,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
   const canSelect = selectable ?? bulkActions !== undefined;
 
   return (
-    <div className="data-table">
+    <div className="data-table" data-table={id}>
       <div className="table-toolbar row-between">
         <div className="table-toolbar-left row-gap">
           {searchText !== undefined && (
@@ -232,11 +297,12 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
               <input
                 className="ui-input table-search-input"
                 type="search"
-                aria-label={`搜索${label}`}
-                placeholder="搜索"
+                aria-label={searchLabel ?? `搜索${label}`}
+                placeholder={searchLabel ?? `搜索${label}`}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
+                  setPage(1);
                 }}
                 onKeyDown={onSearchKey}
               />
@@ -249,7 +315,10 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
               hideLabel
               options={[{ value: ALL, label: `全部${filter.label}` }, ...filter.options]}
               value={filterValue}
-              onChange={setFilterValue}
+              onChange={(value) => {
+                setFilterValue(value);
+                setPage(1);
+              }}
             />
           )}
           {filters.map((extra, index) => (
@@ -262,20 +331,21 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
               value={extraValues[index] ?? ALL}
               onChange={(value) => {
                 setExtraValues(extraValues.map((item, position) => (position === index ? value : item)));
+                setPage(1);
               }}
             />
           ))}
-          {canSelect && (
-            <span className="muted-text tabular" aria-live="polite">
-              已选 {actionable.length} 行
-            </span>
-          )}
         </div>
         <div className="table-toolbar-right row-gap">
-          {bulkActions?.(actionable)}
           {primaryAction}
         </div>
       </div>
+      {canSelect && actionable.length > 0 && (
+        <div className="row-gap table-bulk">
+          <span className="muted-text tabular" aria-live="polite">筛选结果中已选 {actionable.length} 行</span>
+          {bulkActions?.(actionable)}
+        </div>
+      )}
       <PointMenu
         point={contextRow === undefined ? null : contextPoint}
         entries={contextRow === undefined || rowMenu === undefined ? [] : rowMenu(contextRow)}
@@ -284,6 +354,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
         }}
         onClose={closeContext}
       />
+      <span className="sr-only" aria-live="polite">第 {currentPage} 页，共 {pageCount} 页</span>
       <div className="table-wrap">
         <table className="ui-table" aria-label={label} aria-busy={loading}>
           <thead>
@@ -294,7 +365,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                     ref={headerBox}
                     type="checkbox"
                     className="ui-checkbox"
-                    aria-label="全选可见行"
+                    aria-label="全选筛选结果（所有页）"
                     checked={all.checked}
                     disabled={loading || visible.length === 0}
                     onChange={toggleAll}
@@ -304,7 +375,12 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
               {shown.map((column) => {
                 const sorted = prefs.sort?.id === column.id ? prefs.sort.dir : null;
                 return (
-                  <th key={column.id} className={cx(column.sortValue !== undefined && "sortable")} aria-sort={sorted === null ? undefined : sorted === "asc" ? "ascending" : "descending"}>
+                  <th
+                    key={column.id}
+                    className={cx(column.sortValue !== undefined && "sortable", column.className)}
+                    style={column.width !== undefined ? { width: column.width } : undefined}
+                    aria-sort={sorted === null ? undefined : sorted === "asc" ? "ascending" : "descending"}
+                  >
                     {column.sortValue === undefined ? (
                       column.header
                     ) : (
@@ -322,11 +398,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                   </th>
                 );
               })}
-              {hasMenu && (
-                <th className="col-menu">
-                  <span className="sr-only">操作</span>
-                </th>
-              )}
+              {hasMenu && <th className="col-menu">操作</th>}
             </tr>
           </thead>
           <tbody
@@ -351,14 +423,14 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                       </td>
                     )}
                     {shown.map((column) => (
-                      <td key={column.id}>
+                      <td key={column.id} className={column.className}>
                         <Skeleton width="70%" />
                       </td>
                     ))}
                     {hasMenu && <td className="col-menu" />}
                   </tr>
                 ))
-              : visible.map((row) => {
+              : pageRows.map((row) => {
                   const key = rowKey(row);
                   return (
                     <tr
@@ -378,13 +450,13 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                         </td>
                       )}
                       {shown.map((column) => (
-                        <td key={column.id} className={cx(column.data === true && "tabular mono")}>
+                        <td key={column.id} className={cx(column.data === true && "tabular mono", column.className)}>
                           {column.cell(row)}
                         </td>
                       ))}
                       {rowMenu !== undefined && (
                         <td className="col-menu">
-                          <Menu
+                          {rowAction !== undefined ? rowAction(row) : <Menu
                             trigger={
                               <button type="button" className="icon-btn row-menu-btn" aria-label={`操作 ${key}`}>
                                 <MoreHorizontal size={15} aria-hidden="true" />
@@ -392,7 +464,7 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
                             }
                             entries={rowMenu(row)}
                             onSelect={(value) => onRowMenu?.(row, value)}
-                          />
+                          />}
                         </td>
                       )}
                     </tr>
@@ -411,6 +483,39 @@ export function DataTable<Row>({ id, label, rows, rowKey, columns, searchText, f
           </tbody>
         </table>
       </div>
+      {!loading && visible.length > 0 && (
+        <div className="table-footer">
+          <span className="muted-text tabular">
+            {effectivePageSize !== null && pageCount > 1
+              ? `第 ${String(displayStart)}–${String(displayEnd)} / ${String(visible.length)} 条`
+              : `共 ${String(visible.length)} 条`}
+          </span>
+          {effectivePageSize !== null && pageCount > 1 && (
+            <div className="row-gap">
+              <Select
+                className="table-page-size"
+                label="每页条数"
+                hideLabel
+                options={sizeOptions}
+                value={String(effectivePageSize)}
+                onChange={(raw) => {
+                  const parsed = Number(raw);
+                  if (Number.isInteger(parsed) && parsed > 0) {
+                    setSelectedPageSize(parsed);
+                    setPage(1);
+                  }
+                }}
+              />
+              <Pagination count={visible.length} pageSize={effectivePageSize} page={currentPage} onPageChange={(next) => {
+                setPage(next);
+                requestAnimationFrame(() => {
+                  bodyRef.current?.querySelector("tr")?.scrollIntoView({ block: "start", inline: "nearest" });
+                });
+              }} />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

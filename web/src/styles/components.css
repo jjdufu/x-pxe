@@ -48,8 +48,10 @@ a { color: inherit; text-decoration: none; }
 
 /* Sidebar（桌面无右边框、透明底，padding-top: 8px + header 48px = 底边 y=56px，与 .topbar 严格 0.0px 齐平） */
 .sidebar {
+  flex: 0 0 152px;
   width: 152px;
-  flex-shrink: 0;
+  min-width: 0;
+  max-width: 152px;
   border-right: none;
   padding-top: 8px;
   background: transparent;
@@ -58,7 +60,6 @@ a { color: inherit; text-decoration: none; }
   flex-direction: column;
   height: 100%;
   z-index: 40;
-  transition: width 150ms cubic-bezier(0, 0, 0.2, 1);
 }
 .sidebar-header {
   height: 48px;
@@ -185,7 +186,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 @media (min-width: 769px) {
-  .sidebar.collapsed { width: 52px; }
+  .sidebar.collapsed { flex: 0 0 52px; width: 52px; max-width: 52px; }
   .sidebar.collapsed .sidebar-header { padding: 0; justify-content: center; }
   .sidebar.collapsed .brand { gap: 0; justify-content: center; }
   .sidebar.collapsed .brand-title,
@@ -202,7 +203,7 @@ a { color: inherit; text-decoration: none; }
     justify-content: center;
     padding: 6px 0;
   }
-  .sidebar.collapsed .nav-item.active::before { left: 2px; }
+  .sidebar.collapsed .nav-item.active::before { left: 3px; }
   .sidebar.collapsed .nav-item-left { justify-content: center; gap: 0; }
   .sidebar.collapsed .nav-item-left svg { flex-shrink: 0; }
   .sidebar.collapsed .nav-name {
@@ -373,7 +374,8 @@ a { color: inherit; text-decoration: none; }
   flex: 1;
   padding: 16px 24px 48px;
   width: 100%;
-  margin: 0;
+  max-width: 1280px;
+  margin: 0 auto;
 }
 .canvas.gallery {
   max-width: 1280px;
@@ -416,11 +418,11 @@ a { color: inherit; text-decoration: none; }
 }
 .ui-card-surface { background: var(--surface); }
 .card-label {
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: 0.02em;
+  color: var(--text);
+  letter-spacing: -0.01em;
   margin-bottom: 12px;
   display: flex;
   align-items: center;
@@ -702,7 +704,7 @@ input.ui-checkbox {
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 35;
+  z-index: 50;
   border: 1px solid var(--glass-popover-border);
   border-radius: min(var(--radius-lg), 14px);
   background-color: var(--bg);
@@ -769,6 +771,12 @@ input.ui-checkbox {
 
 /* File Dropzone */
 .dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
   border: 1px dashed var(--dropzone-border);
   border-radius: min(var(--radius-lg), 14px);
   padding: 18px;
@@ -1015,9 +1023,9 @@ input.ui-checkbox {
 }
 .ui-table thead th,
 .ui-table th {
-  height: 36px;
+  height: 34px;
   background: var(--surface-2);
-  padding: 8px 12px;
+  padding: 6px 10px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -1035,13 +1043,27 @@ input.ui-checkbox {
 }
 .ui-table th.sortable { cursor: pointer; user-select: none; }
 .ui-table th.sortable:hover { color: var(--text); }
+.ui-table .col-menu { width: 56px; text-align: right; }
+.ui-table .col-menu .icon-btn,
+.ui-table .col-menu .ui-btn-icon { width: 26px; height: 26px; }
 .ui-table td {
-  padding: 11px 12px;
+  padding: 6px 10px;
+  line-height: 18px;
   border-bottom: 1px solid var(--border-hairline);
   transition: background-color 0.12s ease;
 }
 .ui-table tbody tr:last-child td { border-bottom: none; }
 .ui-table tbody tr:hover td { background: var(--row-hover); }
+.table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 
 /* ==========================================================================
    3. DATA VIS & CODE MODULES
@@ -1120,14 +1142,14 @@ input.ui-checkbox {
   flex-direction: column;
   animation: drawer-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.ui-drawer-lg { max-width: min(680px, 100vw); }
+.ui-drawer-lg { max-width: min(640px, 100vw); }
 
 .ui-dialog-header {
   padding: 18px 20px 12px;
   border-bottom: none;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
 }
 .ui-dialog-header h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: var(--tracking-tight); }
@@ -1135,8 +1157,9 @@ input.ui-checkbox {
 .ui-dialog-body, .ui-drawer-body { padding: 8px 20px 20px; flex: 1; overflow-y: auto; }
 .ui-drawer-body { padding-bottom: 24px; }
 .ui-dialog-footer {
-  padding: 8px 20px 18px;
-  border-top: none;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--border-hairline);
+  margin-top: 4px;
   background: transparent;
   display: flex;
   justify-content: flex-end;
@@ -1211,9 +1234,48 @@ input.ui-checkbox {
 .toggle-btn:hover { background: var(--sidebar-hover); color: var(--text); }
 .toggle-btn.active { background: var(--accent); color: var(--accent-fg); }
 
-/* Code Block Copy Wrapper */
-.code-wrap { position: relative; }
-.code-wrap > .code-block { padding-right: 76px; }
+/* Code Block Header & Copy Wrapper */
+.code-wrap {
+  position: relative;
+  border: 1px solid var(--border-subtle);
+  border-radius: min(var(--radius-lg), 14px);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface);
+}
+.code-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.code-wrap > .code-block {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.code-block.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .code-copy-btn {
   display: inline-flex;
   align-items: center;
@@ -1231,7 +1293,6 @@ input.ui-checkbox {
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 .code-copy-btn:hover { color: var(--text); background: var(--btn-tonal-hover); border-color: var(--border-hover); }
-.code-wrap > .code-copy-btn { position: absolute; top: 8px; right: 8px; }
 .input-group > .code-copy-btn { margin-right: 4px; }
 .diff-line {
   display: flex;
@@ -1612,7 +1673,9 @@ input.ui-checkbox {
     left: 0;
     top: 0;
     bottom: 0;
+    flex: none;
     width: 240px;
+    max-width: none;
     padding-top: 0;
     background: var(--bg);
     border-right: 1px solid var(--border-subtle);

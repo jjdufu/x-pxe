@@ -58,3 +58,55 @@ export const ROLE_LABEL: Record<string, string> = {
 export function roleLabel(role: string): string {
   return ROLE_LABEL[role.toLowerCase()] ?? role;
 }
+
+const UA_CLIENTS: readonly { pattern: RegExp; name: string; versionMode: "major" | "minor" }[] = [
+  { pattern: /\b(?:EdgA?|EdgiOS|Edge)\/(\d+(?:\.\d+)*)/i, name: "Edge", versionMode: "major" },
+  { pattern: /\b(?:OPR|Opera)\/(\d+(?:\.\d+)*)/i, name: "Opera", versionMode: "major" },
+  { pattern: /\bChromium\/(\d+(?:\.\d+)*)/i, name: "Chromium", versionMode: "major" },
+  { pattern: /\b(?:CriOS|Chrome)\/(\d+(?:\.\d+)*)/i, name: "Chrome", versionMode: "major" },
+  { pattern: /\b(?:FxiOS|Firefox)\/(\d+(?:\.\d+)*)/i, name: "Firefox", versionMode: "major" },
+  { pattern: /\bVersion\/(\d+(?:\.\d+)*).*Safari\//i, name: "Safari", versionMode: "major" },
+  { pattern: /\bSafari\/(\d+(?:\.\d+)*)/i, name: "Safari", versionMode: "major" },
+  { pattern: /\bcurl\/(\d+(?:\.\d+)*)/i, name: "curl", versionMode: "minor" },
+  { pattern: /\bGo-http-client\/(\d+(?:\.\d+)*)/i, name: "Go", versionMode: "minor" },
+  { pattern: /\b(?:reqwest|hyper|rust[-a-z]*)\/(\d+(?:\.\d+)*)/i, name: "Rust", versionMode: "minor" },
+];
+
+const UA_OS: readonly { pattern: RegExp; name: string }[] = [
+  { pattern: /\b(?:iPhone|iPad|iPod)\b|CPU (?:iPhone )?OS [\d_]+ like Mac OS X/i, name: "iOS" },
+  { pattern: /\bAndroid\b/i, name: "Android" },
+  { pattern: /\bWindows(?:\s+NT)?\b/i, name: "Windows" },
+  { pattern: /\b(?:Mac OS X|Macintosh|macOS)\b/i, name: "macOS" },
+  { pattern: /\b(?:Linux|X11|Ubuntu|Debian|Fedora|CrOS)\b/i, name: "Linux" },
+];
+
+function compactVersion(raw: string, mode: "major" | "minor"): string {
+  const parts = raw.split(".");
+  if (mode === "minor" && parts.length >= 2) return `${parts[0] ?? raw}.${parts[1] ?? "0"}`;
+  return parts[0] ?? raw;
+}
+
+/** 将 User-Agent 解析为紧凑摘要（如 `Chrome 159 · macOS`、`curl 8.5`）；空值返回 `—`，无法识别时截断回退。 */
+export function formatUserAgent(ua: string): string {
+  const cleaned = ua.trim().replace(/\s+/g, " ");
+  if (cleaned === "") return "—";
+  let client: string | null = null;
+  for (const rule of UA_CLIENTS) {
+    const match = rule.pattern.exec(cleaned);
+    if (match?.[1] !== undefined) {
+      client = `${rule.name} ${compactVersion(match[1], rule.versionMode)}`;
+      break;
+    }
+  }
+  if (client === null) {
+    return cleaned.length > 32 ? `${cleaned.slice(0, 31)}…` : cleaned;
+  }
+  let os: string | null = null;
+  for (const rule of UA_OS) {
+    if (rule.pattern.test(cleaned)) {
+      os = rule.name;
+      break;
+    }
+  }
+  return os === null ? client : `${client} · ${os}`;
+}

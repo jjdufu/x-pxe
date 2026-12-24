@@ -1,5 +1,5 @@
 // 装机配置与初始化计划列表（step-12 §3.4/3.5）：DataTable + 从预设或空白新建。
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -10,7 +10,7 @@ import { Field, Input } from "../../../components/ui/field";
 import { RadioCards } from "../../../components/ui/controls";
 import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
-import type { ConfigHead, ConfigObject } from "../../../lib/types";
+import type { ConfigHead, ConfigObject, InitModules } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
 import { archiveConfig, useAction, useConfigs, useHistory, useNodes, usePresets, useRole } from "../../data";
 
@@ -31,16 +31,20 @@ interface Row extends ConfigObject {
   updated: number | null;
 }
 
-function summarize(kind: string, doc: Record<string, unknown> | undefined): [string, string] {
+function summarize(kind: string, doc: Record<string, unknown> | undefined, catalog: InitModules | undefined): [string, string] {
   if (doc === undefined) return ["—", "—"];
   if (kind === "profile") {
     const mirror = doc.mirror as { scheme?: string; host_port?: string; directory?: string } | undefined;
     const parts = doc.partitioning as { type?: string } | undefined;
     return [mirror === undefined ? "—" : `${mirror.scheme ?? ""}://${mirror.host_port ?? ""}${mirror.directory ?? ""}`, parts?.type ?? "—"];
   }
-  const modules = doc.modules as Record<string, { enabled?: boolean }> | undefined;
-  const disabled = Object.values(modules ?? {}).filter((item) => item.enabled === false).length;
-  return [`${String(Object.keys(modules ?? {}).length)} 个模块有自定义`, `${String(disabled)} 个模块关闭`];
+  const modules = (doc.modules ?? {}) as Record<string, { enabled?: boolean }>;
+  if (catalog !== undefined) {
+    const enabled = catalog.modules.filter((item) => modules[item.id]?.enabled ?? item.defaults?.enabled ?? true).length;
+    return [`启用 ${String(enabled)} / ${String(catalog.modules.length)}`, ""];
+  }
+  const disabled = Object.values(modules).filter((item) => item.enabled === false).length;
+  return [`启用 ${String(Object.keys(modules).length - disabled)} / ${String(Object.keys(modules).length)}`, ""];
 }
 
 function CreateDialog({ spec, open, onOpenChange }: { spec: ListSpec; open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -124,6 +128,12 @@ export function ConfigListPage(spec: ListSpec) {
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [archiving, setArchiving] = useState<Row | null>(null);
+  const initModules = useQuery({
+    queryKey: ["init-modules"],
+    queryFn: () => api<InitModules>("/init-modules"),
+    staleTime: Infinity,
+    enabled: spec.kind === "init_plan",
+  });
   const heads = useQueries({
     queries: (query.data ?? []).map((item) => ({
       queryKey: ["configs", spec.kind, item.id],
@@ -132,20 +142,30 @@ export function ConfigListPage(spec: ListSpec) {
   });
   const rowsOf = (items: ConfigObject[]): Row[] =>
     items.map((item, index) => {
-      const [summary, detail] = summarize(spec.kind, heads[index]?.data?.document);
+      const [summary, detail] = summarize(spec.kind, heads[index]?.data?.document, initModules.data);
       const last = (history.data ?? []).find((entry) => entry.kind === spec.kind && entry.object_id === item.id && entry.version === item.head_version);
       const refs = (nodes.data ?? []).filter((node) => (spec.kind === "profile" ? node.profile_id : node.init_plan_id) === item.id).length;
       return { ...item, summary, detail, refs, author: last?.author ?? "—", updated: last?.created_at ?? null };
     });
-  const columns: Column<Row>[] = [
-    { id: "name", header: "名称", cell: (row) => row.name, sortValue: (row) => row.name },
-    { id: "summary", header: spec.kind === "profile" ? "镜像源" : "模块", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
-    { id: "detail", header: spec.kind === "profile" ? "分区方案" : "关闭", cell: (row) => row.detail },
-    { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true },
-    { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true },
-    { id: "author", header: "更新人", cell: (row) => row.author },
-    { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true },
-  ];
+  const columns: Column<Row>[] =
+    spec.kind === "profile"
+      ? [
+          { id: "name", header: "名称", cell: (row) => <span className="config-name" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
+          { id: "summary", header: "镜像源", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
+          { id: "detail", header: "分区方案", cell: (row) => row.detail },
+          { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
+          { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true, width: "80px" },
+          { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
+          { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },
+        ]
+      : [
+          { id: "name", header: "名称", cell: (row) => <span className="config-name" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
+          { id: "summary", header: "模块", cell: (row) => <span className="tabular">{row.summary}</span> },
+          { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
+          { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true, width: "80px" },
+          { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
+          { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },
+        ];
   const newButton = (
     <Button
       size="sm"
@@ -156,7 +176,7 @@ export function ConfigListPage(spec: ListSpec) {
       }}
     >
       <Plus size={14} aria-hidden="true" />
-      新建
+      新建{spec.title}
     </Button>
   );
   return (
@@ -169,6 +189,7 @@ export function ConfigListPage(spec: ListSpec) {
             rows={rowsOf(items)}
             rowKey={(row) => String(row.id)}
             columns={columns}
+            searchLabel={spec.kind === "profile" ? "搜索配置名称" : "搜索计划名称"}
             searchText={(row) => `${row.name} ${row.summary}`}
             primaryAction={newButton}
             rowMenu={(row) => [

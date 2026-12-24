@@ -324,7 +324,7 @@ export function SpecFields({
           />
         </Field>
       </div>
-      <div className="field-grid">
+      <div className="field-grid-3">
         <Segmented
           label="固件"
           options={[
@@ -345,6 +345,17 @@ export function SpecFields({
           value={draft.channel}
           onChange={(value) => {
             if (!disabled) set({ channel: value });
+          }}
+        />
+        <Segmented
+          label="网络"
+          options={[
+            { value: "dhcp", label: "DHCP" },
+            { value: "static", label: "静态" },
+          ]}
+          value={draft.network}
+          onChange={(value) => {
+            if (!disabled) set({ network: value });
           }}
         />
       </div>
@@ -374,19 +385,8 @@ export function SpecFields({
           )}
         </div>
       )}
-      <Segmented
-        label="网络"
-        options={[
-          { value: "dhcp", label: "DHCP" },
-          { value: "static", label: "静态" },
-        ]}
-        value={draft.network}
-        onChange={(value) => {
-          if (!disabled) set({ network: value });
-        }}
-      />
       {draft.network === "static" && (
-        <div className="field-grid">
+        <div className="field-grid-3">
           <Field label="地址（CIDR）" required error={errors["/spec/network/address"]}>
             <Input
               className="mono"
@@ -517,7 +517,7 @@ export function NewNodeDialog({ open, onOpenChange, initialMac = "" }: { open: b
               void submit();
             }}
           >
-            登记
+            登记节点
           </Button>
         </>
       }

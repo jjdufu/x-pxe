@@ -8,12 +8,16 @@ import { fmtTime } from "../../../lib/format";
 import type { Observation } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
 import { useObservations, useRole } from "../../data";
-import { formatObsArch, formatObsDetail, formatObsKind } from "./dhcp-form";
+import { formatObsArch, formatObsDetail, formatObsKind, OBS_KIND_LABELS } from "./dhcp-form";
 
 export function ObservationsPage() {
   const query = useObservations();
   const navigate = useNavigate();
   const { canOperate } = useRole();
+
+  const openNode = (row: Observation) => {
+    if (row.mac !== "" && canOperate) void navigate(`/nodes?import=${encodeURIComponent(row.mac)}`);
+  };
 
   const refreshButton = (
     <Button
@@ -47,12 +51,19 @@ export function ObservationsPage() {
             rows={rows}
             rowKey={(row) => String(row.id)}
             searchText={(row) => `${row.mac} ${formatObsArch(row.arch)} ${row.kind} ${formatObsKind(row.kind)} ${formatObsDetail(row.kind, row.detail)}`}
+            filter={{
+              label: "类型",
+              options: Object.entries(OBS_KIND_LABELS).map(([value, label]) => ({ value, label })),
+              match: (row, value) => row.kind === value,
+            }}
+            pageSize={20}
+            pageSizeOptions={[20, 50, 100]}
             primaryAction={refreshButton}
             columns={[
-              { id: "at", header: "时间", cell: (row) => fmtTime(row.at), sortValue: (row) => row.at, data: true },
-              { id: "mac", header: "MAC", cell: (row) => row.mac || "—", data: true },
-              { id: "arch", header: "架构", cell: (row) => formatObsArch(row.arch) },
-              { id: "kind", header: "类型", cell: (row) => <Badge>{formatObsKind(row.kind)}</Badge> },
+              { id: "at", header: "时间", width: "168px", cell: (row) => fmtTime(row.at), sortValue: (row) => row.at, data: true },
+              { id: "mac", header: "MAC", width: "152px", cell: (row) => row.mac || "—", data: true },
+              { id: "arch", header: "架构", width: "104px", cell: (row) => formatObsArch(row.arch) },
+              { id: "kind", header: "类型", width: "108px", cell: (row) => <Badge>{formatObsKind(row.kind)}</Badge> },
               {
                 id: "detail",
                 header: "说明",
@@ -67,10 +78,10 @@ export function ObservationsPage() {
               },
             ]}
             rowMenu={(row) => [{ kind: "item", value: "import", label: "导入为节点", disabled: row.mac === "" || !canOperate }]}
-            onRowMenu={(row) => {
-              if (row.mac === "" || !canOperate) return;
-              void navigate(`/nodes?import=${encodeURIComponent(row.mac)}`);
-            }}
+            rowAction={(row) => row.mac === "" ? <span className="muted-text">缺少 MAC</span> : (
+              <Button className="row-menu-btn" size="sm" variant="outline" disabled={!canOperate} onClick={() => { openNode(row); }}>导入为节点</Button>
+            )}
+            onRowMenu={openNode}
           />
         )}
       </AsyncView>

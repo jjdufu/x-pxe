@@ -29,8 +29,8 @@ test("引导菜单：键盘 ↑/↓ 排序更新预览并保存", async ({ page,
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "移动 Proxmox VE 9.2" })).toBeFocused();
   await expect(preview).toContainText(/m-rescue[\s\S]*m-pve/u);
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "保存配置" });
+  await page.getByRole("button", { name: "保存菜单", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "保存菜单" });
   await dialog.getByLabel("变更说明").fill("调整顺序");
   await dialog.getByRole("button", { name: "保存" }).click();
   await expect.poll(() => api.writes()).toContain("PUT /api/v1/configs/boot_menu/7");
@@ -53,6 +53,6 @@ test("引导菜单：开启需 AlertDialog 确认；cmdline 白名单校验", as
   const drawer = page.getByRole("dialog", { name: "编辑菜单条目" });
   await drawer.getByLabel("内核命令行").fill("quiet; reboot");
   await expect(drawer.getByText("只允许字母、数字、空格与", { exact: false }).last()).toBeVisible();
-  await expect(drawer.getByRole("button", { name: "应用" })).toBeDisabled();
+  await expect(drawer.getByRole("button", { name: "应用到草稿" })).toBeDisabled();
   expect(external).toHaveLength(0);
 });

@@ -22,14 +22,16 @@ function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean })
   return [
     { kind: "item", value: "arm", label: "武装", disabled: !role.canOperate || !canArm(node) },
     { kind: "item", value: "disarm", label: "取消武装", disabled: !role.canOperate || !canDisarm(node) },
-    { kind: "item", value: "rearm", label: "重新装机", danger: true, disabled: !role.canOperate || node.state !== "ready" },
-    { kind: "item", value: "deploy", label: "Redfish 部署", danger: true, disabled: !role.canOperate || node.channel.type !== "redfish" || node.state !== "armed" },
+    { kind: "divider", value: "arm-end" },
     { kind: "item", value: "eject", label: "弹出介质", disabled: !role.canOperate || node.channel.type !== "redfish" },
     { kind: "item", value: "reset", label: "重置为空闲", disabled: !role.canOperate || node.state !== "failed" },
     { kind: "divider", value: "d1" },
     { kind: "item", value: "copy", label: "复制 MAC" },
     { kind: "item", value: "open", label: "打开详情" },
     { kind: "divider", value: "d2" },
+    { kind: "item", value: "rearm", label: "重新装机", danger: true, disabled: !role.canOperate || node.state !== "ready" },
+    { kind: "item", value: "deploy", label: "Redfish 部署", danger: true, disabled: !role.canOperate || node.channel.type !== "redfish" || node.state !== "armed" },
+    { kind: "divider", value: "danger-end" },
     { kind: "item", value: "delete", label: "删除节点", danger: true, disabled: !role.isAdmin || !DELETABLE_STATES.has(node.state) },
   ];
 }
@@ -86,14 +88,14 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
 
   const columns: Column<NodeRow>[] = [
     { id: "hostname", header: "主机名", cell: (row) => row.hostname, sortValue: (row) => row.hostname },
-    { id: "mac", header: "MAC", cell: (row) => row.mac, sortValue: (row) => row.mac, data: true },
-    { id: "channel", header: "通道", cell: (row) => <Badge tone="outline">{row.channel.type === "redfish" ? "Redfish" : "LAN"}</Badge> },
-    { id: "firmware", header: "固件", cell: (row) => row.firmware.toUpperCase() },
+    { id: "mac", header: "MAC", width: "155px", cell: (row) => row.mac, sortValue: (row) => row.mac, data: true },
+    { id: "channel", header: "通道", width: "88px", cell: (row) => <Badge tone="outline">{row.channel.type === "redfish" ? "Redfish" : "LAN"}</Badge> },
+    { id: "firmware", header: "固件", width: "72px", cell: (row) => row.firmware.toUpperCase() },
     { id: "profile", header: "装机配置", cell: (row) => names.get(`p${String(row.profile_id)}`) ?? `#${String(row.profile_id)}` },
     { id: "plan", header: "初始化计划", cell: (row) => names.get(`i${String(row.init_plan_id)}`) ?? `#${String(row.init_plan_id)}` },
-    { id: "state", header: "状态", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state },
-    { id: "deadline", header: "截止", cell: (row) => <Countdown deadline={row.deadline_at} />, data: true },
-    { id: "since", header: "状态起始", cell: (row) => fmtTime(row.state_since), sortValue: (row) => row.state_since, data: true },
+    { id: "state", header: "状态", width: "88px", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state },
+    { id: "deadline", header: "截止", width: "88px", cell: (row) => <Countdown deadline={row.deadline_at} />, data: true },
+    { id: "since", header: "状态起始", width: "164px", cell: (row) => fmtTime(row.state_since), sortValue: (row) => row.state_since, data: true },
   ];
 
   const onMenu = (row: NodeRow, value: string) => {
@@ -112,37 +114,39 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
   return (
     <>
       {rows.length === 0 ? (
-        <EmptyState
-          title="暂无节点"
-          description="登记第一台目标机后，它会出现在这里。"
-          {...(role.canOperate
-            ? {
-                action: (
-                  <>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        setCreating(true);
-                      }}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      新建节点
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setImporting(true);
-                      }}
-                    >
-                      从观测导入
-                    </Button>
-                  </>
-                ),
-              }
-            : {})}
-        />
+        <div className="empty-state-compact">
+          <EmptyState
+            title="暂无节点"
+            description="登记第一台目标机后，它会出现在这里。"
+            {...(role.canOperate
+              ? {
+                  action: (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setImporting(true);
+                        }}
+                      >
+                        从观测导入
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setCreating(true);
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        新建节点
+                      </Button>
+                    </>
+                  ),
+                }
+              : {})}
+          />
+        </div>
       ) : (
         <DataTable
           id="nodes"
@@ -209,7 +213,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                       }}
                     >
                       <Radar size={14} aria-hidden="true" />
-                      <span className="hide-sm">从观测导入</span>
+                      从观测导入
                     </Button>
                     <Button
                       size="sm"

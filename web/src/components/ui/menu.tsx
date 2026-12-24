@@ -46,11 +46,13 @@ function MenuList({ header, entries, onSelect }: MenuListProps) {
 export interface MenuProps extends MenuListProps {
   /** 触发元素（经 asChild 合并到 Ark Trigger）。 */
   trigger: ReactElement;
+  /** 下拉菜单对齐方式；默认 bottom-end。 */
+  placement?: "bottom-start" | "bottom-end";
 }
 
-export function Menu({ trigger, ...list }: MenuProps) {
+export function Menu({ trigger, placement = "bottom-end", ...list }: MenuProps) {
   return (
-    <ArkMenu.Root positioning={{ ...FIXED, placement: "bottom-end" }}>
+    <ArkMenu.Root positioning={{ ...FIXED, placement }}>
       <ArkMenu.Trigger asChild>{trigger}</ArkMenu.Trigger>
       <MenuList {...list} />
     </ArkMenu.Root>

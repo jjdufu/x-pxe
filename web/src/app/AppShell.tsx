@@ -253,7 +253,7 @@ export function AppShell() {
             {authed && stream !== "open" && (
               <Badge tone="warn" dot>
                 <span className="hide-sm">实时推送</span>
-                {stream === "connecting" ? "连接中" : "已断开"}
+                <span className="stream-label">{stream === "connecting" ? "连接中" : "已断开"}</span>
               </Badge>
             )}
           </div>

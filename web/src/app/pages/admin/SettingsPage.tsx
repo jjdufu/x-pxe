@@ -10,11 +10,11 @@ import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
 import { InfoHint } from "../../../components/ui/info-hint";
-import { Card, CardLabel } from "../../../components/ui/layout";
+import { Card, CardLabel, Section } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
-import { fmtTime } from "../../../lib/format";
+import { fmtTime, formatUserAgent } from "../../../lib/format";
 import type { Me, SessionInfo, SystemInfo, TokenInfo, UserRole, UserSummary } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
 import { useAction, useMe, useRole, useSessions, useSystemInfo, useTokens, useUsers } from "../../data";
@@ -48,10 +48,18 @@ function Sessions() {
           rowKey={(row) => row.key}
           searchText={(row) => `${row.ip} ${row.user_agent}`}
           columns={[
-            { id: "ip", header: "IP", cell: (row) => row.ip, data: true },
-            { id: "ua", header: "客户端", cell: (row) => <span className="truncate-cell">{row.user_agent}</span> },
-            { id: "seen", header: "最近活动", cell: (row) => fmtTime(row.last_seen_at), sortValue: (row) => row.last_seen_at, data: true },
-            { id: "current", header: "", cell: (row) => (row.current ? <Badge tone="success">当前</Badge> : null) },
+            { id: "ip", header: "IP", width: "152px", cell: (row) => row.ip, data: true },
+            {
+              id: "ua",
+              header: "客户端",
+              cell: (row) => (
+                <span className="truncate-cell" title={row.user_agent}>
+                  {formatUserAgent(row.user_agent)}
+                </span>
+              ),
+            },
+            { id: "state", header: "状态", width: "84px", cell: (row) => (row.current ? <Badge tone="success">当前</Badge> : <span className="muted-text">—</span>) },
+            { id: "seen", header: "最近活动", width: "168px", cell: (row) => fmtTime(row.last_seen_at), sortValue: (row) => row.last_seen_at, data: true },
           ]}
           rowMenu={(row) => [{ kind: "item", value: "revoke", label: "注销", danger: true, disabled: row.current }]}
           onRowMenu={(row) => {
@@ -94,28 +102,29 @@ function Tokens() {
   );
   return (
     <>
-      <AsyncView query={query} isEmpty={(rows) => rows.length === 0} empty={{ title: "暂无 API 令牌", description: "用于脚本访问管理 API。", action: createButton }}>
-        {(rows) => (
-          <DataTable<TokenInfo>
-            id="tokens"
-            label="API 令牌"
-            rows={rows}
-            rowKey={(row) => String(row.id)}
-            searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
-            primaryAction={createButton}
-            columns={[
-              { id: "name", header: "名称", cell: (row) => row.name },
-              { id: "prefix", header: "前缀", cell: (row) => row.prefix ?? "—", data: true },
-              { id: "scopes", header: "作用域", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
-              { id: "expires", header: "过期时间", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
-            ]}
-            rowMenu={() => [{ kind: "item", value: "revoke", label: "吊销", danger: true }]}
-            onRowMenu={(row) => {
-              setRevoke(row);
-            }}
-          />
-        )}
-      </AsyncView>
+      <Section title="API 令牌" actions={createButton}>
+        <AsyncView query={query}>
+          {(rows) => rows.length === 0 ? <p className="muted-text">暂无 API 令牌，可创建令牌供脚本访问管理接口。</p> : (
+            <DataTable<TokenInfo>
+              id="tokens"
+              label="API 令牌"
+              rows={rows}
+              rowKey={(row) => String(row.id)}
+              searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
+              columns={[
+                { id: "name", header: "名称", cell: (row) => row.name },
+                { id: "prefix", header: "前缀", width: "140px", cell: (row) => row.prefix ?? "—", data: true },
+                { id: "scopes", header: "作用域", width: "140px", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
+                { id: "expires", header: "过期时间", width: "168px", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
+              ]}
+              rowMenu={() => [{ kind: "item", value: "revoke", label: "吊销", danger: true }]}
+              onRowMenu={(row) => {
+                setRevoke(row);
+              }}
+            />
+          )}
+        </AsyncView>
+      </Section>
       <Dialog
         open={open}
         onOpenChange={(value) => {
@@ -232,9 +241,9 @@ function Users() {
             searchText={(row) => row.username}
             columns={[
               { id: "name", header: "用户名", cell: (row) => row.username, sortValue: (row) => row.username },
-              { id: "role", header: "角色", cell: (row) => ROLES.find((item) => item.value === row.role)?.label ?? row.role },
-              { id: "state", header: "状态", cell: (row) => (row.disabled ? <Badge tone="danger">已禁用</Badge> : row.must_change_password ? <Badge tone="warn">待改密</Badge> : <Badge tone="success">正常</Badge>) },
-              { id: "created", header: "创建时间", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
+              { id: "role", header: "角色", width: "110px", cell: (row) => ROLES.find((item) => item.value === row.role)?.label ?? row.role },
+              { id: "state", header: "状态", width: "96px", cell: (row) => (row.disabled ? <Badge tone="danger">已禁用</Badge> : row.must_change_password ? <Badge tone="warn">待改密</Badge> : <Badge tone="success">正常</Badge>) },
+              { id: "created", header: "创建时间", width: "168px", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
             ]}
             rowMenu={(row) => [
               ...ROLES.filter((item) => item.value !== row.role).map((item) => ({ kind: "item" as const, value: `role:${item.value}`, label: `设为${item.label}` })),
@@ -320,11 +329,14 @@ function Timeouts() {
   return (
     <Card className="settings-card">
       <div className="page-stack">
-        <div className="row-gap">
-          <CardLabel>装机超时</CardLabel>
-          <InfoHint text="各装机阶段允许的最长耗时，超时后节点自动转入失败状态。" label="装机超时说明" />
+        <div className="row-between">
+          <div className="row-gap">
+            <CardLabel>装机超时</CardLabel>
+            <InfoHint text="各装机阶段允许的最长耗时，超时后节点自动转入失败状态。" label="装机超时说明" />
+          </div>
+          {canOperate && <SingletonSave kind="timeouts" state={state} fallback={doc} />}
         </div>
-        <div className="page-stack">
+        <div className="page-stack control-md">
           {TIMEOUTS.map((item) => {
             const raw = doc[item.key];
             const secs = typeof raw === "number" ? raw : item.fallback;
@@ -361,11 +373,7 @@ function Timeouts() {
             );
           })}
         </div>
-        {canOperate && (
-          <div className="row-end">
-            <SingletonSave kind="timeouts" state={state} fallback={doc} />
-          </div>
-        )}
+
       </div>
     </Card>
   );
@@ -462,18 +470,10 @@ function SettingsContent({ me }: { me: Me }) {
       label: "会话与令牌",
       content: (
         <div className="page-stack">
-          <Card>
-            <div className="page-stack">
-              <CardLabel>API 令牌</CardLabel>
-              <Tokens />
-            </div>
-          </Card>
-          <Card>
-            <div className="page-stack">
-              <CardLabel>活动会话</CardLabel>
-              <Sessions />
-            </div>
-          </Card>
+          <Tokens />
+          <Section title="活动会话">
+            <Sessions />
+          </Section>
         </div>
       ),
     },

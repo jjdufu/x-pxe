@@ -64,7 +64,7 @@ export function pageMeta(path: string): PageMeta {
   if (/^\/init-plans\/[^/]+$/u.test(path)) {
     return {
       title: "编辑初始化计划",
-      description: "按执行顺序配置初始化模块并实时预览脚本与整份计划。",
+      description: "按执行顺序配置模块，可打开预览查看脚本与整份计划。",
       backTo: "/init-plans",
     };
   }

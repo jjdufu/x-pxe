@@ -67,6 +67,7 @@ export function SingletonSave({
   disabled?: boolean;
   prepareDocument?: (doc: Doc) => Doc;
 }) {
+  const label = ({ boot_network: "保存网络设置", dhcp_rules: "保存规则", boot_menu: "保存菜单", timeouts: "保存超时设置" } as Record<string, string>)[kind] ?? "保存配置";
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,12 +108,12 @@ export function SingletonSave({
           setOpen(true);
         }}
       >
-        保存
+        {label}
       </Button>
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title="保存配置"
+        title={label}
         footer={
           <>
             <Button

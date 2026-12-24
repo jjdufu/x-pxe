@@ -13,7 +13,7 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 test("节点页：搜索 → 方向键选行 → 菜单 → arm → AlertDialog 确认", async ({ page, external }) => {
   const api = await mockApi(page);
   await page.goto("/nodes");
-  const search = page.locator("main").getByPlaceholder("搜索", { exact: true });
+  const search = page.locator("main").getByRole("searchbox", { name: "搜索节点", exact: true });
   await search.click();
   await page.keyboard.type("node-0");
   await page.keyboard.press("ArrowDown");
@@ -69,12 +69,70 @@ test("Profile 页：修改 NTP 后预览实时变化、出现未保存徽章", a
   expect(external).toHaveLength(0);
 });
 
-test("初始化计划编辑器：模块列表、包数、本模块脚本", async ({ page, external }) => {
+test("初始化计划编辑器：模块列表无开关，右侧切换同步状态与计数", async ({ page, external }) => {
   await mockApi(page);
   await page.goto("/init-plans/2");
   await expect(page.getByTestId("package-count")).toHaveText(/^\d+$/u);
-  await page.locator(".module-list").getByRole("button", { name: /软件包/u }).click();
-  await expect(page.locator(".sticky-preview [role=tabpanel]:not([hidden])")).toContainText("apt-get install");
+
+  const moduleList = page.locator(".module-list");
+  await expect(moduleList.locator('[role="switch"]')).toHaveCount(0);
+  await expect(moduleList.locator(".switch-row")).toHaveCount(0);
+  await expect(moduleList.locator("input")).toHaveCount(0);
+
+  const pkgPick = moduleList.getByRole("button", { name: /软件包/u });
+  await pkgPick.click();
+  await page.getByTestId("plan-preview-btn").click();
+  const previewDrawer = page.getByTestId("plan-preview-drawer");
+  await expect(previewDrawer).toBeVisible();
+  await expect(previewDrawer.locator("[role=tabpanel]:not([hidden])")).toContainText("apt-get install");
+  await page.keyboard.press("Escape");
+  await expect(previewDrawer).toBeHidden();
+
+  const moduleForm = page.getByTestId("module-form");
+  const header = moduleForm.locator(".module-detail-head");
+  const toggle = header.getByRole("switch", { name: /启用/u });
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toBeChecked();
+  await expect(pkgPick).toHaveAttribute("data-enabled", "true");
+  await expect(pkgPick.locator(".status-dot")).toHaveClass(/is-success/u);
+
+  const countText = await page.getByTestId("enabled-module-count").textContent();
+  const match = countText?.match(/^\s*(\d+)\s*\/\s*(\d+)\s*$/u);
+  expect(match).not.toBeNull();
+  const initialEnabled = Number(match?.[1] ?? 0);
+  const totalModules = Number(match?.[2] ?? 0);
+  expect(totalModules).toBeGreaterThan(0);
+
+  const fieldset = moduleForm.locator("fieldset.module-form-body");
+  await expect(fieldset).not.toHaveAttribute("disabled");
+  await expect(fieldset.locator("input").first()).toBeEnabled();
+  const heightBefore = (await moduleForm.boundingBox())?.height ?? 0;
+
+  await header.locator(".switch-row").click();
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(pkgPick).toHaveAttribute("data-enabled", "false");
+  await expect(pkgPick).toHaveClass(/is-disabled/u);
+  await expect(pkgPick.locator(".status-dot")).toHaveClass(/is-muted/u);
+  await expect(page.getByTestId("enabled-module-count")).toHaveText(`${String(initialEnabled - 1)} / ${String(totalModules)}`);
+  await expect(fieldset).toHaveAttribute("disabled", "");
+  await expect(fieldset.locator("input").first()).toBeDisabled();
+  await expect(fieldset).toHaveClass(/is-disabled/u);
+  await expect(page.getByText("未保存")).toBeVisible();
+
+  const heightAfter = (await moduleForm.boundingBox())?.height ?? 0;
+  expect(Math.abs(heightAfter - heightBefore)).toBeLessThanOrEqual(1);
+
+  await header.locator(".switch-row").click();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(pkgPick).toHaveAttribute("data-enabled", "true");
+  await expect(pkgPick.locator(".status-dot")).toHaveClass(/is-success/u);
+  await expect(page.getByTestId("enabled-module-count")).toHaveText(`${String(initialEnabled)} / ${String(totalModules)}`);
+  await expect(fieldset).not.toHaveAttribute("disabled");
+  await expect(fieldset.locator("input").first()).toBeEnabled();
+  await expect(page.getByText("未保存")).toBeHidden();
+
   expect(external).toHaveLength(0);
 });
 

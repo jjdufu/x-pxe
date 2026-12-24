@@ -46,7 +46,7 @@
   --sidebar-active-bg: rgba(255, 255, 255, 0.82);
   --sidebar-active-fg: var(--info);
   --sidebar-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-  --topbar-scrolled-bg: rgba(248, 250, 252, 0.74);
+  --topbar-scrolled-bg: rgba(248, 250, 252, 0.90);
   --btn-tonal-bg: rgba(255, 255, 255, 0.86);
   --btn-tonal-hover: rgba(235, 243, 255, 0.96);
   --btn-tonal-active: rgba(219, 234, 254, 0.98);
@@ -106,7 +106,7 @@
   --sidebar-active-bg: rgba(255, 255, 255, 0.075);
   --sidebar-active-fg: var(--info);
   --sidebar-active-shadow: none;
-  --topbar-scrolled-bg: rgba(20, 22, 28, 0.65);
+  --topbar-scrolled-bg: rgba(20, 22, 28, 0.88);
   --btn-tonal-bg: rgba(255, 255, 255, 0.075);
   --btn-tonal-hover: rgba(255, 255, 255, 0.13);
   --btn-tonal-active: rgba(255, 255, 255, 0.18);
@@ -138,7 +138,7 @@
   --surface: #f4f6f9;
   --surface-2: #e9eef5;
   --border: #d8e0ea;
-  --border-input: #7b8a9e;
+  --border-input: #808fa3;
   --text: #0f172a;
   --text-muted: #475569;
   --surface-hover: var(--surface-2);

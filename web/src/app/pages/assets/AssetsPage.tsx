@@ -121,14 +121,30 @@ function KindCard({
       ];
   return (
     <Card className="asset-kind-card">
-      <div className="row-between">
-        <CardLabel className="asset-kind-title" title={title}>
-          {title}
-        </CardLabel>
+      <CardLabel className="asset-kind-title" title={title}>
+        {title}
+      </CardLabel>
+      {active === undefined ? (
+        <div className="row-gap asset-kind-placeholder">
+          <Badge>未激活</Badge>
+        </div>
+      ) : (
+        <div className="row-gap">
+          <Badge tone="success">已激活</Badge>
+          <HoverCard content={<span className="mono">{active.sha256}</span>}>
+            <span className="mono muted-text" tabIndex={0}>
+              {shortSha(active.sha256)}
+            </span>
+          </HoverCard>
+        </div>
+      )}
+      <span className="muted-text tabular">{candidates.length} 个候选</span>
+      <div className="asset-kind-actions">
         <Menu
+          placement="bottom-start"
           trigger={
-            <Button size="sm" variant="outline" disabled={busy || !role.canOperate}>
-              获取
+            <Button size="sm" variant="outline" aria-label={`获取 ${title}`} disabled={busy || !role.canOperate}>
+              获取 <span aria-hidden="true">▾</span>
             </Button>
           }
           entries={entries}
@@ -138,42 +154,19 @@ function KindCard({
             else onPending({ type: value === "url" ? "url" : "upload", kind });
           }}
         />
+        {candidates.length > 1 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!role.isAdmin}
+            onClick={() => {
+              onPending({ type: "rollback", kind });
+            }}
+          >
+            回滚
+          </Button>
+        )}
       </div>
-      {active === undefined ? (
-        <p className="muted-text asset-kind-placeholder">
-          尚未激活任何版本{candidates.length > 0 ? `（有 ${String(candidates.length)} 个候选）` : ""}
-        </p>
-      ) : (
-        <dl className="kv">
-          <dt>当前版本</dt>
-          <dd>{versionLine(active)}</dd>
-          <dt>SHA-256</dt>
-          <dd>
-            <Sha value={active.sha256} />
-          </dd>
-          <dt>来源</dt>
-          <dd>{SOURCE_LABEL[active.source] ?? active.source}</dd>
-          <dt>日期</dt>
-          <dd className="tabular">{fmtTime(active.created_at)}</dd>
-          <dt>阶段</dt>
-          <dd>
-            <Badge tone="success">已激活</Badge>
-          </dd>
-        </dl>
-      )}
-      {candidates.length > 1 && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="asset-kind-rollback"
-          disabled={!role.isAdmin}
-          onClick={() => {
-            onPending({ type: "rollback", kind });
-          }}
-        >
-          回滚到上一版本
-        </Button>
-      )}
     </Card>
   );
 }
@@ -208,7 +201,7 @@ function MirrorFetchDialog({ kind, onClose }: { kind: string; onClose: () => voi
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title="从镜像源获取"
+      title={`从镜像源获取 · ${kindLabel(kind)}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -303,7 +296,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         onOpenChange={(open) => {
           if (!open) close();
         }}
-        title="删除资产"
+        title={pending?.type === "delete" ? `删除资产 · ${kindLabel(pending.asset.kind)} · ${shortSha(pending.asset.sha256)}` : "删除资产"}
         description="删除后文件从磁盘移除；正在使用的版本不能删除。"
         confirmLabel="删除"
         busy={busy}
@@ -342,7 +335,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         onOpenChange={(open) => {
           if (!open) close();
         }}
-        title="从 URL 获取"
+        title={pending?.type === "url" ? `从 URL 获取 · ${kindLabel(pending.kind)}` : "从 URL 获取"}
         footer={
           <>
             <Button variant="outline" onClick={close}>
@@ -377,7 +370,7 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         onOpenChange={(open) => {
           if (!open) close();
         }}
-        title="上传资产"
+        title={pending?.type === "upload" ? `上传资产 · ${kindLabel(pending.kind)}` : "上传资产"}
         footer={
           <>
             <Button variant="outline" onClick={close}>
@@ -456,7 +449,7 @@ function NetbootAssets() {
                 void fetchAllOfficial();
               }}
             >
-              {fetchingAll ? "获取中…" : "从官方源获取"}
+              {fetchingAll ? "获取中…" : "从官方源获取全部五类"}
             </Button>
           ),
         }}
@@ -477,20 +470,21 @@ function NetbootAssets() {
                 searchText={(row) => `${row.kind} ${kindLabel(row.kind)} ${row.label} ${row.sha256} ${SOURCE_LABEL[row.source] ?? row.source}`}
                 filter={{ label: "种类", options: KINDS.map((item) => ({ value: item.kind, label: item.title })), match: (row, value) => row.kind === value }}
                 columns={[
-                  { id: "kind", header: "种类", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
+                  { id: "kind", header: "种类", width: "210px", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
                   { id: "label", header: "标签", cell: (row) => row.label },
-                  { id: "sha", header: "SHA-256", cell: (row) => <Sha value={row.sha256} />, data: true },
-                  { id: "size", header: "大小", cell: (row) => fmtBytes(row.size), sortValue: (row) => row.size, data: true },
-                  { id: "source", header: "来源", cell: (row) => SOURCE_LABEL[row.source] ?? row.source },
+                  { id: "sha", header: "SHA-256", width: "152px", cell: (row) => <Sha value={row.sha256} />, data: true },
+                  { id: "size", header: "大小", width: "96px", cell: (row) => fmtBytes(row.size), sortValue: (row) => row.size, data: true },
+                  { id: "source", header: "来源", width: "92px", cell: (row) => SOURCE_LABEL[row.source] ?? row.source },
                   {
                     id: "stage",
                     header: "阶段",
+                    width: "88px",
                     cell: (row) => {
                       const live = view.channels.channels[row.kind]?.asset_id === row.id;
                       return <Badge tone={live ? "success" : (STAGE_TONE[row.stage] ?? "neutral")}>{live ? "已激活" : (STAGE_LABEL[row.stage] ?? row.stage)}</Badge>;
                     },
                   },
-                  { id: "at", header: "时间", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
+                  { id: "at", header: "时间", width: "168px", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
                 ]}
                 rowMenu={(row) => {
                   const live = view.channels.channels[row.kind]?.asset_id === row.id;

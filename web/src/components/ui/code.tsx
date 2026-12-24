@@ -33,13 +33,43 @@ export function CopyButton({ value, label = "复制", compact = false, className
   );
 }
 
-export function CodeBlock({ code, label }: { code: string; label: string }) {
+export function CodeBlock({
+  code,
+  label,
+  defaultWrap = false,
+  allowWrapToggle = true,
+  className,
+}: {
+  code: string;
+  label: string;
+  defaultWrap?: boolean;
+  allowWrapToggle?: boolean;
+  className?: string;
+}) {
+  const [wrap, setWrap] = useState(defaultWrap);
   return (
-    <div className="code-wrap">
-      <pre className="code-block" tabIndex={0} aria-label={label}>
+    <div className={cx("code-wrap", className)}>
+      <div className="code-header">
+        <span className="code-label">{label}</span>
+        <div className="code-actions">
+          {allowWrapToggle && (
+            <button
+              type="button"
+              className="code-copy-btn"
+              aria-pressed={wrap}
+              onClick={() => {
+                setWrap((prev) => !prev);
+              }}
+            >
+              换行
+            </button>
+          )}
+          <CopyButton value={code} />
+        </div>
+      </div>
+      <pre className={cx("code-block", wrap && "is-wrapped")} tabIndex={0} aria-label={label}>
         <code>{code}</code>
       </pre>
-      <CopyButton value={code} />
     </div>
   );
 }

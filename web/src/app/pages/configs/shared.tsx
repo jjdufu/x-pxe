@@ -10,31 +10,32 @@ import { notify } from "../../../components/ui/toast";
 import { api, ApiError } from "../../../lib/api";
 import type { ConfigHead, FieldIssue, PreviewResult } from "../../../lib/types";
 import { errorText, useRole } from "../../data";
+import { docsEqual } from "./singleton";
 
 export type Doc = Record<string, unknown>;
 
-/** 草稿状态：基准版本 + 草稿；后台出现新头版本时只提示，不覆盖。 */
+/** 草稿状态：基准版本 + 基准快照 + 草稿；后台出现新头版本时只提示，不覆盖。 */
 export function useDraft(head: ConfigHead<Doc> | undefined) {
-  const [state, setState] = useState<{ objectId: number; base: number; doc: Doc; dirty: boolean } | null>(null);
+  const [state, setState] = useState<{ objectId: number; base: number; baseline: Doc; doc: Doc } | null>(null);
   if (head !== undefined && (state === null || state.objectId !== head.version.object_id)) {
-    setState({ objectId: head.version.object_id, base: head.version.version, doc: head.document, dirty: false });
+    setState({ objectId: head.version.object_id, base: head.version.version, baseline: head.document, doc: head.document });
   }
   const latest = head?.version.version ?? 0;
   return {
     doc: state?.doc ?? null,
     base: state?.base ?? 0,
-    dirty: state?.dirty ?? false,
+    dirty: state !== null && !docsEqual(state.doc, state.baseline),
     stale: state !== null && latest > state.base,
     setDoc: (doc: Doc) => {
-      if (state !== null) setState({ ...state, doc, dirty: true });
+      if (state !== null) setState({ ...state, doc });
     },
     /** 载入服务器最新版本（丢弃草稿）。 */
     reload: () => {
-      if (head !== undefined) setState({ objectId: head.version.object_id, base: head.version.version, doc: head.document, dirty: false });
+      if (head !== undefined) setState({ objectId: head.version.object_id, base: head.version.version, baseline: head.document, doc: head.document });
     },
     /** 保存成功后：草稿即新基准。 */
     saved: (version: number) => {
-      if (state !== null) setState({ ...state, base: version, dirty: false });
+      if (state !== null) setState({ ...state, base: version, baseline: state.doc });
     },
     /** 基于最新版本重做：保留草稿，把基准移到最新头版本。 */
     rebase: () => {
@@ -156,6 +157,19 @@ export function DiffContent({ preview }: { preview: PreviewResult | null }) {
   );
 }
 
+function measureActions(bar: HTMLDivElement | null) {
+  const owner = bar?.closest<HTMLElement>(".app-main");
+  if (!bar || !owner) return;
+  const measure = () => { owner.style.setProperty("--actions-height", `${String(bar.offsetHeight)}px`); };
+  const observer = new ResizeObserver(measure);
+  observer.observe(bar);
+  measure();
+  return () => {
+    observer.disconnect();
+    owner.style.removeProperty("--actions-height");
+  };
+}
+
 export interface SaveBarProps {
   kind: string;
   objectId: number;
@@ -163,10 +177,13 @@ export interface SaveBarProps {
   /** 带基准的预览结果（差异来源）。 */
   diffPreview: PreviewResult | null;
   valid: boolean;
+  actions?: React.ReactNode;
 }
 
-/** 底部保存栏：头版本、未保存徽章、差异对话框、保存对话框（必填说明）、409 冲突处理。 */
-export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarProps) {
+/** 顶部保存栏：头版本、未保存徽章、差异对话框、保存对话框（必填说明）、409 冲突处理。 */
+export function SaveBar({ kind, objectId, draft, diffPreview, valid, actions }: SaveBarProps) {
+  const label = kind === "profile" ? "保存配置" : "保存计划";
+  const name = typeof draft.doc?.name === "string" ? draft.doc.name : String(objectId);
   const { canOperate } = useRole();
   const [diffOpen, setDiffOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -223,12 +240,14 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarPr
           他人已保存了新版本。查看对方修改的差异后，可基于最新版本重新保存当前草稿。
         </Alert>
       )}
-      <div className="save-bar">
-        <div className="row-gap">
+      <div className="save-bar" ref={measureActions}>
+        <div className="document-status">
+          <strong title={name}>{name}</strong>
           <span className="muted-text tabular">头版本 v{draft.base}</span>
           {draft.dirty && <Badge tone="warn">未保存</Badge>}
         </div>
-        <div className="row-gap">
+        <div className="document-actions">
+          {actions}
           <Button
             variant="outline"
             onClick={() => {
@@ -244,7 +263,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarPr
               setSaveOpen(true);
             }}
           >
-            保存
+            {label}
           </Button>
         </div>
       </div>
@@ -254,7 +273,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid }: SaveBarPr
       <Dialog
         open={saveOpen}
         onOpenChange={setSaveOpen}
-        title="保存新版本"
+        title={`${label} · ${name}`}
         footer={
           <>
             <Button

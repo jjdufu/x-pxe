@@ -7,7 +7,7 @@ import { DataTable } from "../../../components/ui/data-table";
 import { AlertDialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
-import { Card, CardLabel, Grid, Section } from "../../../components/ui/layout";
+import { Card, CardLabel, Section } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
@@ -49,10 +49,10 @@ function StatusCard({ status }: { status: BootnetStatus | null }) {
         <p className="muted-text">尚未收到引导网络服务心跳</p>
       ) : (
         <dl className="kv">
-          <dt>健康</dt>
+          <dt>状态</dt>
           <dd>
             <Badge tone={status?.healthy === true ? "success" : "danger"} dot>
-              {status?.healthy === true ? "正常" : "异常"}
+              {status?.healthy === true ? "健康" : "异常"}
             </Badge>
             {beat.detail !== null && <span className="muted-text"> {beat.detail}</span>}
           </dd>
@@ -190,7 +190,7 @@ function DhcpServerFields({
   };
   return (
     <div className="page-stack">
-      <Grid cols={2}>
+      <div className="field-grid-3">
         <Field label="服务端 IP" required error={errors.server_ip}>
           <Input
             value={value.server_ip}
@@ -271,17 +271,17 @@ function DhcpServerFields({
             }}
           />
         </Field>
-        <div className="form-field switch-field-align">
-          <Switch
-            label="权威模式"
-            disabled={disabled}
-            checked={value.authoritative}
-            onChange={(checked) => {
-              update({ authoritative: checked });
-            }}
-          />
-        </div>
-      </Grid>
+      </div>
+      <div>
+        <Switch
+          label="权威模式"
+          disabled={disabled}
+          checked={value.authoritative}
+          onChange={(checked) => {
+            update({ authoritative: checked });
+          }}
+        />
+      </div>
       <div className="page-stack">
         <div className="row-between">
           <CardLabel>静态租约</CardLabel>
@@ -293,7 +293,7 @@ function DhcpServerFields({
               update({ static_leases: [...value.static_leases, { mac: "", ip: "" }] });
             }}
           >
-            添加
+            添加租约
           </Button>
         </div>
         {value.static_leases.length === 0 ? (
@@ -461,107 +461,113 @@ function Editor() {
       }}
     >
       {() => (
-        <div className="page-stack">
-          <Grid cols={2}>
-            <StatusCard status={status.data ?? null} />
-            <ProbeCard probe={status.data?.heartbeat?.heartbeat.probe ?? null} />
-          </Grid>
-          <Card>
-            <div className="page-stack">
-              <RadioCards
-                label="DHCP 模式"
-                columns={4}
-                value={mode}
-                onChange={(value) => {
-                  if (mode === "dhcp_server") setDhcpCache({ key: net.versionKey, cfg: dhcpCfg });
-                  const chosenIface = iface === "" ? (ifaces[0] ?? "") : iface;
-                  if (value === "redfish_only") {
-                    setNet({ mode: value });
-                  } else if (value === "dhcp_server") {
-                    setNet({ mode: value, iface: chosenIface, dhcp: dhcpCfg });
-                  } else {
-                    setNet({ mode: value, iface: chosenIface });
-                  }
-                }}
-                options={MODES}
-              />
-              {mode !== "redfish_only" && (
-                <Select
-                  label="监听网卡"
-                  disabled={!canOperate}
-                  value={iface === "" ? null : iface}
-                  onChange={(value) => {
-                    if (mode === "dhcp_server") {
-                      setNet({ mode, iface: value, dhcp: dhcpCfg });
-                    } else {
-                      setNet({ mode, iface: value });
-                    }
-                  }}
-                  options={ifaces.map((item) => ({ value: item, label: item }))}
-                  placeholder={ifaces.length === 0 ? "未配置白名单" : "ens192"}
-                />
-              )}
-              {mode === "dhcp_server" && (
-                <DhcpServerFields
-                  value={dhcpCfg}
-                  errors={dhcpErrors}
-                  disabled={!canOperate}
-                  onChange={(nextDhcp) => {
-                    setDhcpCache({ key: net.versionKey, cfg: nextDhcp });
-                    setNet({ mode: "dhcp_server", iface, dhcp: nextDhcp });
-                  }}
-                />
-              )}
-              <div className="row-end">
-                <SingletonSave
-                  kind="boot_network"
-                  state={net}
-                  disabled={!canOperate || (mode === "dhcp_server" && Object.keys(dhcpErrors).length > 0)}
-                  prepareDocument={trimBootNetworkDoc}
-                />
-              </div>
-            </div>
-          </Card>
-          <LeasesSection showEmpty={mode === "dhcp_server"} />
-          {mode === "external_dhcp" && <SnippetTabs />}
-          {mode !== "redfish_only" && (
+        <div className="bootnet-layout">
+          <div className="page-stack">
             <Card>
               <div className="page-stack">
-                <CardLabel>DHCP 规则</CardLabel>
-                <Select
-                  label="UEFI 固件"
-                  disabled={!canOperate}
-                  value={typeof rulesDoc.uefi_firmware === "string" ? rulesDoc.uefi_firmware : "ipxe_efi"}
-                  onChange={(value) => {
-                    rules.setDoc({ ...rulesDoc, uefi_firmware: value });
-                  }}
-                  options={[
-                    { value: "ipxe_efi", label: "ipxe.efi（完整驱动）" },
-                    { value: "snp_only_efi", label: "snponly.efi（固件网卡驱动）" },
-                  ]}
-                />
-                <Switch
-                  label="UEFI HTTP Boot"
-                  disabled={!canOperate}
-                  checked={rulesDoc.http_boot_enabled === true}
-                  onChange={(value) => {
-                    rules.setDoc({ ...rulesDoc, http_boot_enabled: value });
-                  }}
-                />
-                <Switch
-                  label="镜像 bootfile 选项（66/67）"
-                  disabled={!canOperate}
-                  checked={rulesDoc.mirror_bootfile_options === true}
-                  onChange={(value) => {
-                    rules.setDoc({ ...rulesDoc, mirror_bootfile_options: value });
-                  }}
-                />
-                <div className="row-end">
-                  <SingletonSave kind="dhcp_rules" state={rules} fallback={rulesDoc} disabled={!canOperate} />
+                <div className="row-between network-actions">
+                  <CardLabel>网络设置</CardLabel>
+                  <SingletonSave
+                    kind="boot_network"
+                    state={net}
+                    disabled={!canOperate || (mode === "dhcp_server" && Object.keys(dhcpErrors).length > 0)}
+                    prepareDocument={trimBootNetworkDoc}
+                  />
                 </div>
+                <RadioCards
+                  label="DHCP 模式"
+                  columns={4}
+                  value={mode}
+                  onChange={(value) => {
+                    if (mode === "dhcp_server") setDhcpCache({ key: net.versionKey, cfg: dhcpCfg });
+                    const chosenIface = iface === "" ? (ifaces[0] ?? "") : iface;
+                    if (value === "redfish_only") {
+                      setNet({ mode: value });
+                    } else if (value === "dhcp_server") {
+                      setNet({ mode: value, iface: chosenIface, dhcp: dhcpCfg });
+                    } else {
+                      setNet({ mode: value, iface: chosenIface });
+                    }
+                  }}
+                  options={MODES}
+                />
+                {mode === "redfish_only" && rules.dirty && <p role="status">DHCP 规则尚未保存，切回原模式可继续编辑。</p>}
+                {mode !== "redfish_only" && (
+                  <Select
+                    className="control-md"
+                    label="监听网卡"
+                    disabled={!canOperate}
+                    value={iface === "" ? null : iface}
+                    onChange={(value) => {
+                      if (mode === "dhcp_server") {
+                        setNet({ mode, iface: value, dhcp: dhcpCfg });
+                      } else {
+                        setNet({ mode, iface: value });
+                      }
+                    }}
+                    options={ifaces.map((item) => ({ value: item, label: item }))}
+                    placeholder={ifaces.length === 0 ? "未配置白名单" : "ens192"}
+                  />
+                )}
+                {mode === "dhcp_server" && (
+                  <DhcpServerFields
+                    value={dhcpCfg}
+                    errors={dhcpErrors}
+                    disabled={!canOperate}
+                    onChange={(nextDhcp) => {
+                      setDhcpCache({ key: net.versionKey, cfg: nextDhcp });
+                      setNet({ mode: "dhcp_server", iface, dhcp: nextDhcp });
+                    }}
+                  />
+                )}
               </div>
             </Card>
-          )}
+            <LeasesSection showEmpty={mode === "dhcp_server"} />
+            {mode === "external_dhcp" && <SnippetTabs />}
+            {mode !== "redfish_only" && (
+              <Card>
+                <div className="page-stack">
+                  <div className="row-between">
+                    <CardLabel>DHCP 规则</CardLabel>
+                    <SingletonSave kind="dhcp_rules" state={rules} fallback={rulesDoc} disabled={!canOperate} />
+                  </div>
+                  <Select
+                    className="control-md"
+                    label="UEFI 固件"
+                    disabled={!canOperate}
+                    value={typeof rulesDoc.uefi_firmware === "string" ? rulesDoc.uefi_firmware : "ipxe_efi"}
+                    onChange={(value) => {
+                      rules.setDoc({ ...rulesDoc, uefi_firmware: value });
+                    }}
+                    options={[
+                      { value: "ipxe_efi", label: "ipxe.efi（完整驱动）" },
+                      { value: "snp_only_efi", label: "snponly.efi（固件网卡驱动）" },
+                    ]}
+                  />
+                  <Switch
+                    label="UEFI HTTP Boot"
+                    disabled={!canOperate}
+                    checked={rulesDoc.http_boot_enabled === true}
+                    onChange={(value) => {
+                      rules.setDoc({ ...rulesDoc, http_boot_enabled: value });
+                    }}
+                  />
+                  <Switch
+                    label="镜像 bootfile 选项（66/67）"
+                    disabled={!canOperate}
+                    checked={rulesDoc.mirror_bootfile_options === true}
+                    onChange={(value) => {
+                      rules.setDoc({ ...rulesDoc, mirror_bootfile_options: value });
+                    }}
+                  />
+                </div>
+              </Card>
+            )}
+          </div>
+          <aside className="page-stack">
+            <StatusCard status={status.data ?? null} />
+            <ProbeCard probe={status.data?.heartbeat?.heartbeat.probe ?? null} />
+          </aside>
         </div>
       )}
     </AsyncView>

@@ -1,16 +1,22 @@
-// 初始化计划编辑器（step-12 §3.5）：左模块列表 + 中模块表单 + 右预览（本模块脚本 / 整份计划 / 差异）。
+// 初始化计划编辑器：2 栏（232px 模块导航 + 主表单）+ 4 个高频专有表单 + 预览抽屉。
 import { useState } from "react";
 import { useParams } from "react-router";
+import { Button } from "../../../components/ui/button";
 import { CodeBlock } from "../../../components/ui/code";
-import { Checkbox, NumberField, Switch } from "../../../components/ui/controls";
-import { Alert, Badge } from "../../../components/ui/feedback";
+import { NumberField, Switch } from "../../../components/ui/controls";
+import { Drawer } from "../../../components/ui/dialog";
+import { Alert } from "../../../components/ui/feedback";
 import { Select } from "../../../components/ui/select";
 import { Tabs } from "../../../components/ui/tabs";
 import { cx } from "../../../lib/cx";
 import type { InitModuleInfo, InitModules, ModuleSlot } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
 import { useConfigHead, useInitModules } from "../../data";
-import { LinesInput } from "./inputs";
+import { AptSourcesForm } from "./plan-forms/AptSourcesForm";
+import { PackagesForm } from "./plan-forms/PackagesForm";
+import { SshdForm } from "./plan-forms/SshdForm";
+import { TimeSyncForm } from "./plan-forms/TimeSyncForm";
+import { UsersKeysForm } from "./plan-forms/UsersKeysForm";
 import { SchemaForm } from "./SchemaForm";
 import { DiffContent, getPath, IssuesAlert, issueMap, SaveBar, setPath, StaleBanner, useDraft, usePreview, type Doc } from "./shared";
 
@@ -25,36 +31,12 @@ function slotOf(doc: Doc, info: InitModuleInfo): Required<ModuleSlot> {
   };
 }
 
-function PackagesForm({ settings, catalog, onChange, errors }: { settings: Record<string, unknown>; catalog: InitModules; onChange: (value: Record<string, unknown>) => void; errors: Record<string, string> }) {
-  const groups = (settings.groups ?? {}) as Record<string, boolean>;
-  const list = (key: string) => (Array.isArray(settings[key]) ? (settings[key] as unknown[]).map(String) : []);
-  return (
-    <div className="page-stack">
-      <div className="group-grid" data-path="/modules/packages/settings/groups">
-        {catalog.package_groups.map((group) => (
-          <Checkbox
-            key={group.id}
-            label={`${group.id}（${String(group.count)}）`}
-            checked={groups[group.id] ?? false}
-            onChange={(checked) => {
-              onChange({ ...settings, groups: { ...groups, [group.id]: checked } });
-            }}
-          />
-        ))}
-      </div>
-      <LinesInput label="额外安装" path="/modules/packages/settings/extra" mono value={list("extra")} onChange={(value) => { onChange({ ...settings, extra: value }); }} error={errors["/modules/packages/settings/extra"]} />
-      <LinesInput label="排除" path="/modules/packages/settings/exclude" mono value={list("exclude")} onChange={(value) => { onChange({ ...settings, exclude: value }); }} error={errors["/modules/packages/settings/exclude"]} />
-      <Switch label="安装推荐包" checked={settings.install_recommends === true} onChange={(value) => { onChange({ ...settings, install_recommends: value }); }} />
-      <Switch label="zram-tools" checked={settings.zram_tools === true} onChange={(value) => { onChange({ ...settings, zram_tools: value }); }} />
-    </div>
-  );
-}
-
 function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
   const head = useConfigHead<Doc>("init_plan", id);
   const draft = useDraft(head.data);
   const [selected, setSelected] = useState(catalog.modules[0]?.id ?? "");
   const [tab, setTab] = useState("module");
+  const [previewOpen, setPreviewOpen] = useState(false);
   const live = usePreview("init_plan", draft.doc === null ? null : { document: draft.doc, base: { object_id: id, version: draft.base } });
   const issues = live.result?.fields ?? [];
   const errors = issueMap(issues);
@@ -66,80 +48,159 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
   const moduleScript = live.result?.modules?.find((item) => item.name === info?.id)?.text ?? "";
   const plan = typeof live.result?.plan === "string" ? live.result.plan : JSON.stringify(live.result?.plan ?? null, null, 2);
   const hasError = (moduleId: string) => issues.some((issue) => issue.path.startsWith(`/modules/${moduleId}/`));
+  const currentSlot = doc !== null && info !== undefined ? slotOf(doc, info) : null;
+  const enabledCount = doc === null ? 0 : catalog.modules.filter((item) => slotOf(doc, item).enabled).length;
+  const disabledCount = catalog.modules.length - enabledCount;
+  const renderModuleSettings = (moduleId: string, slot: Required<ModuleSlot>) => {
+    const onSettingsChange = (value: unknown) => {
+      update(["modules", moduleId, "settings"], value);
+    };
+    if (moduleId === "apt_sources") {
+      return <AptSourcesForm settings={slot.settings} errors={errors} onChange={onSettingsChange} />;
+    }
+    if (moduleId === "packages") {
+      return <PackagesForm settings={slot.settings} catalog={catalog} errors={errors} onChange={onSettingsChange} />;
+    }
+    if (moduleId === "users_keys") {
+      return <UsersKeysForm settings={slot.settings} errors={errors} onChange={onSettingsChange} />;
+    }
+    if (moduleId === "time_sync") {
+      return <TimeSyncForm settings={slot.settings} errors={errors} onChange={onSettingsChange} />;
+    }
+    if (moduleId === "sshd") {
+      return <SshdForm settings={slot.settings} errors={errors} onChange={onSettingsChange} />;
+    }
+    return (
+      <SchemaForm
+        key={moduleId}
+        value={slot.settings}
+        sample={info?.defaults?.settings ?? null}
+        path={`/modules/${moduleId}/settings`}
+        errors={errors}
+        onChange={onSettingsChange}
+      />
+    );
+  };
   return (
     <AsyncView query={head}>
       {() =>
-        doc === null || info === undefined ? null : (
+        doc === null || info === undefined || currentSlot === null ? null : (
           <div className="page-stack">
+            <SaveBar
+              kind="init_plan"
+              objectId={id}
+              draft={draft}
+              diffPreview={live.result}
+              valid={(live.result?.modules ?? []).length > 0}
+              actions={
+                <Button variant="outline" data-testid="plan-preview-btn" onClick={() => { setPreviewOpen(true); }}>
+                  预览脚本
+                </Button>
+              }
+            />
             <StaleBanner show={draft.stale && draft.dirty} onReload={draft.reload} />
             <IssuesAlert issues={issues} title="跨模块检查" />
-            <div className="row-gap">
-              <span className="muted-text">最终安装包数</span>
-              <strong className="tabular" data-testid="package-count">
-                {live.result?.package_count ?? "—"}
-              </strong>
-              <Switch label="成功后重启" checked={getPath(doc, ["finalize", "reboot"]) !== false} onChange={(value) => { update(["finalize", "reboot"], value); }} />
+            <div className="plan-summary">
+              <div className="row-gap">
+                <span className="plan-summary-metric">
+                  <span className="muted-text">启用模块</span>
+                  <strong className="tabular" data-testid="enabled-module-count">
+                    {enabledCount} / {catalog.modules.length}
+                  </strong>
+                  {disabledCount > 0 && (
+                    <span className="muted-text tabular" data-testid="disabled-module-count">
+                      关闭 {disabledCount}
+                    </span>
+                  )}
+                </span>
+                <span className="plan-summary-metric">
+                  <span className="muted-text">最终安装包数</span>
+                  <strong className="tabular" data-testid="package-count">
+                    {live.result?.package_count ?? "—"}
+                  </strong>
+                </span>
+              </div>
+              <div className="row-gap">
+                <Switch label="成功后重启" checked={getPath(doc, ["finalize", "reboot"]) !== false} onChange={(value) => { update(["finalize", "reboot"], value); }} />
+              </div>
             </div>
             <div className="mobile-select">
-              <Select label="模块" value={info.id} onChange={setSelected} options={catalog.modules.map((item) => ({ value: item.id, label: `${String(item.order)}. ${item.title}` }))} />
+              <Select
+                label="模块"
+                value={info.id}
+                onChange={setSelected}
+                options={catalog.modules.map((item) => {
+                  const slot = slotOf(doc, item);
+                  return {
+                    value: item.id,
+                    label: `${String(item.order)}. ${item.title}${slot.enabled ? "" : "（关闭）"}`,
+                  };
+                })}
+              />
             </div>
-            <div className="editor-3col">
+            <div className="plan-editor-layout">
               <nav className="module-list desktop" aria-label="模块">
                 {catalog.modules.map((item) => {
                   const slot = slotOf(doc, item);
+                  const active = item.id === info.id;
                   return (
-                    <div key={item.id} className={cx("module-item", item.id === info.id && "is-active")}>
-                      <button
-                        type="button"
-                        className="module-pick"
-                        aria-current={item.id === info.id}
-                        onClick={() => {
-                          setSelected(item.id);
-                        }}
-                      >
-                        <span className="nav-num tabular">{item.order}</span>
-                        <span>{item.title}</span>
-                        <span className={cx("status-dot", hasError(item.id) ? "is-danger" : slot.enabled ? "is-success" : "is-muted")} aria-hidden="true" />
-                      </button>
-                      <Switch hideLabel label={`启用 ${item.title}`} checked={slot.enabled} onChange={(value) => { update(["modules", item.id, "enabled"], value); }} />
-                    </div>
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={cx("module-pick", active && "is-active", !slot.enabled && "is-disabled")}
+                      aria-current={active}
+                      data-enabled={slot.enabled ? "true" : "false"}
+                      onClick={() => {
+                        setSelected(item.id);
+                      }}
+                    >
+                      <span className="nav-num tabular">{item.order}</span>
+                      <span>{item.title}</span>
+                      <span className={cx("status-dot", hasError(item.id) ? "is-danger" : slot.enabled ? "is-success" : "is-muted")} aria-hidden="true" />
+                      <span className="sr-only">{slot.enabled ? "（启用）" : "（关闭）"}</span>
+                    </button>
                   );
                 })}
               </nav>
               <div className="page-stack" data-testid="module-form">
-                <div className="row-gap">
+                <div className="module-detail-head">
                   <h3 className="h3">
                     {info.order}. {info.title}
                   </h3>
-                  <Badge tone={slotOf(doc, info).enabled ? "success" : "neutral"}>{slotOf(doc, info).enabled ? "启用" : "关闭"}</Badge>
+                  <div className="module-detail-toggle">
+                    <Switch
+                      label={
+                        <>
+                          <span aria-hidden="true">{currentSlot.enabled ? "启用" : "已关闭"}</span>
+                          <span className="sr-only">启用 {info.title}</span>
+                        </>
+                      }
+                      role="switch"
+                      checked={currentSlot.enabled}
+                      onChange={(value) => { update(["modules", info.id, "enabled"], value); }}
+                    />
+                  </div>
                 </div>
-                <div className="field-grid">
-                  <Switch label="失败后继续" checked={slotOf(doc, info).continue_on_error} onChange={(value) => { update(["modules", info.id, "continue_on_error"], value); }} />
-                  <NumberField
-                    label="超时"
-                    unit="秒"
-                    hint={`0 表示使用默认 ${String(info.default_timeout_s)} 秒`}
-                    min={0}
-                    max={86400}
-                    value={slotOf(doc, info).timeout_s ?? 0}
-                    onChange={(value) => { update(["modules", info.id, "timeout_s"], value === 0 ? null : value); }}
-                  />
-                </div>
-                {info.id === "packages" ? (
-                  <PackagesForm settings={slotOf(doc, info).settings} catalog={catalog} errors={errors} onChange={(value) => { update(["modules", info.id, "settings"], value); }} />
-                ) : (
-                  <SchemaForm
-                    key={info.id}
-                    value={slotOf(doc, info).settings}
-                    sample={info.defaults?.settings ?? null}
-                    path={`/modules/${info.id}/settings`}
-                    errors={errors}
-                    onChange={(value) => { update(["modules", info.id, "settings"], value); }}
-                  />
-                )}
                 {info.id === "custom_snippet" && <Alert tone="warn" title="自定义片段">片段以 root 执行，请确认内容可信。</Alert>}
+                <fieldset className={cx("page-stack", "module-form-body", !currentSlot.enabled && "is-disabled")} disabled={!currentSlot.enabled}>
+                  <div className="field-grid module-policy">
+                    <Switch label="失败后继续" checked={currentSlot.continue_on_error} onChange={(value) => { update(["modules", info.id, "continue_on_error"], value); }} />
+                    <NumberField
+                      label="超时"
+                      unit="秒"
+                      hint={`0 表示使用默认 ${String(info.default_timeout_s)} 秒`}
+                      min={0}
+                      max={86400}
+                      value={currentSlot.timeout_s ?? 0}
+                      onChange={(value) => { update(["modules", info.id, "timeout_s"], value === 0 ? null : value); }}
+                    />
+                  </div>
+                  {renderModuleSettings(info.id, currentSlot)}
+                </fieldset>
               </div>
-              <div className="sticky-preview">
+            </div>
+            <Drawer size="lg" title="脚本与计划预览" open={previewOpen} onOpenChange={setPreviewOpen}>
+              <div className="page-stack" data-testid="plan-preview-drawer">
                 <Tabs
                   label="计划预览"
                   value={tab}
@@ -152,8 +213,7 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                 />
                 {live.error !== null && <Alert tone="warn" title="预览失败">{live.error}</Alert>}
               </div>
-            </div>
-            <SaveBar kind="init_plan" objectId={id} draft={draft} diffPreview={live.result} valid={(live.result?.modules ?? []).length > 0} />
+            </Drawer>
           </div>
         )
       }

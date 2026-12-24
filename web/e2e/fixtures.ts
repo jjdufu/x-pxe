@@ -30,7 +30,7 @@ const DATA = JSON.parse(readFileSync(new URL("mock-data.json", import.meta.url),
 
 const NOW = 1795060000;
 const STATES = ["idle", "armed", "installing", "ready", "failed", "ready"] as const;
-const NODES = STATES.map((state, index) => {
+export const NODES = STATES.map((state, index) => {
   const hostname = `node-${String(index + 1).padStart(2, "0")}`;
   const mac = `52:54:00:00:00:${String(index + 1).padStart(2, "0")}`;
   const spec = { hostname, fqdn: null, mac, os_family: "debian13", firmware: index % 2 === 0 ? "uefi" : "bios", channel: { type: "lan" }, network: { type: "dhcp" } };
@@ -61,7 +61,7 @@ const EVENTS = [
 
 const PVE_SHA = "e3b8c3f1".repeat(8);
 
-const POPULATED: Record<string, unknown> = {
+export const POPULATED: Record<string, unknown> = {
   "/api/v1/system/info": { version: "0.1.0", boot_base_url: "http://10.0.0.2:8080", https: false, offline: true, admin_listen: "0.0.0.0:8088", data_dir: "/var/lib/xpxe", master_key_file: "/etc/xpxe/master.key", bootnet_allowed_ifaces: ["br-lab"], tls_cert_file: null },
   "/api/v1/me": { user: { id: 1, username: "admin", role: "admin", must_change_password: false }, role: "admin" },
   "/api/v1/overview": { now: NOW, states: { by_state: { idle: 1, armed: 1, installing: 1, ready: 2, failed: 1 }, idle: 1 }, outcomes: [{ day: "2026-11-18", ready: 3, failed: 1 }], events: EVENTS },

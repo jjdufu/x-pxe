@@ -1,5 +1,5 @@
 // 装机配置编辑器（step-12 §3.4）：左表单（Accordion 分组）+ 右侧实时预览；300 ms 去抖。
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { Accordion } from "../../../components/ui/accordion";
 import { Checkbox, NumberField, RadioCards, Switch } from "../../../components/ui/controls";
@@ -63,7 +63,7 @@ function ProfileForm({ doc, set, errors }: { doc: Doc; set: (path: string[], val
       value: "locale",
       title: "区域",
       content: (
-        <div className="field-grid">
+        <div className="field-grid-3">
           <TextInput label="语言环境" path="/locale" value={str(["locale"])} onChange={(value) => { set(["locale"], value); }} error={err("/locale")} />
           <TextInput label="键盘布局" path="/keymap" value={str(["keymap"])} onChange={(value) => { set(["keymap"], value); }} error={err("/keymap")} />
           <TextInput label="时区" path="/timezone" value={str(["timezone"])} onChange={(value) => { set(["timezone"], value); }} error={err("/timezone")} />
@@ -85,11 +85,13 @@ function ProfileForm({ doc, set, errors }: { doc: Doc; set: (path: string[], val
       title: "镜像源与 APT",
       content: (
         <div className="page-stack">
-          <Segmented label="协议" value={str(["mirror", "scheme"]) || "http"} onChange={(value) => { set(["mirror", "scheme"], value); }} options={[{ value: "http", label: "HTTP" }, { value: "https", label: "HTTPS" }]} />
+          <div className="field-grid">
+            <Segmented label="协议" value={str(["mirror", "scheme"]) || "http"} onChange={(value) => { set(["mirror", "scheme"], value); }} options={[{ value: "http", label: "HTTP" }, { value: "https", label: "HTTPS" }]} />
+            <TextInput label="HTTP 代理" path="/mirror/proxy" placeholder="不使用" value={str(["mirror", "proxy"])} onChange={(value) => { set(["mirror", "proxy"], value === "" ? null : value); }} error={err("/mirror/proxy")} />
+          </div>
           <div className="field-grid">
             <TextInput label="主机:端口" path="/mirror/host_port" value={str(["mirror", "host_port"])} onChange={(value) => { set(["mirror", "host_port"], value); }} error={err("/mirror/host_port")} />
             <TextInput label="目录" path="/mirror/directory" value={str(["mirror", "directory"])} onChange={(value) => { set(["mirror", "directory"], value); }} error={err("/mirror/directory")} />
-            <TextInput label="HTTP 代理" path="/mirror/proxy" placeholder="不使用" value={str(["mirror", "proxy"])} onChange={(value) => { set(["mirror", "proxy"], value === "" ? null : value); }} error={err("/mirror/proxy")} />
           </div>
           <RadioCards
             label="安全更新源"
@@ -125,7 +127,9 @@ function ProfileForm({ doc, set, errors }: { doc: Doc; set: (path: string[], val
               />
             ))}
           </div>
-          <ListInput label="tasksel 任务" path="/tasks/items" value={arr(["tasks", "items"])} onChange={(value) => { set(["tasks", "items"], value); }} error={err("/tasks/items")} />
+          <div style={{ maxWidth: 480 }}>
+            <ListInput label="tasksel 任务" path="/tasks/items" value={arr(["tasks", "items"])} onChange={(value) => { set(["tasks", "items"], value); }} error={err("/tasks/items")} />
+          </div>
         </div>
       ),
     },
@@ -215,6 +219,9 @@ function ProfileForm({ doc, set, errors }: { doc: Doc; set: (path: string[], val
 function Editor({ id }: { id: number }) {
   const head = useConfigHead<Doc>("profile", id);
   const nodes = useNodes();
+  const back = useRef<HTMLButtonElement>(null);
+  const jump = useRef<HTMLButtonElement>(null);
+  const position = useRef(0);
   const draft = useDraft(head.data);
   const [context, setContext] = useState("dhcp");
   const live = usePreview("profile", draft.doc === null ? null : { document: draft.doc, context, base: { object_id: id, version: draft.base } });
@@ -229,10 +236,16 @@ function Editor({ id }: { id: number }) {
     <AsyncView query={head}>
       {(data) => (
         <div className="page-stack">
+          <SaveBar kind="profile" objectId={id} draft={draft} diffPreview={live.result} valid={live.result?.ok ?? false} />
           <StaleBanner show={draft.stale && draft.dirty} onReload={draft.reload} />
           <IssuesAlert issues={issues} />
+          <button type="button" className="mobile-select ui-btn ui-btn-outline" ref={jump} onClick={(event) => {
+            position.current = event.currentTarget.closest(".app-main")?.scrollTop ?? 0;
+            back.current?.focus({ preventScroll: true });
+            back.current?.scrollIntoView({ block: "start" });
+          }}>查看实时预览</button>
           <div className="editor-2col">
-            <div className="page-stack">
+            <div className="page-stack" style={{ paddingBottom: 16 }}>
               {draft.doc !== null && (
                 <ProfileForm
                   doc={draft.doc}
@@ -244,7 +257,13 @@ function Editor({ id }: { id: number }) {
               )}
             </div>
             <div className="sticky-preview page-stack">
-              <Select label="预览上下文" value={context} onChange={setContext} options={contextOptions} />
+              <button type="button" ref={back} className="mobile-select ui-btn ui-btn-outline" onClick={(event) => {
+                jump.current?.focus({ preventScroll: true });
+                event.currentTarget.closest(".app-main")?.scrollTo({ top: position.current });
+              }}>返回表单</button>
+              <div className="control-md" style={{ maxWidth: 280 }}>
+                <Select label="预览上下文" value={context} onChange={setContext} options={contextOptions} />
+              </div>
               <PreviewPane label={`预览 · ${data.document.name as string}`} artifacts={live.result?.artifacts ?? []} error={live.error} loading={live.loading} />
               {(live.result?.warnings ?? []).length > 0 && (
                 <Alert tone="info" title="提示">
@@ -253,7 +272,6 @@ function Editor({ id }: { id: number }) {
               )}
             </div>
           </div>
-          <SaveBar kind="profile" objectId={id} draft={draft} diffPreview={live.result} valid={live.result?.ok ?? false} />
         </div>
       )}
     </AsyncView>

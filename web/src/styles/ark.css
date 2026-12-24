@@ -298,3 +298,12 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
 .radio-card.selected .radio-card-sub {
   color: var(--text);
 }
+
+/* Disabled fieldset 全控件视觉灰化 */
+fieldset:disabled .switch-row,
+fieldset:disabled .checkbox-row { cursor: not-allowed; }
+fieldset:disabled .ui-switch { opacity: 0.5; filter: grayscale(1); cursor: not-allowed; }
+fieldset:disabled .ui-switch[data-state="checked"] { background: var(--switch-track-off); border-color: var(--border-input); }
+fieldset:disabled .ui-checkbox { opacity: 0.5; filter: grayscale(1); }
+fieldset:disabled :is(.ui-input, .ui-textarea, .ui-select-trigger, .stepper) { background: var(--surface-2); color: var(--text-muted); border-color: var(--border); cursor: not-allowed; }
+fieldset:disabled .ui-label { color: var(--text-muted); }

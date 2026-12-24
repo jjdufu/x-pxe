@@ -74,7 +74,8 @@ export function PasswordForm({ username, onDone }: { username?: string | undefin
           }}
         />
       </Field>
-      <div>
+      <div className="row-end">
+        {onDone && <Button type="button" variant="outline" onClick={onDone}>取消</Button>}
         <Button type="submit" variant="primary" disabled={busy || current === "" || next === "" || again !== next}>
           修改密码
         </Button>

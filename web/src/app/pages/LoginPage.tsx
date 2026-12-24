@@ -1,6 +1,6 @@
 // 登录页（step-12 §3.1）：不使用外壳；失败统一错误；退避期间按钮禁用并倒数；登录后若须改密由外壳弹出不可关闭的改密对话框。
 import { useQueryClient } from "@tanstack/react-query";
-import { Eye, EyeOff, LogIn } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "../../components/ui/button";
@@ -54,19 +54,19 @@ export function LoginPage() {
 
   return (
     <div className="login-wrap">
+      <div className="login-brand">
+        <span className="brand-mark" data-mark="x" aria-hidden="true" />
+        <div>
+          <h1 className="brand-title">x-pxe</h1>
+          <div className="brand-sub">Debian 13 自动装机</div>
+        </div>
+      </div>
       <form
         className="ui-card login-card"
         onSubmit={(event) => {
           void submit(event);
         }}
       >
-        <div className="brand">
-          <span className="brand-mark" data-mark="x" aria-hidden="true" />
-          <div>
-            <h1 className="brand-title">x-pxe</h1>
-            <div className="brand-sub">Debian 13 自动装机</div>
-          </div>
-        </div>
         {error !== null && (
           <Alert tone="danger" title="登录失败">
             {error}
@@ -104,10 +104,11 @@ export function LoginPage() {
           </div>
         </Field>
         <Button type="submit" variant="primary" disabled={busy || wait > 0 || password === ""}>
-          {busy ? <span className="spinner" aria-hidden="true" /> : <LogIn size={14} aria-hidden="true" />}
-          {wait > 0 ? <span className="tabular">请等待 {wait} 秒</span> : "登录"}
+          {busy && <span className="spinner" aria-hidden="true" />}
+          {wait > 0 ? <span className="tabular">请等待 {wait} 秒</span> : busy ? "登录中…" : "登录"}
         </Button>
       </form>
+      <footer className="login-footer">裸金属装机控制面</footer>
     </div>
   );
 }

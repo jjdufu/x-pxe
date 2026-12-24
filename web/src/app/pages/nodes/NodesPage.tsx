@@ -263,12 +263,24 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
   );
 }
 
+const LOADING_COLUMNS: Column<NodeRow>[] = [
+  { id: "hostname", header: "主机名", cell: () => null },
+  { id: "mac", header: "MAC", width: "155px", cell: () => null },
+  { id: "channel", header: "通道", width: "88px", cell: () => null },
+  { id: "firmware", header: "固件", width: "72px", cell: () => null },
+  { id: "profile", header: "装机配置", cell: () => null },
+  { id: "plan", header: "初始化计划", cell: () => null },
+  { id: "state", header: "状态", width: "88px", cell: () => null },
+  { id: "deadline", header: "截止", width: "88px", cell: () => null },
+  { id: "since", header: "状态起始", width: "164px", cell: () => null },
+];
+
 export function NodesPage() {
   const query = useNodes();
   return (
     <AsyncView
       query={query}
-      loading={<DataTable id="nodes" label="节点" rows={[]} rowKey={(row: NodeRow) => String(row.id)} columns={[]} loading />}
+      loading={<DataTable id="nodes" label="节点" rows={[]} rowKey={(row: NodeRow) => String(row.id)} columns={LOADING_COLUMNS} loading />}
     >
       {(rows) => <NodesTable rows={rows} />}
     </AsyncView>

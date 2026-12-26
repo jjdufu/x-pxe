@@ -180,12 +180,29 @@ describe("SchemaForm 安全渲染规则", () => {
     ]);
 
     const rangePaths = Array.from(
-      document.querySelectorAll('[data-path="/modules/sysctl/settings/params/ip_local_port_range"] .schema-bool-grid > [data-path]'),
+      document.querySelectorAll('[data-path="/modules/sysctl/settings/params/ip_local_port_range"] .schema-num-grid > [data-path]'),
     ).map((el) => el.getAttribute("data-path"));
     expect(rangePaths).toEqual([
       "/modules/sysctl/settings/params/ip_local_port_range/low",
       "/modules/sysctl/settings/params/ip_local_port_range/high",
     ]);
+  });
+
+  it("布尔开关独立收入设置行列表，不与数值字段混排", () => {
+    render(
+      <SchemaHarness
+        initial={{ dir: "/var/log/.history", histsize: 100000, append_only: true, timeformat_with_source_ip: false }}
+        sample={{ dir: "/var/log/.history", histsize: 100000, append_only: true, timeformat_with_source_ip: true }}
+        path="/modules/history_audit/settings"
+      />,
+    );
+    const numGrid = document.querySelector(".schema-num-grid");
+    const settingList = document.querySelector(".plan-setting-list");
+    expect(numGrid?.querySelector('[data-path="/modules/history_audit/settings/dir"]')).not.toBeNull();
+    expect(numGrid?.querySelector('[data-path="/modules/history_audit/settings/histsize"]')).not.toBeNull();
+    expect(numGrid?.querySelector('[data-path="/modules/history_audit/settings/append_only"]')).toBeNull();
+    expect(settingList?.querySelector('[data-path="/modules/history_audit/settings/append_only"]')).not.toBeNull();
+    expect(settingList?.querySelector('[data-path="/modules/history_audit/settings/timeformat_with_source_ip"]')).not.toBeNull();
   });
 });
 

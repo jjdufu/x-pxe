@@ -49,10 +49,12 @@ export function usePreview(kind: string, body: Record<string, unknown> | null) {
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const serial = JSON.stringify(body);
+  const requestKey = serial === "null" ? null : `${kind}:${serial}`;
   const counter = useRef(0);
   useEffect(() => {
-    if (serial === "null") return undefined;
+    if (requestKey === null) return undefined;
     const timer = window.setTimeout(() => {
       counter.current += 1;
       const ticket = counter.current;
@@ -67,14 +69,19 @@ export function usePreview(kind: string, body: Record<string, unknown> | null) {
           if (ticket === counter.current) setError(errorText(cause));
         })
         .finally(() => {
-          if (ticket === counter.current) setLoading(false);
+          if (ticket === counter.current) {
+            setLoading(false);
+            setSettledKey(requestKey);
+          }
         });
     }, 300);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [kind, serial]);
-  return { result, error, loading };
+  }, [kind, serial, requestKey]);
+  const pending = requestKey !== null && (loading || settledKey !== requestKey);
+  const settled = requestKey !== null && settledKey === requestKey;
+  return { result, error, loading, pending, settled };
 }
 
 /** 字段路径 → 错误文本（取第一条）。 */
@@ -87,8 +94,16 @@ export function issueMap(issues: readonly FieldIssue[] | undefined): Record<stri
   return out;
 }
 
-/** 顶部汇总：聚焦到对应字段。 */
-export function IssuesAlert({ issues, title = "校验未通过" }: { issues: readonly FieldIssue[]; title?: string }) {
+/** 顶部汇总：聚焦到对应字段（支持切页/切模块后再聚焦）。 */
+export function IssuesAlert({
+  issues,
+  title = "校验未通过",
+  onSelectPath,
+}: {
+  issues: readonly FieldIssue[];
+  title?: string;
+  onSelectPath?: (path: string) => void;
+}) {
   if (issues.length === 0) return null;
   return (
     <Alert tone="warn" title={`${title}（${String(issues.length)} 项）`}>
@@ -100,8 +115,13 @@ export function IssuesAlert({ issues, title = "校验未通过" }: { issues: rea
               className="ui-btn ui-btn-ghost ui-btn-sm"
               onClick={() => {
                 const path = issue.path.replace(/^\/document/u, "");
-                const target = document.querySelector<HTMLElement>(`[data-path="${path}"] input, [data-path="${path}"] textarea, [data-path="${path}"] button`);
-                target?.focus();
+                onSelectPath?.(path);
+                const focusTarget = () => {
+                  const target = document.querySelector<HTMLElement>(`[data-path="${path}"] input, [data-path="${path}"] textarea, [data-path="${path}"] button`);
+                  target?.focus();
+                };
+                if (onSelectPath === undefined) focusTarget();
+                else requestAnimationFrame(focusTarget);
               }}
             >
               <span className="mono">{issue.path}</span>
@@ -177,11 +197,12 @@ export interface SaveBarProps {
   /** 带基准的预览结果（差异来源）。 */
   diffPreview: PreviewResult | null;
   valid: boolean;
+  meta?: React.ReactNode;
   actions?: React.ReactNode;
 }
 
 /** 顶部保存栏：头版本、未保存徽章、差异对话框、保存对话框（必填说明）、409 冲突处理。 */
-export function SaveBar({ kind, objectId, draft, diffPreview, valid, actions }: SaveBarProps) {
+export function SaveBar({ kind, objectId, draft, diffPreview, valid, meta, actions }: SaveBarProps) {
   const label = kind === "profile" ? "保存配置" : "保存计划";
   const name = typeof draft.doc?.name === "string" ? draft.doc.name : String(objectId);
   const { canOperate } = useRole();
@@ -245,6 +266,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid, actions }: 
           <strong title={name}>{name}</strong>
           <span className="muted-text tabular">头版本 v{draft.base}</span>
           {draft.dirty && <Badge tone="warn">未保存</Badge>}
+          {meta}
         </div>
         <div className="document-actions">
           {actions}

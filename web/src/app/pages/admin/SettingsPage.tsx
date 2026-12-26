@@ -10,7 +10,7 @@ import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
 import { InfoHint } from "../../../components/ui/info-hint";
-import { Card, CardLabel, Section } from "../../../components/ui/layout";
+import { Card, CardLabel } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
@@ -102,29 +102,35 @@ function Tokens() {
   );
   return (
     <>
-      <Section title="API 令牌" actions={createButton}>
-        <AsyncView query={query}>
-          {(rows) => rows.length === 0 ? <p className="muted-text">暂无 API 令牌，可创建令牌供脚本访问管理接口。</p> : (
-            <DataTable<TokenInfo>
-              id="tokens"
-              label="API 令牌"
-              rows={rows}
-              rowKey={(row) => String(row.id)}
-              searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
-              columns={[
-                { id: "name", header: "名称", cell: (row) => row.name },
-                { id: "prefix", header: "前缀", width: "140px", cell: (row) => row.prefix ?? "—", data: true },
-                { id: "scopes", header: "作用域", width: "140px", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
-                { id: "expires", header: "过期时间", width: "168px", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
-              ]}
-              rowMenu={() => [{ kind: "item", value: "revoke", label: "吊销", danger: true }]}
-              onRowMenu={(row) => {
-                setRevoke(row);
-              }}
-            />
-          )}
-        </AsyncView>
-      </Section>
+      <Card className="settings-table-wrap">
+        <div className="page-stack">
+          <div className="bootnet-card-head">
+            <CardLabel>API 令牌</CardLabel>
+            {createButton}
+          </div>
+          <AsyncView query={query}>
+            {(rows) => rows.length === 0 ? <p className="muted-text">暂无 API 令牌</p> : (
+              <DataTable<TokenInfo>
+                id="tokens"
+                label="API 令牌"
+                rows={rows}
+                rowKey={(row) => String(row.id)}
+                searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
+                columns={[
+                  { id: "name", header: "名称", cell: (row) => row.name },
+                  { id: "prefix", header: "前缀", width: "160px", cell: (row) => row.prefix ?? "—", data: true },
+                  { id: "scopes", header: "作用域", width: "150px", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
+                  { id: "expires", header: "过期时间", width: "176px", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
+                ]}
+                rowMenu={() => [{ kind: "item", value: "revoke", label: "吊销", danger: true }]}
+                onRowMenu={(row) => {
+                  setRevoke(row);
+                }}
+              />
+            )}
+          </AsyncView>
+        </div>
+      </Card>
       <Dialog
         open={open}
         onOpenChange={(value) => {
@@ -316,10 +322,10 @@ function Users() {
 }
 
 const TIMEOUTS = [
-  { key: "arm_secs", label: "等待引导（已武装）", fallback: 7200 },
-  { key: "install_secs", label: "安装（安装中）", fallback: 5400 },
-  { key: "firstboot_secs", label: "首次启动（已安装）", fallback: 1800 },
-  { key: "configure_secs", label: "初始化（初始化中）", fallback: 3600 },
+  { key: "arm_secs", label: "等待引导", state: "已武装", fallback: 7200 },
+  { key: "install_secs", label: "系统安装", state: "安装中", fallback: 5400 },
+  { key: "firstboot_secs", label: "首次启动", state: "已安装", fallback: 1800 },
+  { key: "configure_secs", label: "环境初始化", state: "初始化中", fallback: 3600 },
 ] as const;
 
 function Timeouts() {
@@ -336,7 +342,7 @@ function Timeouts() {
           </div>
           {canOperate && <SingletonSave kind="timeouts" state={state} fallback={doc} />}
         </div>
-        <div className="page-stack control-md">
+        <div className="page-stack">
           {TIMEOUTS.map((item) => {
             const raw = doc[item.key];
             const secs = typeof raw === "number" ? raw : item.fallback;
@@ -357,18 +363,21 @@ function Timeouts() {
                 }}
               >
                 <NumberInput.Label className="ui-label">
-                  {item.label}
-                  <span className="muted-text">（分钟）</span>
+                  <span>{item.label}</span>
+                  <span className="muted-text">· {item.state}</span>
                 </NumberInput.Label>
-                <NumberInput.Control className="stepper">
-                  <NumberInput.DecrementTrigger aria-label="减少">
-                    <Minus size={14} aria-hidden="true" />
-                  </NumberInput.DecrementTrigger>
-                  <NumberInput.Input className="stepper-input tabular" />
-                  <NumberInput.IncrementTrigger aria-label="增加">
-                    <Plus size={14} aria-hidden="true" />
-                  </NumberInput.IncrementTrigger>
-                </NumberInput.Control>
+                <div className="timeout-control">
+                  <NumberInput.Control className="stepper">
+                    <NumberInput.DecrementTrigger aria-label="减少">
+                      <Minus size={14} aria-hidden="true" />
+                    </NumberInput.DecrementTrigger>
+                    <NumberInput.Input className="stepper-input tabular" />
+                    <NumberInput.IncrementTrigger aria-label="增加">
+                      <Plus size={14} aria-hidden="true" />
+                    </NumberInput.IncrementTrigger>
+                  </NumberInput.Control>
+                  <span className="timeout-unit">分钟</span>
+                </div>
               </NumberInput.Root>
             );
           })}
@@ -471,9 +480,12 @@ function SettingsContent({ me }: { me: Me }) {
       content: (
         <div className="page-stack">
           <Tokens />
-          <Section title="活动会话">
-            <Sessions />
-          </Section>
+          <Card className="settings-table-wrap">
+            <div className="page-stack">
+              <CardLabel>活动会话</CardLabel>
+              <Sessions />
+            </div>
+          </Card>
         </div>
       ),
     },
@@ -482,7 +494,11 @@ function SettingsContent({ me }: { me: Me }) {
           {
             value: "users",
             label: "用户管理",
-            content: <Users />,
+            content: (
+              <Card className="settings-table-wrap">
+                <Users />
+              </Card>
+            ),
           },
         ]
       : []),

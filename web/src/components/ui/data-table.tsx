@@ -147,6 +147,7 @@ export function DataTable<Row>({
     setContextPoint(null);
   }, []);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const headerBox = useRef<HTMLInputElement>(null);
 
@@ -205,6 +206,24 @@ export function DataTable<Row>({
     // 同参考实现 syncIndeterminate：indeterminate 只能经 DOM 属性设置
     if (headerBox.current !== null) headerBox.current.indeterminate = all.indeterminate;
   }, [all.indeterminate]);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (wrap === null) return undefined;
+    const syncOverflow = () => {
+      if (wrap.scrollWidth > wrap.clientWidth + 1) wrap.dataset.overflowX = "true";
+      else delete wrap.dataset.overflowX;
+    };
+    syncOverflow();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(syncOverflow);
+    observer.observe(wrap);
+    const table = wrap.querySelector("table");
+    if (table !== null) observer.observe(table);
+    return () => {
+      observer.disconnect();
+    };
+  }, [pageRows.length, shown.length, loading]);
 
   const toggleAll = () => {
     const next = new Set(selected);
@@ -355,7 +374,7 @@ export function DataTable<Row>({
         onClose={closeContext}
       />
       <span className="sr-only" aria-live="polite">第 {currentPage} 页，共 {pageCount} 页</span>
-      <div className="table-wrap">
+      <div className="table-wrap" ref={wrapRef}>
         <table className="ui-table" aria-label={label} aria-busy={loading}>
           <thead>
             <tr>

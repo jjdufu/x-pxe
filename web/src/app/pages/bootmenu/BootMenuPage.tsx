@@ -1,4 +1,4 @@
-// 引导菜单页（Step 14 §3.5）：总开关、MAC 白名单、默认项、倒计时、条目列表与编辑抽屉、右侧实时预览 menu.ipxe。
+// 引导菜单页：吸顶草稿操作栏 + 单列全宽「入口与白名单」「引导条目」卡片 + 按需右侧 menu.ipxe 预览抽屉。
 // 开启菜单、修改白名单、开启“对所有未知机器显示”都先经 AlertDialog 确认；保存走版本链。
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -7,8 +7,8 @@ import { Button } from "../../../components/ui/button";
 import { CodeBlock } from "../../../components/ui/code";
 import { MultiCombobox } from "../../../components/ui/combobox";
 import { NumberField, Switch } from "../../../components/ui/controls";
-import { AlertDialog } from "../../../components/ui/dialog";
-import { Alert } from "../../../components/ui/feedback";
+import { AlertDialog, Drawer } from "../../../components/ui/dialog";
+import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
 import { Card, CardLabel } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
@@ -64,7 +64,15 @@ function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean
       <MultiCombobox label="MAC 白名单" disabled={disabled} options={[...known].sort().map((mac) => ({ value: mac, label: mac }))} value={doc.allow_macs} onChange={ask} />
       <div className="inline-field-row mac-add">
         <Field label="添加其他 MAC" {...(candidate !== "" && !MAC_RE.test(candidate) ? { error: "格式 aa:bb:cc:dd:ee:ff" } : {})}>
-          <Input className="mono" disabled={disabled} value={extra} onChange={(event) => { setExtra(event.target.value); }} />
+          <Input
+            className="mono"
+            disabled={disabled}
+            placeholder="aa:bb:cc:dd:ee:ff"
+            value={extra}
+            onChange={(event) => {
+              setExtra(event.target.value);
+            }}
+          />
         </Field>
         <Button
           disabled={disabled || !MAC_RE.test(candidate) || doc.allow_macs.includes(candidate)}
@@ -80,12 +88,23 @@ function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean
   );
 }
 
-function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMenuDoc) => void; admin: boolean }) {
+function Editor({
+  doc,
+  setDoc,
+  admin,
+  state,
+}: {
+  doc: BootMenuDoc;
+  setDoc: (doc: BootMenuDoc) => void;
+  admin: boolean;
+  state: ReturnType<typeof useSingleton>;
+}) {
   const isos = useIsos();
   const status = useBootMenuStatus();
   const preview = usePreview(doc);
   const [pending, setPending] = useState<Pending | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const items = isos.data?.items ?? [];
   const current = editing === null ? null : (doc.entries[editing] ?? newEntry(doc.entries));
   const saveEntry = (entry: BootMenuEntry) => {
@@ -95,12 +114,39 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
   };
   const enabledEntries = doc.entries.filter((entry) => entry.enabled);
   return (
-    <div className="editor-2col">
-      <div className="page-stack">
-        {!admin && <Alert title="只读">需要管理员权限</Alert>}
-        <Card>
-          <div className="page-stack">
-            <CardLabel>入口</CardLabel>
+    <>
+      <div className="save-bar" data-testid="bootmenu-save-bar">
+        <div className="document-status">
+          <strong>菜单草稿</strong>
+          <Badge tone={doc.enabled ? "success" : "neutral"} dot>
+            {doc.enabled ? "已启用" : "已关闭"}
+          </Badge>
+          <span className="save-bar-sep" aria-hidden="true" />
+          <span className="muted-text tabular">
+            启用条目 {enabledEntries.length} / {doc.entries.length}
+          </span>
+          {doc.show_unknown && <Badge tone="warn">未知机器可见</Badge>}
+        </div>
+        <div className="document-actions">
+          <Button
+            variant="outline"
+            data-testid="bootmenu-preview-btn"
+            onClick={() => {
+              setPreviewOpen(true);
+            }}
+          >
+            预览脚本
+          </Button>
+          {admin && <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />}
+        </div>
+      </div>
+
+      {!admin && <Alert title="只读">需要管理员权限</Alert>}
+
+      <Card data-testid="bootmenu-access-card">
+        <div className="page-stack">
+          <CardLabel>入口与白名单</CardLabel>
+          <div className="field-grid">
             <Switch
               label="启用引导菜单"
               checked={doc.enabled}
@@ -119,61 +165,87 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
                 else setDoc({ ...doc, show_unknown: show });
               }}
             />
+          </div>
+          <div className="card-footer-sep">
             <MacList doc={doc} disabled={!admin} onAsk={setPending} />
           </div>
-        </Card>
-        <Card>
-          <div className="page-stack">
-            <div className="row-between">
-              <CardLabel>条目</CardLabel>
-              <Button disabled={!admin} onClick={() => { setEditing(-1); }}>
-                <Plus size={14} aria-hidden="true" /> 添加条目
-              </Button>
-            </div>
-            <div className="field-grid">
-              <Select
-                className="control-md"
-                label="默认条目"
-                disabled={!admin}
-                options={[{ value: "", label: "无（等待选择）" }, ...enabledEntries.map((entry) => ({ value: entry.id, label: entry.title }))]}
-                value={doc.default_entry ?? ""}
-                onChange={(value) => {
-                  setDoc({ ...doc, default_entry: value === "" ? null : value });
-                }}
-              />
-              <NumberField
-                label="倒计时"
-                unit="秒"
-                hint="0 表示一直等待"
-                min={0}
-                max={3600}
-                disabled={!admin}
-                value={doc.timeout_s}
-                onChange={(timeout) => {
-                  setDoc({ ...doc, timeout_s: timeout });
-                }}
-              />
-            </div>
-            <EntryList
-              entries={doc.entries}
-              status={status.data ?? null}
-              defaultEntry={doc.default_entry}
-              disabled={!admin}
-              onChange={(entries) => {
-                setDoc(fixDefault({ ...doc, entries }));
-              }}
-              onEdit={setEditing}
-            />
-          </div>
-        </Card>
-      </div>
-      <Card className="sticky-preview">
-        <div className="page-stack">
-          {preview.data && <span className="muted-text">预览地址 · {preview.data.mac}</span>}
-          {preview.isError ? <Alert tone="danger" title="无法渲染">{preview.error.message}</Alert> : <CodeBlock code={preview.data?.script ?? "…"} label="menu.ipxe 预览" />}
         </div>
       </Card>
-      {current !== null && <EntryDrawer key={editing} entry={current} others={doc.entries.filter((_, at) => at !== editing)} isos={items} onClose={() => { setEditing(null); }} onSave={saveEntry} />}
+
+      <Card data-testid="bootmenu-entries-card">
+        <div className="page-stack">
+          <div className="bootnet-card-head">
+            <CardLabel>引导条目</CardLabel>
+            <Button
+              disabled={!admin}
+              onClick={() => {
+                setEditing(-1);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" /> 添加条目
+            </Button>
+          </div>
+          <div className="field-grid">
+            <Select
+              label="默认条目"
+              disabled={!admin}
+              options={[{ value: "", label: "无（等待选择）" }, ...enabledEntries.map((entry) => ({ value: entry.id, label: entry.title }))]}
+              value={doc.default_entry ?? ""}
+              onChange={(value) => {
+                setDoc({ ...doc, default_entry: value === "" ? null : value });
+              }}
+            />
+            <NumberField
+              label="倒计时"
+              unit="秒"
+              hint="0 表示一直等待"
+              min={0}
+              max={3600}
+              disabled={!admin}
+              value={doc.timeout_s}
+              onChange={(timeout) => {
+                setDoc({ ...doc, timeout_s: timeout });
+              }}
+            />
+          </div>
+          <EntryList
+            entries={doc.entries}
+            status={status.data ?? null}
+            defaultEntry={doc.default_entry}
+            disabled={!admin}
+            onChange={(entries) => {
+              setDoc(fixDefault({ ...doc, entries }));
+            }}
+            onEdit={setEditing}
+          />
+        </div>
+      </Card>
+
+      <Drawer size="lg" title="menu.ipxe 预览" open={previewOpen} onOpenChange={setPreviewOpen}>
+        <div className="page-stack" data-testid="bootmenu-preview-drawer">
+          {preview.data && <span className="muted-text mono">预览地址 · {preview.data.mac}</span>}
+          {preview.isError ? (
+            <Alert tone="danger" title="无法渲染">
+              {preview.error.message}
+            </Alert>
+          ) : (
+            <CodeBlock code={preview.data?.script ?? "…"} label="menu.ipxe 预览" defaultWrap />
+          )}
+        </div>
+      </Drawer>
+
+      {current !== null && (
+        <EntryDrawer
+          key={editing}
+          entry={current}
+          others={doc.entries.filter((_, at) => at !== editing)}
+          isos={items}
+          onClose={() => {
+            setEditing(null);
+          }}
+          onSave={saveEntry}
+        />
+      )}
       <AlertDialog
         open={pending !== null}
         onOpenChange={(open) => {
@@ -189,7 +261,7 @@ function Editor({ doc, setDoc, admin }: { doc: BootMenuDoc; setDoc: (doc: BootMe
       >
         <p className="muted-text">确认后需保存生效。</p>
       </AlertDialog>
-    </div>
+    </>
   );
 }
 
@@ -200,12 +272,6 @@ export function BootMenuPage() {
   const doc = state.doc === null ? (creating ? EMPTY_MENU : null) : normalize(state.doc);
   return (
     <div className="page-stack">
-      {admin && doc !== null && (
-        <div className="row-between">
-          <CardLabel>菜单草稿</CardLabel>
-          <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />
-        </div>
-      )}
       <AsyncView query={state.list}>
         {(objects) =>
           objects.length === 0 && !creating ? (
@@ -236,6 +302,7 @@ export function BootMenuPage() {
             <Editor
               doc={doc}
               admin={admin}
+              state={state}
               setDoc={(next) => {
                 state.setDoc(next as unknown as Record<string, unknown>);
               }}

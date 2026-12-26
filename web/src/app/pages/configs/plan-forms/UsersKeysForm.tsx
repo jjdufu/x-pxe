@@ -2,12 +2,12 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "../../../../components/ui/button";
-import { Switch } from "../../../../components/ui/controls";
 import { Field, Input } from "../../../../components/ui/field";
 import { Select } from "../../../../components/ui/select";
 import { Segmented } from "../../../../components/ui/tabs";
 import { LinesInput, ListInput, TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
+import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 export interface CryptSecret {
   secret_ref: string;
@@ -199,40 +199,42 @@ export function UsersKeysForm({
 
   return (
     <div className="page-stack">
-      <div className="page-stack">
-        <span className="card-label">全局设置</span>
-        <div className="control-sm" data-path="/modules/users_keys/settings/useradd_default_shell">
-          <Select
-            label="默认创建 Shell"
-            value={defaultShell}
-            options={DEFAULT_SHELL_OPTIONS}
+      <PlanSectionCard title="全局设置">
+        <div className="plan-grid-1-2">
+          <div data-path="/modules/users_keys/settings/useradd_default_shell">
+            <Select
+              label="默认创建 Shell"
+              value={defaultShell}
+              options={DEFAULT_SHELL_OPTIONS}
+              onChange={(value) => {
+                onChange({ ...settings, useradd_default_shell: value });
+              }}
+              error={errors["/modules/users_keys/settings/useradd_default_shell"]}
+            />
+          </div>
+          <LinesInput
+            label="root 公钥"
+            path="/modules/users_keys/settings/root_authorized_keys"
+            mono
+            value={rootKeys}
             onChange={(value) => {
-              onChange({ ...settings, useradd_default_shell: value });
+              onChange({ ...settings, root_authorized_keys: value });
             }}
-            error={errors["/modules/users_keys/settings/useradd_default_shell"]}
+            error={errors["/modules/users_keys/settings/root_authorized_keys"]}
           />
         </div>
-        <LinesInput
-          label="root 公钥"
-          path="/modules/users_keys/settings/root_authorized_keys"
-          mono
-          value={rootKeys}
-          onChange={(value) => {
-            onChange({ ...settings, root_authorized_keys: value });
-          }}
-          error={errors["/modules/users_keys/settings/root_authorized_keys"]}
-        />
-      </div>
+      </PlanSectionCard>
 
-      <div className="page-stack" data-path="/modules/users_keys/settings/users">
-        <div className="row-between">
-          <span className="card-label">受管用户</span>
+      <PlanSectionCard
+        title="受管用户"
+        dataPath="/modules/users_keys/settings/users"
+        actions={
           <Button variant="outline" size="sm" onClick={addUser}>
             <Plus size={14} aria-hidden="true" />
             添加用户
           </Button>
-        </div>
-
+        }
+      >
         {errors["/modules/users_keys/settings/users"] !== undefined && (
           <span className="ui-error-msg" role="alert">
             {errors["/modules/users_keys/settings/users"]}
@@ -312,7 +314,7 @@ export function UsersKeysForm({
                     />
                   </div>
 
-                  <div className="page-stack">
+                  <div className="plan-section-sep page-stack">
                     <Segmented
                       label="口令策略"
                       value={passwordMode}
@@ -361,21 +363,25 @@ export function UsersKeysForm({
                     )}
                   </div>
 
-                  <div className="row-gap">
-                    <Switch
-                      label="复制 root 公钥"
-                      checked={user.copy_root_keys !== false}
-                      onChange={(checked) => {
-                        updateUser(index, { ...user, copy_root_keys: checked });
-                      }}
-                    />
-                    <Switch
-                      label="保持后台会话"
-                      checked={user.linger !== false}
-                      onChange={(checked) => {
-                        updateUser(index, { ...user, linger: checked });
-                      }}
-                    />
+                  <div className="plan-section-sep">
+                    <SettingList>
+                      <SettingRow
+                        label="复制 root 公钥"
+                        hint="将上方 root 公钥同步写入该用户的 authorized_keys"
+                        checked={user.copy_root_keys !== false}
+                        onChange={(checked) => {
+                          updateUser(index, { ...user, copy_root_keys: checked });
+                        }}
+                      />
+                      <SettingRow
+                        label="保持后台会话"
+                        hint="执行 loginctl enable-linger，注销后保留用户级服务"
+                        checked={user.linger !== false}
+                        onChange={(checked) => {
+                          updateUser(index, { ...user, linger: checked });
+                        }}
+                      />
+                    </SettingList>
                   </div>
 
                   <LinesInput
@@ -393,7 +399,7 @@ export function UsersKeysForm({
             })}
           </div>
         )}
-      </div>
+      </PlanSectionCard>
     </div>
   );
 }

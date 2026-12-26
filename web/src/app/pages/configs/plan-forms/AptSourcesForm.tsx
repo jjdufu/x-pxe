@@ -1,7 +1,8 @@
 // apt_sources 专有表单：AptFallback 采用整对象替换，禁止浅合并残留 official 子字段。
 import { useState } from "react";
-import { Checkbox, RadioCards, Switch } from "../../../../components/ui/controls";
+import { Checkbox, RadioCards } from "../../../../components/ui/controls";
 import { enumLabel } from "../plan-labels";
+import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 const SUITES = ["trixie", "trixie-updates", "trixie-backports"] as const;
 const COMPONENTS = ["main", "contrib", "non_free", "non_free_firmware"] as const;
@@ -88,114 +89,121 @@ export function AptSourcesForm({
 
   return (
     <div className="page-stack">
-      <div className="page-stack">
-        <span className="card-label">源整理选项</span>
-        <div className="field-grid-3">
-          <div data-path="/modules/apt_sources/settings/disable_cdrom">
-            <Switch
-              label="禁用光盘源"
-              checked={settings.disable_cdrom !== false}
-              onChange={(checked) => {
-                onChange({ ...settings, disable_cdrom: checked });
-              }}
-            />
-          </div>
-          <div data-path="/modules/apt_sources/settings/uncomment_http">
-            <Switch
-              label="恢复 HTTP 源"
-              checked={settings.uncomment_http !== false}
-              onChange={(checked) => {
-                onChange({ ...settings, uncomment_http: checked });
-              }}
-            />
-          </div>
-          <div data-path="/modules/apt_sources/settings/autoclean_before_update">
-            <Switch
-              label="更新前清理缓存"
-              checked={settings.autoclean_before_update !== false}
-              onChange={(checked) => {
-                onChange({ ...settings, autoclean_before_update: checked });
-              }}
-            />
-          </div>
+      <PlanSectionCard title="源整理选项">
+        <SettingList>
+          <SettingRow
+            label="禁用光盘源"
+            hint="注释 deb cdrom: 条目并禁用仅指向光盘的 .sources 文件"
+            dataPath="/modules/apt_sources/settings/disable_cdrom"
+            checked={settings.disable_cdrom !== false}
+            onChange={(checked) => {
+              onChange({ ...settings, disable_cdrom: checked });
+            }}
+          />
+          <SettingRow
+            label="恢复 HTTP 源"
+            hint="取消注释被安装器临时关闭的网络镜像源"
+            dataPath="/modules/apt_sources/settings/uncomment_http"
+            checked={settings.uncomment_http !== false}
+            onChange={(checked) => {
+              onChange({ ...settings, uncomment_http: checked });
+            }}
+          />
+          <SettingRow
+            label="更新前清理缓存"
+            hint="执行 apt-get update 前先运行 autoclean"
+            dataPath="/modules/apt_sources/settings/autoclean_before_update"
+            checked={settings.autoclean_before_update !== false}
+            onChange={(checked) => {
+              onChange({ ...settings, autoclean_before_update: checked });
+            }}
+          />
+        </SettingList>
+      </PlanSectionCard>
+
+      <PlanSectionCard title="兜底源策略" dataPath="/modules/apt_sources/settings/fallback">
+        <div className="page-stack">
+          <RadioCards
+            label="无网络源时的写入方式"
+            columns={3}
+            value={fallbackType}
+            onChange={handleFallbackType}
+            options={[
+              { value: "official", title: enumLabel("official"), sub: "deb.debian.org" },
+              { value: "profile_mirror", title: enumLabel("profile_mirror"), sub: "使用装机配置镜像" },
+              { value: "none", title: enumLabel("none"), sub: "不写入兜底源" },
+            ]}
+          />
+
+          {fallbackType === "official" && (
+            <div className="plan-section-sep page-stack">
+              <div className="field-grid">
+                <div className="page-stack" data-path="/modules/apt_sources/settings/fallback/suites">
+                  <span className="ui-label">发行套件</span>
+                  <div className="plan-check-group">
+                    {SUITES.map((suite) => (
+                      <Checkbox
+                        key={suite}
+                        label={enumLabel(suite)}
+                        checked={activeOfficial.suites.includes(suite)}
+                        onChange={(checked) => {
+                          const nextSuites = checked
+                            ? SUITES.filter((item) => item === suite || activeOfficial.suites.includes(item))
+                            : activeOfficial.suites.filter((item) => item !== suite);
+                          commitOfficial({ ...activeOfficial, suites: nextSuites });
+                        }}
+                      />
+                    ))}
+                  </div>
+                  {errSuites !== undefined && (
+                    <span className="ui-error-msg" role="alert">
+                      {errSuites}
+                    </span>
+                  )}
+                </div>
+
+                <div className="page-stack" data-path="/modules/apt_sources/settings/fallback/components">
+                  <span className="ui-label">仓库组件</span>
+                  <div className="plan-check-group">
+                    {COMPONENTS.map((comp) => (
+                      <Checkbox
+                        key={comp}
+                        label={enumLabel(comp)}
+                        checked={activeOfficial.components.includes(comp)}
+                        onChange={(checked) => {
+                          const nextComponents = checked
+                            ? COMPONENTS.filter((item) => item === comp || activeOfficial.components.includes(item))
+                            : activeOfficial.components.filter((item) => item !== comp);
+                          commitOfficial({ ...activeOfficial, components: nextComponents });
+                        }}
+                      />
+                    ))}
+                  </div>
+                  {errComponents !== undefined && (
+                    <span className="ui-error-msg" role="alert">
+                      {errComponents}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="plan-section-sep">
+                <SettingList>
+                  <SettingRow
+                    label="安全更新源"
+                    hint="一并写入 debian-security 仓库"
+                    dataPath="/modules/apt_sources/settings/fallback/security"
+                    checked={activeOfficial.security}
+                    onChange={(checked) => {
+                      commitOfficial({ ...activeOfficial, security: checked });
+                    }}
+                  />
+                </SettingList>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-
-      <div className="page-stack" data-path="/modules/apt_sources/settings/fallback">
-        <RadioCards
-          label="兜底源策略"
-          columns={3}
-          value={fallbackType}
-          onChange={handleFallbackType}
-          options={[
-            { value: "official", title: enumLabel("official"), sub: "deb.debian.org" },
-            { value: "profile_mirror", title: enumLabel("profile_mirror"), sub: "使用装机配置镜像" },
-            { value: "none", title: enumLabel("none"), sub: "不写入兜底源" },
-          ]}
-        />
-
-        {fallbackType === "official" && (
-          <div className="subcard">
-            <div className="page-stack" data-path="/modules/apt_sources/settings/fallback/suites">
-              <span className="ui-label">发行套件</span>
-              <div className="field-grid-3">
-                {SUITES.map((suite) => (
-                  <Checkbox
-                    key={suite}
-                    label={enumLabel(suite)}
-                    checked={activeOfficial.suites.includes(suite)}
-                    onChange={(checked) => {
-                      const nextSuites = checked
-                        ? SUITES.filter((item) => item === suite || activeOfficial.suites.includes(item))
-                        : activeOfficial.suites.filter((item) => item !== suite);
-                      commitOfficial({ ...activeOfficial, suites: nextSuites });
-                    }}
-                  />
-                ))}
-              </div>
-              {errSuites !== undefined && (
-                <span className="ui-error-msg" role="alert">
-                  {errSuites}
-                </span>
-              )}
-            </div>
-
-            <div className="page-stack" data-path="/modules/apt_sources/settings/fallback/components">
-              <span className="ui-label">仓库组件</span>
-              <div className="field-grid-4">
-                {COMPONENTS.map((comp) => (
-                  <Checkbox
-                    key={comp}
-                    label={enumLabel(comp)}
-                    checked={activeOfficial.components.includes(comp)}
-                    onChange={(checked) => {
-                      const nextComponents = checked
-                        ? COMPONENTS.filter((item) => item === comp || activeOfficial.components.includes(item))
-                        : activeOfficial.components.filter((item) => item !== comp);
-                      commitOfficial({ ...activeOfficial, components: nextComponents });
-                    }}
-                  />
-                ))}
-              </div>
-              {errComponents !== undefined && (
-                <span className="ui-error-msg" role="alert">
-                  {errComponents}
-                </span>
-              )}
-            </div>
-
-            <div data-path="/modules/apt_sources/settings/fallback/security">
-              <Switch
-                label="安全更新源"
-                checked={activeOfficial.security}
-                onChange={(checked) => {
-                  commitOfficial({ ...activeOfficial, security: checked });
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
+      </PlanSectionCard>
     </div>
   );
 }

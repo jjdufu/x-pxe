@@ -1,8 +1,8 @@
-// sshd 专有表单：banner 为 Option<PlainPath>，留空严格写 null。
-import { Switch } from "../../../../components/ui/controls";
+// sshd 专有表单：基础配置卡 + 左右并排的认证安全 / 转发会话设置行双卡，banner 留空严格写 null。
 import { Select } from "../../../../components/ui/select";
 import { TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
+import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 const ROOT_LOGIN_OPTIONS = [
   { value: "no", label: enumLabel("no") },
@@ -11,20 +11,20 @@ const ROOT_LOGIN_OPTIONS = [
 ] as const;
 
 const AUTH_SWITCHES = [
-  { key: "password_authentication", label: "密码认证" },
-  { key: "ignore_rhosts", label: "忽略 rhosts" },
-  { key: "gssapi_authentication", label: "GSSAPI 认证" },
-  { key: "sync_main_config", label: "同步主配置" },
+  { key: "password_authentication", label: "密码认证", hint: "PasswordAuthentication" },
+  { key: "ignore_rhosts", label: "忽略 rhosts", hint: "IgnoreRhosts" },
+  { key: "gssapi_authentication", label: "GSSAPI 认证", hint: "GSSAPIAuthentication" },
+  { key: "use_dns", label: "DNS 反向解析", hint: "UseDNS" },
+  { key: "sync_main_config", label: "同步主配置", hint: "同步 X11Forwarding 与 Banner" },
 ] as const;
 
 const SESSION_SWITCHES = [
-  { key: "allow_tcp_forwarding", label: "TCP 转发" },
-  { key: "allow_agent_forwarding", label: "Agent 转发" },
-  { key: "x11_forwarding", label: "X11 转发" },
-  { key: "x11_use_localhost", label: "X11 仅限本地" },
-  { key: "use_dns", label: "DNS 反向解析" },
-  { key: "compression", label: "压缩传输" },
-  { key: "tcp_keepalive", label: "TCP 保活" },
+  { key: "allow_tcp_forwarding", label: "TCP 转发", hint: "AllowTcpForwarding" },
+  { key: "allow_agent_forwarding", label: "Agent 转发", hint: "AllowAgentForwarding" },
+  { key: "x11_forwarding", label: "X11 转发", hint: "X11Forwarding" },
+  { key: "x11_use_localhost", label: "X11 仅限本地", hint: "X11UseLocalhost" },
+  { key: "compression", label: "压缩传输", hint: "Compression" },
+  { key: "tcp_keepalive", label: "TCP 保活", hint: "TCPKeepAlive" },
 ] as const;
 
 export function SshdForm({
@@ -42,8 +42,7 @@ export function SshdForm({
 
   return (
     <div className="page-stack">
-      <div className="page-stack">
-        <span className="card-label">基础与认证</span>
+      <PlanSectionCard title="基础配置">
         <div className="field-grid-3">
           <TextInput
             label="Drop-in 文件名"
@@ -78,40 +77,42 @@ export function SshdForm({
             error={errors["/modules/sshd/settings/banner"]}
           />
         </div>
-      </div>
+      </PlanSectionCard>
 
-      <div className="page-stack">
-        <span className="card-label">认证与安全</span>
-        <div className="field-grid-3">
-          {AUTH_SWITCHES.map((item) => (
-            <div key={item.key} data-path={`/modules/sshd/settings/${item.key}`}>
-              <Switch
+      <div className="grid-2 plan-equal-grid">
+        <PlanSectionCard title="认证与安全">
+          <SettingList>
+            {AUTH_SWITCHES.map((item) => (
+              <SettingRow
+                key={item.key}
                 label={item.label}
+                hint={item.hint}
+                dataPath={`/modules/sshd/settings/${item.key}`}
                 checked={settings[item.key] === true}
                 onChange={(checked) => {
                   onChange({ ...settings, [item.key]: checked });
                 }}
               />
-            </div>
-          ))}
-        </div>
-      </div>
+            ))}
+          </SettingList>
+        </PlanSectionCard>
 
-      <div className="page-stack">
-        <span className="card-label">转发与会话</span>
-        <div className="field-grid-3">
-          {SESSION_SWITCHES.map((item) => (
-            <div key={item.key} data-path={`/modules/sshd/settings/${item.key}`}>
-              <Switch
+        <PlanSectionCard title="转发与会话">
+          <SettingList>
+            {SESSION_SWITCHES.map((item) => (
+              <SettingRow
+                key={item.key}
                 label={item.label}
+                hint={item.hint}
+                dataPath={`/modules/sshd/settings/${item.key}`}
                 checked={settings[item.key] === true}
                 onChange={(checked) => {
                   onChange({ ...settings, [item.key]: checked });
                 }}
               />
-            </div>
-          ))}
-        </div>
+            ))}
+          </SettingList>
+        </PlanSectionCard>
       </div>
     </div>
   );

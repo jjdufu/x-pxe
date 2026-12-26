@@ -1,11 +1,12 @@
-// 由默认值的值类型推导的通用设置表单（全量中文字典、路径消歧、可空字符串白名单、精确枚举下拉与 LimitValue 专有控件）。
+// 由默认值的值类型推导的通用设置表单：按「短字段网格 → 列表/限制 → 开关设置行 → 子对象卡片」分桶排布，避免开关与数值混排。
 import { useState } from "react";
-import { NumberField, Switch } from "../../../components/ui/controls";
+import { NumberField } from "../../../components/ui/controls";
 import { Badge } from "../../../components/ui/feedback";
 import { Field, Textarea } from "../../../components/ui/field";
 import { Select } from "../../../components/ui/select";
 import { Segmented } from "../../../components/ui/tabs";
 import { LinesInput, TextInput } from "./inputs";
+import { PlanSectionCard, SettingList, SettingRow } from "./plan-forms/PlanSection";
 import { enumLabel, fieldLabel } from "./plan-labels";
 
 type Value = unknown;
@@ -38,7 +39,21 @@ const LIMIT_VALUE_PATHS = new Set([
   "/modules/limits/settings/core",
 ]);
 
-function JsonValue({ label, value, onChange, path, error, hint = "JSON" }: { label: string; value: Value; onChange: (value: Value) => void; path: string; error?: string | undefined; hint?: string }) {
+function JsonValue({
+  label,
+  value,
+  onChange,
+  path,
+  error,
+  hint = "JSON",
+}: {
+  label: string;
+  value: Value;
+  onChange: (value: Value) => void;
+  path: string;
+  error?: string | undefined;
+  hint?: string;
+}) {
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [bad, setBad] = useState(false);
   const rows = Math.max(4, Math.min(14, text.split("\n").length + 1));
@@ -73,7 +88,7 @@ function LimitValueField({ label, value, onChange, path }: { label: string; valu
   const activeCount = currentCount ?? cachedCount;
 
   return (
-    <div className="page-stack" data-path={path}>
+    <div className="plan-limit-row" data-path={path}>
       <Segmented
         label={label}
         value={mode}
@@ -90,11 +105,11 @@ function LimitValueField({ label, value, onChange, path }: { label: string; valu
         ]}
       />
       {mode === "count" && (
-        <div className="control-sm">
+        <div className="plan-limit-count">
           <NumberField
             label={`${label}数值`}
             min={1}
-            max={2147483647}
+            max={2_147_483_647}
             value={activeCount}
             onChange={(next) => {
               setCachedCount(next);
@@ -110,26 +125,53 @@ function LimitValueField({ label, value, onChange, path }: { label: string; valu
 const isStringArray = (value: Value): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
 const isRecord = (value: Value): value is Record<string, Value> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-export function SchemaForm({ value, sample, onChange, path, errors, depth = 0 }: { value: Value; sample: Value; onChange: (value: Value) => void; path: string; errors: Record<string, string>; depth?: number }) {
+type FieldBucket = "triple" | "scalar" | "number" | "limit" | "lines" | "boolean" | "nested" | "json";
+
+export function SchemaForm({
+  value,
+  sample,
+  onChange,
+  path,
+  errors,
+  depth = 0,
+}: {
+  value: Value;
+  sample: Value;
+  onChange: (value: Value) => void;
+  path: string;
+  errors: Record<string, string>;
+  depth?: number;
+}) {
   const shape = sample ?? value;
-  if (!isRecord(shape) || !isRecord(value)) return <JsonValue label={fieldLabel("settings", path)} value={value} onChange={onChange} path={path} error={errors[path]} />;
+  if (!isRecord(shape) || !isRecord(value)) {
+    return <JsonValue label={fieldLabel("settings", path)} value={value} onChange={onChange} path={path} error={errors[path]} />;
+  }
+
   const tag = typeof value.type === "string" ? value.type : null;
   const rawKeys = Object.keys({ ...shape, ...value }).filter((key) => key !== "type" || tag === null);
   const isTriple = isExactKeySet(rawKeys, TRIPLE_ORDER);
   const isRange = !isTriple && isExactKeySet(rawKeys, RANGE_ORDER);
   const keys = isTriple ? [...TRIPLE_ORDER] : isRange ? [...RANGE_ORDER] : rawKeys;
 
-  type BlockKind = "full" | "pair" | "triple";
-  const keyKind = (key: string): BlockKind => {
+  const bucketOf = (key: string): FieldBucket => {
     const child = `${path}/${key}`;
+    const current = value[key];
+    const hint = shape[key] ?? current;
     if (isTriple || COMPACT_STRING_PATHS.has(child)) return "triple";
-    if (NULLABLE_STRING_PATHS.has(child) || LIMIT_VALUE_PATHS.has(child)) return "full";
-    if (ENUM_SELECT_PATHS[child] !== undefined) return "full";
-    const hint = shape[key] ?? value[key];
-    return typeof hint === "boolean" || typeof hint === "number" ? "pair" : "full";
+    if (LIMIT_VALUE_PATHS.has(child)) return "limit";
+    if (NULLABLE_STRING_PATHS.has(child)) return "scalar";
+    if (ENUM_SELECT_PATHS[child] !== undefined && typeof current === "string" && ENUM_SELECT_PATHS[child].includes(current)) {
+      return "scalar";
+    }
+    if (typeof hint === "boolean") return "boolean";
+    if (typeof hint === "number") return "number";
+    if (typeof hint === "string") return "scalar";
+    if (isStringArray(hint) && (current === undefined || isStringArray(current))) return "lines";
+    if (isRecord(hint) && isRecord(current) && typeof current.type !== "string" && depth < 3) return "nested";
+    return "json";
   };
 
-  const renderEntry = (key: string) => {
+  const renderField = (key: string) => {
     const current = value[key];
     const hint = shape[key] ?? current;
     const child = `${path}/${key}`;
@@ -161,7 +203,7 @@ export function SchemaForm({ value, sample, onChange, path, errors, depth = 0 }:
     const enumOptions = ENUM_SELECT_PATHS[child];
     if (enumOptions !== undefined && typeof current === "string" && enumOptions.includes(current)) {
       return (
-        <div key={key} className="control-md" data-path={child}>
+        <div key={key} data-path={child}>
           <Select
             label={label}
             value={current}
@@ -174,25 +216,40 @@ export function SchemaForm({ value, sample, onChange, path, errors, depth = 0 }:
     }
 
     if (typeof hint === "boolean") {
-      return (
-        <div key={key} data-path={child}>
-          <Switch label={label} checked={current === true} onChange={set} />
-        </div>
-      );
+      return <SettingRow key={key} label={label} dataPath={child} checked={current === true} onChange={set} />;
     }
+
     if (typeof hint === "number") {
       return (
         <div key={key} data-path={child}>
-          <NumberField label={label} min={0} max={Number.MAX_SAFE_INTEGER} value={typeof current === "number" ? current : hint} onChange={set} />
+          <NumberField
+            label={label}
+            min={0}
+            max={Number.MAX_SAFE_INTEGER}
+            value={typeof current === "number" ? current : hint}
+            onChange={set}
+          />
         </div>
       );
     }
+
     if (typeof hint === "string") {
-      return <TextInput key={key} label={label} path={child} value={typeof current === "string" ? current : ""} onChange={set} error={errors[child]} />;
+      return (
+        <TextInput
+          key={key}
+          label={label}
+          path={child}
+          value={typeof current === "string" ? current : ""}
+          onChange={set}
+          error={errors[child]}
+        />
+      );
     }
+
     if (isStringArray(hint) && (current === undefined || isStringArray(current))) {
       return <LinesInput key={key} label={label} path={child} mono value={current ?? []} onChange={set} error={errors[child]} />;
     }
+
     if (isRecord(hint) && isRecord(current) && typeof current.type !== "string" && depth < 3) {
       return (
         <fieldset key={key} className="schema-fieldset" data-path={child}>
@@ -201,22 +258,54 @@ export function SchemaForm({ value, sample, onChange, path, errors, depth = 0 }:
         </fieldset>
       );
     }
+
     return <JsonValue key={key} label={label} value={current ?? null} onChange={set} path={child} error={errors[child]} />;
   };
 
-  // 将连续的短文本三元组折叠为 3 列网格，连续的布尔开关与短数字项折叠为 2 列网格。
-  const blocks: { kind: BlockKind; keys: string[] }[] = [];
+  // 将字段按类型分桶：三元组 / 短标量与数值（同为带顶标签的对齐输入） / LimitValue / 多行清单 / 布尔开关行 / 嵌套对象 / JSON 兜底。
+  const tripleKeys: string[] = [];
+  const scalarKeys: string[] = [];
+  const numberKeys: string[] = [];
+  const limitKeys: string[] = [];
+  const linesKeys: string[] = [];
+  const boolKeys: string[] = [];
+  const nestedKeys: string[] = [];
+  const jsonKeys: string[] = [];
+
   for (const key of keys) {
-    const kind = keyKind(key);
-    const last = blocks[blocks.length - 1];
-    if (last !== undefined && last.kind === kind) {
-      last.keys.push(key);
-    } else {
-      blocks.push({ kind, keys: [key] });
+    switch (bucketOf(key)) {
+      case "triple":
+        tripleKeys.push(key);
+        break;
+      case "scalar":
+        scalarKeys.push(key);
+        break;
+      case "number":
+        numberKeys.push(key);
+        break;
+      case "limit":
+        limitKeys.push(key);
+        break;
+      case "lines":
+        linesKeys.push(key);
+        break;
+      case "boolean":
+        boolKeys.push(key);
+        break;
+      case "nested":
+        nestedKeys.push(key);
+        break;
+      case "json":
+        jsonKeys.push(key);
+        break;
     }
   }
 
-  return (
+  const inputKeys = [...scalarKeys, ...numberKeys];
+  const hasNonBoolDirect = tripleKeys.length > 0 || inputKeys.length > 0 || limitKeys.length > 0 || linesKeys.length > 0 || jsonKeys.length > 0;
+  const hasDirect = hasNonBoolDirect || boolKeys.length > 0 || tag !== null;
+
+  const directContent = (
     <div className={depth > 0 ? "schema-group" : "page-stack"}>
       {tag !== null && (
         <div className="row-gap">
@@ -224,19 +313,69 @@ export function SchemaForm({ value, sample, onChange, path, errors, depth = 0 }:
           <Badge>{enumLabel(tag)}</Badge>
         </div>
       )}
-      {blocks.map((block) =>
-        block.kind === "triple" && block.keys.length > 1 ? (
-          <div key={block.keys.join("|")} className="field-grid-3">
-            {block.keys.map((key) => renderEntry(key))}
-          </div>
-        ) : block.kind === "pair" && block.keys.length > 1 ? (
-          <div key={block.keys.join("|")} className="schema-bool-grid">
-            {block.keys.map((key) => renderEntry(key))}
-          </div>
-        ) : (
-          block.keys.map((key) => renderEntry(key))
-        ),
+
+      {tripleKeys.length > 0 && (
+        <div className={tripleKeys.length > 1 ? "field-grid-3" : "field-grid"}>
+          {tripleKeys.map((key) => renderField(key))}
+        </div>
       )}
+
+      {inputKeys.length > 0 && (
+        <div className={inputKeys.length === 3 ? "field-grid-3" : "field-grid schema-num-grid"}>
+          {inputKeys.map((key) => renderField(key))}
+        </div>
+      )}
+
+      {limitKeys.length > 0 && <div className="page-stack">{limitKeys.map((key) => renderField(key))}</div>}
+
+      {linesKeys.length > 0 && (
+        <div className={linesKeys.length === 2 ? "field-grid" : "page-stack"}>
+          {linesKeys.map((key) => renderField(key))}
+        </div>
+      )}
+
+      {jsonKeys.length > 0 && <div className="page-stack">{jsonKeys.map((key) => renderField(key))}</div>}
+
+      {boolKeys.length > 0 && (
+        <div className={hasNonBoolDirect ? "plan-section-sep" : undefined}>
+          <SettingList>{boolKeys.map((key) => renderField(key))}</SettingList>
+        </div>
+      )}
+
+      {depth > 0 && nestedKeys.map((key) => renderField(key))}
+    </div>
+  );
+
+  if (depth > 0) {
+    return directContent;
+  }
+
+  return (
+    <div className="page-stack">
+      {hasDirect && (
+        <PlanSectionCard title={hasNonBoolDirect ? "参数配置" : "模块选项"}>
+          {directContent}
+        </PlanSectionCard>
+      )}
+      {nestedKeys.map((key) => {
+        const current = value[key];
+        const hint = shape[key] ?? current;
+        const child = `${path}/${key}`;
+        return (
+          <PlanSectionCard key={key} title={fieldLabel(key, child)} dataPath={child}>
+            <SchemaForm
+              value={current}
+              sample={hint}
+              onChange={(next) => {
+                onChange({ ...value, [key]: next });
+              }}
+              path={child}
+              errors={errors}
+              depth={depth + 1}
+            />
+          </PlanSectionCard>
+        );
+      })}
     </div>
   );
 }

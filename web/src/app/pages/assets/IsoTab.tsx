@@ -46,10 +46,9 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
     }
   };
   return (
-    <Card className="form-standard">
+    <Card>
       <div className="page-stack">
         <CardLabel>上传 ISO</CardLabel>
-        <p className="muted-text">上传安装 ISO 后，可在引导菜单中引用。</p>
         <FileDrop label="ISO 文件" accept=".iso,application/x-iso9660-image" maxBytes={maxBytes} onFiles={setFiles} />
         <div className="field-grid">
           <Field label="标签" hint="留空时使用文件名">
@@ -114,7 +113,7 @@ export function IsoTab() {
       <AsyncView query={query}>
         {(view) =>
           view === null || view.items.length === 0 ? admin ? null : (
-            <div className="form-standard">
+            <div className="empty-state-compact">
               <EmptyState title="暂无 ISO 镜像" description="上传安装 ISO 后，可在引导菜单中引用。" />
             </div>
           ) : (

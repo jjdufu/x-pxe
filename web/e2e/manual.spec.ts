@@ -22,13 +22,20 @@ test("ISO 标签页：列表与识别结果；删除前列出引用条目", asyn
 test("引导菜单：键盘 ↑/↓ 排序更新预览并保存", async ({ page, external }) => {
   const api = await mockApi(page);
   await page.goto("/boot-menu");
-  const preview = page.getByLabel("menu.ipxe 预览");
-  await expect(preview).toContainText(/m-pve[\s\S]*m-rescue/u);
+  const previewBtn = page.getByTestId("bootmenu-preview-btn");
+  const drawer = page.getByTestId("bootmenu-preview-drawer");
+  await previewBtn.click();
+  await expect(drawer.getByLabel("menu.ipxe 预览")).toContainText(/m-pve[\s\S]*m-rescue/u);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
   const handle = page.getByRole("button", { name: "移动 Proxmox VE 9.2" });
   await handle.focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "移动 Proxmox VE 9.2" })).toBeFocused();
-  await expect(preview).toContainText(/m-rescue[\s\S]*m-pve/u);
+  await previewBtn.click();
+  await expect(drawer.getByLabel("menu.ipxe 预览")).toContainText(/m-rescue[\s\S]*m-pve/u);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
   await page.getByRole("button", { name: "保存菜单", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "保存菜单" });
   await dialog.getByLabel("变更说明").fill("调整顺序");

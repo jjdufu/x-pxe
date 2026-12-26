@@ -40,12 +40,15 @@ test("节点页：搜索 → 方向键选行 → 菜单 → arm → AlertDialog 
   expect(external).toHaveLength(0);
 });
 
-test("Profile 页：Tab 到预览上下文 Select → ↓ → Enter → 预览更新", async ({ page, external }) => {
+test("Profile 页：抽屉内 Tab 到预览上下文 Select → ↓ → Enter → 预览更新", async ({ page, external }) => {
   await mockApi(page);
   await page.goto("/profiles/1");
-  const preview = page.getByTestId("preview-pane");
+  await page.getByTestId("profile-preview-btn").click();
+  const drawer = page.getByTestId("profile-preview-drawer");
+  await expect(drawer).toBeVisible();
+  const preview = drawer.getByTestId("preview-pane");
   await expect(preview).toContainText("context=dhcp");
-  const select = page.getByRole("combobox", { name: "预览上下文" });
+  const select = drawer.getByRole("combobox", { name: "预览上下文" });
   await tabTo(page, select);
   await page.keyboard.press("Enter");
   await expect(select).toHaveAttribute("aria-expanded", "true");
@@ -56,6 +59,8 @@ test("Profile 页：Tab 到预览上下文 Select → ↓ → Enter → 预览�
   await page.keyboard.press("Enter");
   await expect(select).toContainText("静态地址样例");
   await expect(preview).toContainText("context=static");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
   expect(external).toHaveLength(0);
 });
 
@@ -64,8 +69,10 @@ test("Profile 页：修改 NTP 后预览实时变化、出现未保存徽章", a
   await page.goto("/profiles/1");
   const ntp = page.locator('[data-path="/ntp"] input');
   await ntp.fill("10.9.8.7, 10.9.8.8");
-  await expect(page.getByTestId("preview-pane")).toContainText("clock-setup/ntp-server string 10.9.8.7 10.9.8.8");
   await expect(page.getByText("未保存")).toBeVisible();
+  await page.getByTestId("profile-preview-btn").click();
+  await expect(page.getByTestId("preview-pane")).toContainText("clock-setup/ntp-server string 10.9.8.7 10.9.8.8");
+  await page.keyboard.press("Escape");
   expect(external).toHaveLength(0);
 });
 

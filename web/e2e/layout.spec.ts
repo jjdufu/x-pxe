@@ -70,25 +70,35 @@ for (const viewport of VIEWPORTS) {
       expect(external).toHaveLength(0);
     });
 
-    test("PlanEditor 左栏零撞栏且 Schema 钩子已生效", async ({ page, external }) => {
+    test("PlanEditor 单列阶段导航齐平且 Schema 钩子已生效", async ({ page, external }) => {
       await mockApi(page);
       await page.goto("/init-plans/2");
+      await expect(page.locator(".plan-editor-layout")).toHaveCount(0);
+      await expect(page.locator(".plan-nav-card")).toHaveCount(0);
+
+      const stageNav = page.getByTestId("plan-stage-nav");
+      const stageTabs = stageNav.locator(".stage-tab");
+      await expect(stageTabs).toHaveCount(5);
+
       const moduleList = page.locator(".module-list");
       await expect(moduleList).toBeVisible();
       await expect(moduleList.locator('[role="switch"]')).toHaveCount(0);
 
-      // P1-2: time_sync 模块渲染结构化表单而非原始 JSON 框
+      // P1-2: 切换到「账户与区域」阶段 -> time_sync 模块渲染结构化表单而非原始 JSON 框
+      await stageNav.getByRole("button", { name: /账户与区域/u }).click();
       await moduleList.getByRole("button", { name: /时间同步/u }).click();
-      await expect(page.getByTestId("module-form").getByText("systemd-timesyncd")).toBeVisible();
-      await expect(page.getByTestId("module-form").getByText("chrony")).toBeVisible();
+      await expect(page.getByTestId("module-form").getByText("systemd-timesyncd", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("module-form").getByText("chrony", { exact: true })).toBeVisible();
       await expect(page.getByTestId("module-form").locator('[data-path="/modules/time_sync/settings/mode/servers"]')).toBeVisible();
 
+      // 切换到「内核与收尾」阶段 -> sysctl 专有分组表单
+      await stageNav.getByRole("button", { name: /内核与收尾/u }).click();
       await moduleList.getByRole("button", { name: /内核参数/u }).click();
 
       const moduleForm = page.getByTestId("module-form");
       await expect(moduleForm.locator(".module-detail-head [role='switch']")).toHaveCount(1);
-      await expect(moduleForm.locator(".schema-fieldset").first()).toBeVisible();
-      await expect(moduleForm.locator(".schema-group").first()).toBeVisible();
+      await expect(moduleForm.locator(".schema-fieldset")).toHaveCount(0);
+      await expect(moduleForm.getByRole("tablist", { name: "内核参数分组" })).toBeVisible();
 
       const headBoxes = await moduleForm.locator(".module-detail-head").evaluate((head) => {
         const heading = head.querySelector("h3")?.getBoundingClientRect();
@@ -110,109 +120,226 @@ for (const viewport of VIEWPORTS) {
         expect(Math.abs(headBoxes.toggleTop - headBoxes.headingTop)).toBeLessThanOrEqual(8);
       }
 
+      // 切换至仍走通用 SchemaForm 的嵌套模块（运维与环境 -> 登录提示），确认卡片分组与设置行生效
+      await stageNav.getByRole("button", { name: /运维与环境/u }).click();
+      await moduleList.getByRole("button", { name: /登录提示/u }).click();
+      await expect(moduleForm.locator(".plan-section-card").first()).toBeVisible();
+      await expect(moduleForm.locator(".schema-group").first()).toBeVisible();
+      await expect(moduleForm.locator(".plan-setting-list").first()).toBeVisible();
+
       const metrics = await page.evaluate(() => {
-        const layout = document.querySelector<HTMLElement>(".plan-editor-layout");
-        const list = document.querySelector<HTMLElement>(".module-list");
+        const saveBar = document.querySelector<HTMLElement>(".save-bar")?.getBoundingClientRect();
+        const stageCard = document.querySelector<HTMLElement>('[data-testid="plan-stage-nav"]')?.getBoundingClientRect();
+        const headCard = document.querySelector<HTMLElement>(".plan-module-head")?.getBoundingClientRect();
+        const bodyFieldset = document.querySelector<HTMLElement>("fieldset.module-form-body")?.getBoundingClientRect();
         const form = document.querySelector<HTMLElement>('[data-testid="module-form"]');
         const main = document.querySelector<HTMLElement>(".app-main");
-        const pickEls = Array.from(document.querySelectorAll<HTMLElement>(".module-list .module-pick"));
-        const picks = pickEls.map((pick) => ({
-          label: pick.textContent.trim(),
-          clientHeight: pick.clientHeight,
-        }));
-        const listRect = list?.getBoundingClientRect();
-        const formRect = form?.getBoundingClientRect();
-        const saveBarRect = document.querySelector<HTMLElement>(".save-bar")?.getBoundingClientRect();
-        const firstPickRect = pickEls[0]?.getBoundingClientRect();
-        const lastPickRect = pickEls[pickEls.length - 1]?.getBoundingClientRect();
-        const fieldset = document.querySelector<HTMLElement>('[data-testid="module-form"] .schema-fieldset');
         const group = document.querySelector<HTMLElement>('[data-testid="module-form"] .schema-group');
         return {
-          layoutColumns: layout === null ? 0 : getComputedStyle(layout).gridTemplateColumns.split(/\s+/u).filter(Boolean).length,
-          listLeft: listRect?.left ?? null,
-          listRight: listRect?.right ?? null,
-          formLeft: formRect?.left ?? null,
-          listScrollWidth: list?.scrollWidth ?? null,
-          listClientWidth: list?.clientWidth ?? null,
-          listScrollHeight: list?.scrollHeight ?? null,
-          listClientHeight: list?.clientHeight ?? null,
-          listTop: listRect?.top ?? null,
-          listBottom: listRect?.bottom ?? null,
-          saveBarLeft: saveBarRect?.left ?? null,
-          saveBarRight: saveBarRect?.right ?? null,
-          saveBarTop: saveBarRect?.top ?? null,
-          saveBarBottom: saveBarRect?.bottom ?? null,
-          viewportHeight: window.innerHeight,
-          firstPickTop: firstPickRect?.top ?? null,
-          lastPickBottom: lastPickRect?.bottom ?? null,
+          saveBarLeft: saveBar?.left ?? null,
+          saveBarRight: saveBar?.right ?? null,
+          saveBarBottom: saveBar?.bottom ?? null,
+          stageLeft: stageCard?.left ?? null,
+          stageRight: stageCard?.right ?? null,
+          stageTop: stageCard?.top ?? null,
+          stageBottom: stageCard?.bottom ?? null,
+          headLeft: headCard?.left ?? null,
+          headRight: headCard?.right ?? null,
+          headTop: headCard?.top ?? null,
+          bodyLeft: bodyFieldset?.left ?? null,
+          bodyRight: bodyFieldset?.right ?? null,
           formOverflowY: form === null ? null : getComputedStyle(form).overflowY,
-          mainOverflowY: main === null ? null : getComputedStyle(main).overflowY,
-          picks,
-          fieldsetPaddingLeft: fieldset === null ? null : Number.parseFloat(getComputedStyle(fieldset).paddingLeft),
+          mainOverflowX: main === null ? null : main.scrollWidth - main.clientWidth,
           groupDisplay: group === null ? null : getComputedStyle(group).display,
         };
       });
 
-      expect(metrics.layoutColumns).toBe(2);
-      expect(metrics.listRight).not.toBeNull();
-      expect(metrics.formLeft).not.toBeNull();
-      if (metrics.listRight !== null && metrics.formLeft !== null) {
-        expect(metrics.formLeft).toBeGreaterThanOrEqual(metrics.listRight - 1);
-      }
-      expect(metrics.picks).toHaveLength(20);
-      for (const pick of metrics.picks) {
-        expect(pick.clientHeight, `模块项「${pick.label}」高度 ${String(pick.clientHeight)} px 超过 40 px`).toBeLessThanOrEqual(40);
-      }
-      expect(metrics.listScrollWidth).not.toBeNull();
-      expect(metrics.listClientWidth).not.toBeNull();
-      if (metrics.listScrollWidth !== null && metrics.listClientWidth !== null) {
-        expect(metrics.listScrollWidth).toBeLessThanOrEqual(metrics.listClientWidth);
-      }
-      expect(metrics.listScrollHeight).not.toBeNull();
-      expect(metrics.listClientHeight).not.toBeNull();
-      if (metrics.listScrollHeight !== null && metrics.listClientHeight !== null) {
-        expect(metrics.listScrollHeight).toBeLessThanOrEqual(metrics.listClientHeight + 1);
+      expect(metrics.saveBarLeft).not.toBeNull();
+      expect(metrics.stageLeft).not.toBeNull();
+      expect(metrics.headLeft).not.toBeNull();
+      expect(metrics.bodyLeft).not.toBeNull();
+      if (
+        metrics.saveBarLeft !== null &&
+        metrics.saveBarRight !== null &&
+        metrics.saveBarBottom !== null &&
+        metrics.stageLeft !== null &&
+        metrics.stageRight !== null &&
+        metrics.stageTop !== null &&
+        metrics.stageBottom !== null &&
+        metrics.headLeft !== null &&
+        metrics.headRight !== null &&
+        metrics.headTop !== null &&
+        metrics.bodyLeft !== null &&
+        metrics.bodyRight !== null
+      ) {
+        // 单列全宽垂直堆叠：保存栏、阶段导航卡、模块头卡、表单体左右边缘严格齐平
+        expect(Math.abs(metrics.saveBarLeft - metrics.stageLeft)).toBeLessThanOrEqual(2);
+        expect(Math.abs(metrics.saveBarRight - metrics.stageRight)).toBeLessThanOrEqual(2);
+        expect(Math.abs(metrics.stageLeft - metrics.headLeft)).toBeLessThanOrEqual(2);
+        expect(Math.abs(metrics.stageRight - metrics.headRight)).toBeLessThanOrEqual(2);
+        expect(Math.abs(metrics.headLeft - metrics.bodyLeft)).toBeLessThanOrEqual(2);
+        expect(Math.abs(metrics.headRight - metrics.bodyRight)).toBeLessThanOrEqual(2);
+        expect(metrics.stageTop).toBeGreaterThanOrEqual(metrics.saveBarBottom - 1);
+        expect(metrics.headTop).toBeGreaterThanOrEqual(metrics.stageBottom - 1);
       }
       expect(metrics.formOverflowY).not.toBe("auto");
       expect(metrics.formOverflowY).not.toBe("scroll");
-      expect(metrics.firstPickTop).not.toBeNull();
-      expect(metrics.lastPickBottom).not.toBeNull();
-      expect(metrics.listTop).not.toBeNull();
-      expect(metrics.listBottom).not.toBeNull();
-      if (metrics.firstPickTop !== null && metrics.lastPickBottom !== null && metrics.listTop !== null && metrics.listBottom !== null) {
-        expect(metrics.firstPickTop).toBeGreaterThanOrEqual(metrics.listTop - 1);
-        expect(metrics.lastPickBottom).toBeLessThanOrEqual(metrics.listBottom + 1);
-        // P1-1: 首尾模块均完整处于视口内（需确保未滚动页面）
-        expect(metrics.firstPickTop).toBeGreaterThanOrEqual(0);
-        expect(metrics.lastPickBottom).toBeLessThanOrEqual(metrics.viewportHeight);
-      }
-      // P1-1: .module-list 与 .save-bar 上下分离，动作行跨两栏
-      expect(metrics.saveBarLeft).not.toBeNull();
-      if (
-        metrics.listLeft !== null &&
-        metrics.listRight !== null &&
-        metrics.listTop !== null &&
-        metrics.listBottom !== null &&
-        metrics.saveBarLeft !== null &&
-        metrics.saveBarRight !== null &&
-        metrics.saveBarTop !== null &&
-        metrics.saveBarBottom !== null
-      ) {
-        const separated =
-          metrics.saveBarLeft >= metrics.listRight - 1 ||
-          metrics.saveBarRight <= metrics.listLeft + 1 ||
-          metrics.saveBarTop >= metrics.listBottom - 1 ||
-          metrics.saveBarBottom <= metrics.listTop + 1;
-        expect(separated).toBe(true);
-        expect(Math.abs(metrics.saveBarLeft - metrics.listLeft)).toBeLessThanOrEqual(1);
-        expect(metrics.saveBarRight).toBeGreaterThan(metrics.listRight);
-        expect(metrics.saveBarBottom).toBeLessThanOrEqual(metrics.listTop);
-      }
-      expect(metrics.fieldsetPaddingLeft).not.toBeNull();
-      if (metrics.fieldsetPaddingLeft !== null) {
-        expect(metrics.fieldsetPaddingLeft).toBeGreaterThanOrEqual(10);
-      }
+      expect(metrics.mainOverflowX).toBe(0);
       expect(metrics.groupDisplay).toBe("grid");
+      expect(external).toHaveLength(0);
+    });
+
+    test("Profile、BootNetwork、BootMenu 单列齐平与抽屉预览及表格无溢出透明操作列", async ({ page, external }) => {
+      await mockApi(page);
+
+      // 1. ProfileEditor（与 PlanEditor 同款 6 分组横向切换卡 + 单列全宽结构化表单）
+      await page.goto("/profiles/1");
+      await expect(page.getByTestId("profile-form")).toBeVisible();
+      await expect(page.locator(".editor-2col")).toHaveCount(0);
+      const profileStageNav = page.getByTestId("profile-stage-nav");
+      const profilePills = profileStageNav.locator(".module-pick");
+      await expect(profilePills).toHaveCount(6);
+      const profileBoxes = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>(".save-bar")?.getBoundingClientRect();
+        const nav = document.querySelector<HTMLElement>('[data-testid="profile-stage-nav"]')?.getBoundingClientRect();
+        const head = document.querySelector<HTMLElement>('[data-testid="profile-form"] .plan-module-head')?.getBoundingClientRect();
+        const body = document.querySelector<HTMLElement>('[data-testid="profile-form"] .module-form-body')?.getBoundingClientRect();
+        const main = document.querySelector<HTMLElement>(".app-main");
+        return {
+          bar,
+          nav,
+          head,
+          body,
+          overflowX: main === null ? 0 : main.scrollWidth - main.clientWidth,
+        };
+      });
+      expect(profileBoxes.overflowX).toBe(0);
+      expect(profileBoxes.bar).not.toBeUndefined();
+      expect(profileBoxes.nav).not.toBeUndefined();
+      expect(profileBoxes.head).not.toBeUndefined();
+      expect(profileBoxes.body).not.toBeUndefined();
+      if (profileBoxes.bar && profileBoxes.nav && profileBoxes.head && profileBoxes.body) {
+        expect(Math.abs(profileBoxes.bar.left - profileBoxes.nav.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.bar.right - profileBoxes.nav.right)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.nav.left - profileBoxes.head.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.nav.right - profileBoxes.head.right)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.head.left - profileBoxes.body.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.head.right - profileBoxes.body.right)).toBeLessThanOrEqual(2);
+      }
+      // 逐项切换全部 6 个分组：确认零原始 JSON 框、零横向溢出，且所有标签与标题坐标零抖动（<= 0.5px）
+      const readProfileCoords = () =>
+        page.evaluate(() => {
+          const pills = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="profile-stage-nav"] .module-pick')).map((el) => {
+            const rect = el.getBoundingClientRect();
+            return { x: rect.x, y: rect.y, w: rect.width };
+          });
+          const head = document.querySelector<HTMLElement>('[data-testid="profile-form"] .plan-module-head')?.getBoundingClientRect();
+          const h3 = document.querySelector<HTMLElement>('[data-testid="profile-form"] .plan-module-head h3')?.getBoundingClientRect();
+          return { pills, headX: head?.x ?? 0, headY: head?.y ?? 0, h3X: h3?.x ?? 0, h3Y: h3?.y ?? 0 };
+        });
+      const initialCoords = await readProfileCoords();
+      for (const pill of await profilePills.all()) {
+        await pill.click();
+        await expect(pill).toHaveAttribute("aria-current", "true");
+        await expect(page.getByTestId("profile-form").getByText("JSON", { exact: true })).toHaveCount(0);
+        expect(await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+        const now = await readProfileCoords();
+        expect(Math.abs(now.headX - initialCoords.headX)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(now.headY - initialCoords.headY)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(now.h3X - initialCoords.h3X)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(now.h3Y - initialCoords.h3Y)).toBeLessThanOrEqual(0.5);
+        for (let i = 0; i < initialCoords.pills.length; i += 1) {
+          const a = initialCoords.pills[i];
+          const b = now.pills[i];
+          if (a !== undefined && b !== undefined) {
+            expect(Math.abs(b.x - a.x), `Profile 标签 ${String(i + 1)} 横向抖动`).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(b.w - a.w), `Profile 标签 ${String(i + 1)} 宽度抖动`).toBeLessThanOrEqual(0.5);
+          }
+        }
+      }
+      // 验证账户与分区专有结构化表单已生效
+      await profileStageNav.getByRole("button", { name: /账户与口令/u }).click();
+      await expect(page.getByTestId("profile-form").getByText("root 账户", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("profile-form").getByText("安装期主用户", { exact: true })).toBeVisible();
+      await profileStageNav.getByRole("button", { name: /分区方案/u }).click();
+      await page.getByTestId("profile-form").getByText("自定义", { exact: true }).click();
+      await expect(page.getByTestId("profile-form").getByRole("button", { name: "添加分区" })).toBeVisible();
+
+      const profilePreviewBtn = page.getByTestId("profile-preview-btn");
+      await profilePreviewBtn.click();
+      await expect(page.getByTestId("profile-preview-drawer")).toBeVisible();
+      await expect(page.getByTestId("preview-pane")).toContainText("context=dhcp");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("profile-preview-drawer")).toBeHidden();
+      await expect(profilePreviewBtn).toBeFocused();
+
+      // 2. BootNetworkPage
+      await page.goto("/boot-network");
+      await expect(page.getByTestId("bootnet-settings-card")).toBeVisible();
+      await expect(page.locator(".bootnet-layout")).toHaveCount(0);
+      const bootnetStrip = page.getByTestId("bootnet-health-strip");
+      await expect(bootnetStrip).toBeVisible();
+      await expect(bootnetStrip).not.toContainText(/dhcp_ignored=/u);
+      const bootnetBoxes = await page.evaluate(() => {
+        const strip = document.querySelector<HTMLElement>('[data-testid="bootnet-health-strip"]')?.getBoundingClientRect();
+        const settings = document.querySelector<HTMLElement>('[data-testid="bootnet-settings-card"]')?.getBoundingClientRect();
+        const rules = document.querySelector<HTMLElement>('[data-testid="bootnet-rules-card"]')?.getBoundingClientRect();
+        const main = document.querySelector<HTMLElement>(".app-main");
+        return { strip, settings, rules, overflowX: main === null ? 0 : main.scrollWidth - main.clientWidth };
+      });
+      expect(bootnetBoxes.overflowX).toBe(0);
+      if (bootnetBoxes.strip && bootnetBoxes.settings && bootnetBoxes.rules) {
+        expect(Math.abs(bootnetBoxes.strip.left - bootnetBoxes.settings.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(bootnetBoxes.strip.right - bootnetBoxes.settings.right)).toBeLessThanOrEqual(2);
+        expect(Math.abs(bootnetBoxes.settings.left - bootnetBoxes.rules.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(bootnetBoxes.settings.right - bootnetBoxes.rules.right)).toBeLessThanOrEqual(2);
+      }
+
+      // 3. BootMenuPage
+      await page.goto("/boot-menu");
+      await expect(page.getByTestId("bootmenu-entries-card")).toBeVisible();
+      await expect(page.locator(".editor-2col")).toHaveCount(0);
+      const menuBoxes = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('[data-testid="bootmenu-save-bar"]')?.getBoundingClientRect();
+        const access = document.querySelector<HTMLElement>('[data-testid="bootmenu-access-card"]')?.getBoundingClientRect();
+        const entries = document.querySelector<HTMLElement>('[data-testid="bootmenu-entries-card"]')?.getBoundingClientRect();
+        const main = document.querySelector<HTMLElement>(".app-main");
+        return { bar, access, entries, overflowX: main === null ? 0 : main.scrollWidth - main.clientWidth };
+      });
+      expect(menuBoxes.overflowX).toBe(0);
+      if (menuBoxes.bar && menuBoxes.access && menuBoxes.entries) {
+        expect(Math.abs(menuBoxes.bar.left - menuBoxes.access.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(menuBoxes.bar.right - menuBoxes.access.right)).toBeLessThanOrEqual(2);
+        expect(Math.abs(menuBoxes.access.left - menuBoxes.entries.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(menuBoxes.access.right - menuBoxes.entries.right)).toBeLessThanOrEqual(2);
+      }
+      const menuPreviewBtn = page.getByTestId("bootmenu-preview-btn");
+      await menuPreviewBtn.click();
+      const menuDrawer = page.getByTestId("bootmenu-preview-drawer");
+      await expect(menuDrawer).toBeVisible();
+      await expect(menuDrawer.getByLabel("menu.ipxe 预览")).toContainText("m-pve");
+      await page.keyboard.press("Escape");
+      await expect(menuDrawer).toBeHidden();
+      await expect(menuPreviewBtn).toBeFocused();
+
+      // 4. DataTable 无横向溢出时，操作列不附加不透明背景块
+      await page.goto("/nodes");
+      await expect(page.locator("tbody tr").first()).toBeVisible();
+      const tableCheck = await page.evaluate(() => {
+        const wrap = document.querySelector<HTMLElement>(".table-wrap");
+        const cell = document.querySelector<HTMLElement>(".ui-table tbody td.col-menu");
+        if (wrap === null || cell === null) return null;
+        return {
+          overflowAttr: wrap.dataset.overflowX ?? null,
+          scrollDelta: wrap.scrollWidth - wrap.clientWidth,
+          bg: getComputedStyle(cell).backgroundColor,
+        };
+      });
+      expect(tableCheck).not.toBeNull();
+      if (tableCheck !== null && tableCheck.scrollDelta <= 1) {
+        expect(tableCheck.overflowAttr).toBeNull();
+        expect(tableCheck.bg).toBe("rgba(0, 0, 0, 0)");
+      }
       expect(external).toHaveLength(0);
     });
 
@@ -402,26 +529,64 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
     const api = await mockApi(page);
     await page.goto("/init-plans/2");
-    const picks = page.locator(".module-pick");
-    await expect(picks).toHaveCount(20);
+    const stages = page.locator('[data-testid="plan-stage-nav"] .stage-tab');
+    await expect(stages).toHaveCount(5);
     const save = page.getByRole("button", { name: "保存计划", exact: true });
     const form = page.getByTestId("module-form");
     const origin = await save.boundingBox();
     expect(origin).not.toBeNull();
-    for (const pick of await picks.all()) {
-      await pick.click();
-      await expect(pick).toHaveAttribute("aria-current", "true");
-      const height = await form.evaluate((el) => el.getBoundingClientRect().height);
-      const toggle = form.locator(".module-detail-toggle .switch-row");
-      await toggle.click();
-      expect(Math.abs(await form.evaluate((el) => el.getBoundingClientRect().height) - height)).toBeLessThanOrEqual(1);
-      await toggle.click();
-      const box = await save.boundingBox();
-      if (!origin || !box) throw new Error("保存按钮不可见");
-      expect(Math.abs(box.x - origin.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(box.y - origin.y)).toBeLessThanOrEqual(2);
-      expect(await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    let visited = 0;
+    const readStageCoords = () =>
+      page.evaluate(() => {
+        const tabs = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="plan-stage-nav"] .stage-tab')).map((el) => {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.x, w: rect.width };
+        });
+        const h3 = document.querySelector<HTMLElement>('[data-testid="module-form"] .plan-module-head h3')?.getBoundingClientRect();
+        return { tabs, h3X: h3?.x ?? 0, h3Y: h3?.y ?? 0 };
+      });
+    const baseStageCoords = await readStageCoords();
+    for (const stage of await stages.all()) {
+      await stage.click();
+      const stageNow = await readStageCoords();
+      expect(Math.abs(stageNow.h3X - baseStageCoords.h3X)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(stageNow.h3Y - baseStageCoords.h3Y)).toBeLessThanOrEqual(0.5);
+      for (let i = 0; i < baseStageCoords.tabs.length; i += 1) {
+        const a = baseStageCoords.tabs[i];
+        const b = stageNow.tabs[i];
+        if (a !== undefined && b !== undefined) {
+          expect(Math.abs(b.x - a.x), `Plan 阶段标签 ${String(i + 1)} 横向抖动`).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(b.w - a.w), `Plan 阶段标签 ${String(i + 1)} 宽度抖动`).toBeLessThanOrEqual(0.5);
+        }
+      }
+      const picks = page.locator(".module-list .module-pick");
+      const basePills = await picks.evaluateAll((els) => els.map((el) => ({ x: el.getBoundingClientRect().x, w: el.getBoundingClientRect().width })));
+      for (const pick of await picks.all()) {
+        await pick.click();
+        await expect(pick).toHaveAttribute("aria-current", "true");
+        const nowPills = await picks.evaluateAll((els) => els.map((el) => ({ x: el.getBoundingClientRect().x, w: el.getBoundingClientRect().width })));
+        for (let i = 0; i < basePills.length; i += 1) {
+          const a = basePills[i];
+          const b = nowPills[i];
+          if (a !== undefined && b !== undefined) {
+            expect(Math.abs(b.x - a.x)).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(b.w - a.w)).toBeLessThanOrEqual(0.5);
+          }
+        }
+        visited += 1;
+        const height = await form.evaluate((el) => el.getBoundingClientRect().height);
+        const toggle = form.locator(".module-detail-toggle .switch-row");
+        await toggle.click();
+        expect(Math.abs(await form.evaluate((el) => el.getBoundingClientRect().height) - height)).toBeLessThanOrEqual(1);
+        await toggle.click();
+        const box = await save.boundingBox();
+        if (!origin || !box) throw new Error("保存按钮不可见");
+        expect(Math.abs(box.x - origin.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(box.y - origin.y)).toBeLessThanOrEqual(2);
+        expect(await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      }
     }
+    expect(visited).toBe(20);
     const preview = page.getByTestId("plan-preview-btn");
     await preview.click();
     await expect(page.getByRole("dialog").getByRole("tab")).toHaveCount(3);

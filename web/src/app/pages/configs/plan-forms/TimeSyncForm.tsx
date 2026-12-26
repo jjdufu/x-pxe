@@ -2,10 +2,11 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "../../../../components/ui/button";
-import { NumberField, Switch } from "../../../../components/ui/controls";
+import { NumberField } from "../../../../components/ui/controls";
 import { Segmented } from "../../../../components/ui/tabs";
 import { LinesInput, TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
+import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 interface TimesyncdState {
   servers: string[];
@@ -146,122 +147,136 @@ export function TimeSyncForm({
 
   return (
     <div className="page-stack" data-path="/modules/time_sync/settings/mode">
-      <Segmented
-        label="同步方式"
-        value={modeType}
-        onChange={handleModeSwitch}
-        options={[
-          { value: "timesyncd", label: enumLabel("timesyncd") },
-          { value: "chrony", label: enumLabel("chrony") },
-        ]}
-      />
-
-      {modeError !== undefined && (
-        <span className="ui-error-msg" role="alert">
-          {modeError}
-        </span>
-      )}
-
-      {modeType === "timesyncd" ? (
-        <div className="page-stack">
-          <LinesInput
-            label="NTP 服务器"
-            path="/modules/time_sync/settings/mode/servers"
-            mono
-            hint="每行一台服务器"
-            value={activeTimesyncd.servers}
-            onChange={(servers) => {
-              commitTimesyncd({ ...activeTimesyncd, servers });
-            }}
-            error={errors["/modules/time_sync/settings/mode/servers"]}
-          />
-          <div data-path="/modules/time_sync/settings/mode/ensure_installed">
-            <Switch
-              label="确保已安装"
-              checked={activeTimesyncd.ensure_installed}
-              onChange={(ensure_installed) => {
-                commitTimesyncd({ ...activeTimesyncd, ensure_installed });
-              }}
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="page-stack" data-path="/modules/time_sync/settings/mode/pools">
-          <div className="row-between">
-            <span className="card-label">NTP Pool</span>
+      <PlanSectionCard
+        title="时间同步服务"
+        actions={
+          modeType === "chrony" ? (
             <Button variant="outline" size="sm" onClick={addPool}>
               <Plus size={14} aria-hidden="true" />
               添加池
             </Button>
-          </div>
+          ) : undefined
+        }
+      >
+        <div className="page-stack">
+          <Segmented
+            label="同步方式"
+            value={modeType}
+            onChange={handleModeSwitch}
+            options={[
+              { value: "timesyncd", label: enumLabel("timesyncd") },
+              { value: "chrony", label: enumLabel("chrony") },
+            ]}
+          />
 
-          {poolsError !== undefined && (
+          {modeError !== undefined && (
             <span className="ui-error-msg" role="alert">
-              {poolsError}
+              {modeError}
             </span>
           )}
 
-          {activePools.length === 0 ? (
-            <p className="muted-text">暂无 NTP Pool</p>
+          {modeType === "timesyncd" ? (
+            <div className="plan-section-sep page-stack">
+              <LinesInput
+                label="NTP 服务器"
+                path="/modules/time_sync/settings/mode/servers"
+                mono
+                hint="每行一台服务器"
+                value={activeTimesyncd.servers}
+                onChange={(servers) => {
+                  commitTimesyncd({ ...activeTimesyncd, servers });
+                }}
+                error={errors["/modules/time_sync/settings/mode/servers"]}
+              />
+              <div className="plan-section-sep">
+                <SettingList>
+                  <SettingRow
+                    label="确保已安装"
+                    hint="未安装 systemd-timesyncd 时自动经 APT 安装"
+                    dataPath="/modules/time_sync/settings/mode/ensure_installed"
+                    checked={activeTimesyncd.ensure_installed}
+                    onChange={(ensure_installed) => {
+                      commitTimesyncd({ ...activeTimesyncd, ensure_installed });
+                    }}
+                  />
+                </SettingList>
+              </div>
+            </div>
           ) : (
-            <div className="page-stack">
-              {activePools.map((pool, index) => {
-                const basePath = `/modules/time_sync/settings/mode/pools/${String(index)}`;
-                return (
-                  <div key={`pool-${String(index)}`} className="subcard">
-                    <div className="row-between">
-                      <strong className="mono">{pool.host !== "" ? pool.host : `Pool ${String(index + 1)}`}</strong>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`移除池 ${String(index + 1)}`}
-                        onClick={() => {
-                          removePool(index);
-                        }}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                        移除
-                      </Button>
-                    </div>
-                    <div className="field-grid-3">
-                      <TextInput
-                        label="主机"
-                        path={`${basePath}/host`}
-                        placeholder="pool.ntp.org"
-                        value={pool.host}
-                        onChange={(host) => {
-                          updatePool(index, { host });
-                        }}
-                        error={errors[`${basePath}/host`]}
-                      />
-                      <div data-path={`${basePath}/maxsources`}>
-                        <NumberField
-                          label="最大源数量"
-                          min={1}
-                          max={8}
-                          value={pool.maxsources}
-                          onChange={(maxsources) => {
-                            updatePool(index, { maxsources: clampMaxSources(maxsources) });
-                          }}
-                        />
+            <div className="plan-section-sep page-stack" data-path="/modules/time_sync/settings/mode/pools">
+              {poolsError !== undefined && (
+                <span className="ui-error-msg" role="alert">
+                  {poolsError}
+                </span>
+              )}
+
+              {activePools.length === 0 ? (
+                <p className="muted-text">暂无 NTP Pool</p>
+              ) : (
+                <div className="page-stack">
+                  {activePools.map((pool, index) => {
+                    const basePath = `/modules/time_sync/settings/mode/pools/${String(index)}`;
+                    return (
+                      <div key={`pool-${String(index)}`} className="subcard">
+                        <div className="row-between">
+                          <strong className="mono">{pool.host !== "" ? pool.host : `Pool ${String(index + 1)}`}</strong>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`移除池 ${String(index + 1)}`}
+                            onClick={() => {
+                              removePool(index);
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                            移除
+                          </Button>
+                        </div>
+                        <div className="field-grid">
+                          <TextInput
+                            label="主机"
+                            path={`${basePath}/host`}
+                            placeholder="pool.ntp.org"
+                            value={pool.host}
+                            onChange={(host) => {
+                              updatePool(index, { host });
+                            }}
+                            error={errors[`${basePath}/host`]}
+                          />
+                          <div data-path={`${basePath}/maxsources`}>
+                            <NumberField
+                              label="最大源数量"
+                              min={1}
+                              max={8}
+                              value={pool.maxsources}
+                              onChange={(maxsources) => {
+                                updatePool(index, { maxsources: clampMaxSources(maxsources) });
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div className="plan-section-sep">
+                          <SettingList>
+                            <SettingRow
+                              label="快速同步（iburst）"
+                              hint="启动阶段发送短间隔探测包以加快初始校时"
+                              dataPath={`${basePath}/iburst`}
+                              checked={pool.iburst}
+                              onChange={(iburst) => {
+                                updatePool(index, { iburst });
+                              }}
+                            />
+                          </SettingList>
+                        </div>
                       </div>
-                      <div className="switch-field-align" data-path={`${basePath}/iburst`}>
-                        <Switch
-                          label="快速同步（iburst）"
-                          checked={pool.iburst}
-                          onChange={(iburst) => {
-                            updatePool(index, { iburst });
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
+      </PlanSectionCard>
     </div>
   );
 }

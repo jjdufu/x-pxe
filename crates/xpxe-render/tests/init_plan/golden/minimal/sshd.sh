@@ -14,7 +14,7 @@ GSSAPIAuthentication no
 UseDNS no
 Compression no
 TCPKeepAlive yes
-PasswordAuthentication no
+PasswordAuthentication yes
 Banner /etc/issue
 XPXE_EOF
 sed -i 's/^#\?X11Forwarding.*/X11Forwarding no/' /etc/ssh/sshd_config 2>/dev/null || true

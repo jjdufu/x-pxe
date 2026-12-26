@@ -226,7 +226,7 @@ const LEGACY_FILES: [(ModuleId, &str, &str); 13] = [
     ),
     (
         ModuleId::AptSources,
-        "cat > /etc/apt/sources.list.d/debian.sources << 'XPXE_EOF'",
+        "cat > /etc/apt/sources.list.d/xpxe-fallback.sources << 'XPXE_EOF'",
         "/etc/apt/sources.list.d/debian.sources",
     ),
 ];

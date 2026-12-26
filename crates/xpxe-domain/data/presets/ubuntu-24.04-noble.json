@@ -1,0 +1,100 @@
+{
+  "name": "ubuntu-24.04-noble",
+  "engine": "ubuntu_autoinstall",
+  "suite": "noble",
+  "kernel_package": "linux-generic",
+  "preinstall_packages": [
+    "openssh-server",
+    "curl",
+    "ca-certificates"
+  ],
+  "ubuntu": {
+    "iso_sha256": null,
+    "kernel_path": "/casper/vmlinuz",
+    "initrd_path": "/casper/initrd",
+    "offline_fallback": true,
+    "components": [
+      "main",
+      "restricted",
+      "universe",
+      "multiverse"
+    ]
+  },
+  "locale": "en_US.UTF-8",
+  "keymap": "us",
+  "timezone": "Asia/Shanghai",
+  "ntp": [],
+  "mirror": {
+    "scheme": "http",
+    "host_port": "archive.ubuntu.com",
+    "directory": "/ubuntu"
+  },
+  "security": {
+    "type": "disabled"
+  },
+  "suites": {
+    "updates": true,
+    "backports": false
+  },
+  "components": {
+    "items": [
+      "main"
+    ]
+  },
+  "extra_repos": [],
+  "accounts": {
+    "root": {
+      "type": "disabled"
+    },
+    "primary_user": {
+      "name": "ops",
+      "full_name": "Ubuntu Admin",
+      "hash": {
+        "secret_ref": "crypt_hash",
+        "fingerprint": "75a655bd",
+        "hash": "$6$xpxesaltxpxesalt$iFdzdNjxB/OBPF2XSlT.u.sRRMJraJo0vQhUZ5SC65wTzKtg3D9EK5pe8kURU4jdOBRVVOFFTXkn0lEjKv7Am."
+      },
+      "groups": [
+        "sudo"
+      ]
+    }
+  },
+  "tasks": {
+    "items": [
+      "ssh-server",
+      "standard"
+    ]
+  },
+  "pkgsel_upgrade": "none",
+  "disk": {
+    "include": [],
+    "size_gib": {
+      "min": 16
+    },
+    "exclude_models": [
+      "Virtual",
+      "iDRAC",
+      "iLO",
+      "AMI",
+      "Cypress",
+      "Linux File-Stor",
+      "RMM",
+      "Virtual CDROM",
+      "Virtual Floppy"
+    ],
+    "prefer": "unique"
+  },
+  "partitioning": {
+    "type": "atomic_lvm"
+  },
+  "console": {
+    "items": [
+      "ttyS0,115200n8",
+      "tty0"
+    ]
+  },
+  "firmware_cpio": false,
+  "debug": {
+    "type": "off"
+  }
+}

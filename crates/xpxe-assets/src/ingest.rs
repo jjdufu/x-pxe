@@ -475,14 +475,16 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// 签名无效、条目缺失或哈希不符时返回错误。
-    pub async fn firmware(self, source: Source<'_>, now: Timestamp) -> AssetsResult<VerifiedAsset> {
+    pub async fn firmware(
+        self,
+        source: Source<'_>,
+        suite: &str,
+        now: Timestamp,
+    ) -> AssetsResult<VerifiedAsset> {
         let kind = AssetKind::DebianFirmwareCpio;
+        let official = AssetKind::official_firmware_url(suite);
         let (raw_base, origin, asset_source) = match source {
-            Source::Official => (
-                kind.official_url().unwrap_or_default(),
-                Origin::Official,
-                AssetSource::Official,
-            ),
+            Source::Official => (official.as_str(), Origin::Official, AssetSource::Official),
             Source::Url(custom) => (custom, Origin::Url, AssetSource::Url),
         };
         let base = raw_base.trim_end_matches('/');
@@ -512,13 +514,13 @@ impl Ingest<'_> {
             .await?;
         Ok(VerifiedAsset {
             kind,
-            label: "Debian firmware.cpio.gz".to_owned(),
+            label: format!("Debian {suite} firmware.cpio.gz"),
             source: asset_source,
             source_url: Some(stored.meta.final_url),
             sha256: stored.meta.sha256,
             size: stored.meta.size,
             kernel_abi: None,
-            verify: json!({ "signer": signer, "etag": stored.meta.etag, "trust": "openpgp-detached" }),
+            verify: json!({ "signer": signer, "etag": stored.meta.etag, "suite": suite, "trust": "openpgp-detached" }),
         })
     }
 }

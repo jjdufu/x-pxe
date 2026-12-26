@@ -28,7 +28,9 @@ pub(crate) fn render_ipxe(request: &RenderRequest, cmdline: &str) -> Result<Stri
                 mac: request.node().mac().to_colon(),
                 session_short: request.session_short(),
                 cmdline,
-                firmware_cpio: request.profile().firmware_cpio(),
+                firmware_cpio: request.profile().engine()
+                    == xpxe_domain::ProfileEngine::DebianPreseed
+                    && request.profile().firmware_cpio(),
             },
         )
     } else {

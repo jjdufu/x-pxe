@@ -226,7 +226,83 @@ async fn run_one(app: &Arc<App>, key: ExtractKey) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// 补齐当前菜单需要的全部产物（已就绪或进行中的跳过）。
+/// 收集所有启用中的 Ubuntu Autoinstall Profile 所需的抽取键。
+fn ubuntu_profile_keys(app: &App) -> Vec<ExtractKey> {
+    let Ok(list) = app.store.configs().list(xpxe_domain::ConfigKind::Profile) else {
+        return Vec::new();
+    };
+    let mut keys = Vec::new();
+    for info in list {
+        let Ok((_ver, profile)) = app.store.configs().head::<xpxe_domain::Profile>(info.id) else {
+            continue;
+        };
+        if profile.engine() != xpxe_domain::ProfileEngine::UbuntuAutoinstall {
+            continue;
+        }
+        if let Some(opts) = profile.ubuntu()
+            && let Some(iso) = &opts.iso_sha256
+        {
+            let (kernel_key, initrd_key) =
+                ubuntu_keys(iso.as_str(), &opts.kernel_path, &opts.initrd_path);
+            keys.push(kernel_key);
+            keys.push(initrd_key);
+        }
+    }
+    keys
+}
+
+/// 构造 Ubuntu ISO 内核与 initrd 的抽取键。
+fn ubuntu_keys(iso: &str, kernel_path: &str, initrd_path: &str) -> (ExtractKey, ExtractKey) {
+    (
+        ExtractKey {
+            iso_sha256: iso.to_owned(),
+            kind: "kernel".to_owned(),
+            source_path: kernel_path.to_owned(),
+            embed_name: String::new(),
+        },
+        ExtractKey {
+            iso_sha256: iso.to_owned(),
+            kind: "initrd".to_owned(),
+            source_path: initrd_path.to_owned(),
+            embed_name: String::new(),
+        },
+    )
+}
+
+/// 确保 Ubuntu Autoinstall 所需的内核与 initrd 已抽取就绪（已缓存直接返回）。
+///
+/// # Errors
+///
+/// ISO 不可读、路径不存在或写盘失败时返回错误说明。
+pub(crate) async fn ensure_ubuntu_extracts(
+    app: &Arc<App>,
+    iso: &str,
+    kernel_path: &str,
+    initrd_path: &str,
+) -> Result<(ExtractRecord, ExtractRecord), String> {
+    let (k_key, i_key) = ubuntu_keys(iso, kernel_path, initrd_path);
+    let kernel =
+        if let Some(record) = ready(app, &k_key).map_err(|error| error.message().to_owned())? {
+            record
+        } else {
+            run_one(app, k_key.clone()).await?;
+            ready(app, &k_key)
+                .map_err(|error| error.message().to_owned())?
+                .ok_or_else(|| "内核抽取产物缺失".to_owned())?
+        };
+    let initrd =
+        if let Some(record) = ready(app, &i_key).map_err(|error| error.message().to_owned())? {
+            record
+        } else {
+            run_one(app, i_key.clone()).await?;
+            ready(app, &i_key)
+                .map_err(|error| error.message().to_owned())?
+                .ok_or_else(|| "initrd 抽取产物缺失".to_owned())?
+        };
+    Ok((kernel, initrd))
+}
+
+/// 补齐当前菜单与 Ubuntu Profile 需要的全部产物（已就绪或进行中的跳过）。
 pub(crate) async fn prepare(app: Arc<App>) {
     let menu = match super::current_menu(&app) {
         Ok(menu) => menu,
@@ -235,13 +311,14 @@ pub(crate) async fn prepare(app: Arc<App>) {
             return;
         }
     };
-    let keys: Vec<ExtractKey> = menu
+    let mut keys: Vec<ExtractKey> = menu
         .entries
         .iter()
         .filter(|entry| entry.enabled)
         .filter_map(keys_of)
         .flat_map(<[ExtractKey; 2]>::from)
         .collect();
+    keys.extend(ubuntu_profile_keys(&app));
     for key in keys {
         let name = job_key(&key);
         let live = app

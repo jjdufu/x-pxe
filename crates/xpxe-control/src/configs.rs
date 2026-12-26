@@ -25,7 +25,18 @@ use crate::{Failure, FieldIssue, Outcome};
 ///
 /// 结构不合法或校验失败时返回 422。
 pub(crate) fn parse_doc<T: ConfigDocument + DeserializeOwned>(document: Value) -> Outcome<T> {
-    let doc: T = serde_json::from_value(document).map_err(|error| {
+    let normalized = if T::KIND == ConfigKind::InitPlan {
+        TargetPlan::migrate_json(document).map_err(|error| {
+            Failure::invalid(vec![FieldIssue::new(
+                "/document",
+                "bad_document",
+                &error.to_string(),
+            )])
+        })?
+    } else {
+        document
+    };
+    let doc: T = serde_json::from_value(normalized).map_err(|error| {
         Failure::invalid(vec![FieldIssue::new(
             "/document",
             "bad_document",
@@ -171,12 +182,12 @@ fn check_iface(app: &App, kind: &str, document: &Value) -> Outcome<()> {
         .map_err(|errors| Failure::invalid(errors.iter().map(FieldIssue::from).collect()))
 }
 
-/// 引导相关配置变化后通知 bootnet；菜单变化后在后台补齐抽取产物。
+/// 引导相关配置变化后通知 bootnet；菜单或 Profile 变化后在后台补齐抽取产物。
 fn after_write(app: &Arc<App>, kind: &str) {
     if matches!(kind, "boot_network" | "dhcp_rules") {
         app.bump_directives();
     }
-    if kind == "boot_menu" {
+    if matches!(kind, "boot_menu" | "profile") {
         crate::manual::spawn_prepare(app);
     }
 }

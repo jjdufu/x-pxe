@@ -243,7 +243,7 @@ export function specOf(draft: SpecDraft): NodeSpec {
     hostname: draft.hostname.trim(),
     fqdn: null,
     mac: draft.mac.trim().toLowerCase(),
-    os_family: "debian13",
+    os_family: "auto",
     firmware: draft.firmware === "bios" ? "bios" : "uefi",
     channel: draft.channel === "redfish" ? { type: "redfish", bmc: draft.bmc.trim() } : { type: "lan" },
     network:

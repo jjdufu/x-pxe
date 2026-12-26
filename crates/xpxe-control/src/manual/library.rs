@@ -15,6 +15,28 @@ use crate::{Failure, Outcome, internal};
 /// 目录树最多返回的条目数。
 const TREE_LIMIT: usize = 20_000;
 
+/// 统计引用指定 ISO 的活跃 Ubuntu Profile 名称。
+fn profile_refs(app: &App, sha: &str) -> Vec<String> {
+    let Ok(list) = app.store.configs().list(xpxe_domain::ConfigKind::Profile) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for info in list {
+        let Ok((_ver, profile)) = app.store.configs().head::<xpxe_domain::Profile>(info.id) else {
+            continue;
+        };
+        if profile.engine() == xpxe_domain::ProfileEngine::UbuntuAutoinstall
+            && profile
+                .ubuntu()
+                .and_then(|opts| opts.iso_sha256.as_ref())
+                .is_some_and(|digest| digest.as_str() == sha)
+        {
+            out.push(format!("profile:{}", info.name));
+        }
+    }
+    out
+}
+
 /// `GET /isos`。
 ///
 /// # Errors
@@ -29,9 +51,9 @@ pub(crate) async fn list(
     for iso in app.store.isos().list()? {
         let sha = super::sha_param(&iso.sha256)?;
         let extracts = app.store.isos().extracts(&iso.sha256)?;
-        out.push(
-            json!({ "iso": iso, "referenced_by": menu.referencing(&sha), "extracts": extracts }),
-        );
+        let mut refs = menu.referencing(&sha);
+        refs.extend(profile_refs(&app, &iso.sha256));
+        out.push(json!({ "iso": iso, "referenced_by": refs, "extracts": extracts }));
     }
     Ok(Json(json!({
         "items": out,
@@ -98,7 +120,8 @@ pub(crate) async fn delete(
 ) -> Outcome<Json<Value>> {
     principal.require(Role::Admin)?;
     let sha = super::sha_param(&raw)?;
-    let referenced = super::current_menu(&app)?.referencing(&sha);
+    let mut referenced = super::current_menu(&app)?.referencing(&sha);
+    referenced.extend(profile_refs(&app, sha.as_str()));
     let removed = app.store.isos().delete(sha.as_str(), app.now())?;
     for extract in &removed {
         if app.store.isos().extract_by_sha(extract)?.is_none() {

@@ -11,6 +11,7 @@ import { Card, CardLabel } from "../../../components/ui/layout";
 import { Tabs } from "../../../components/ui/tabs";
 import { Menu, type MenuEntry } from "../../../components/ui/menu";
 import { HoverCard } from "../../../components/ui/overlay";
+import { Select } from "../../../components/ui/select";
 import { api } from "../../../lib/api";
 import { fmtBytes, fmtTime, shortSha } from "../../../lib/format";
 import type { AssetRecord, AssetsView } from "../../../lib/types";
@@ -109,6 +110,36 @@ function Sha({ value }: { value: string }) {
   );
 }
 
+function assetSuite(asset: AssetRecord): string | null {
+  const suite = asset.verify?.suite;
+  return typeof suite === "string" && suite.trim() !== "" ? suite.trim() : null;
+}
+
+function isAssetActive(view: AssetsView, asset: AssetRecord): boolean {
+  if (view.channels.channels[asset.kind]?.asset_id === asset.id) return true;
+  const suites = view.channels.suite_channels ?? {};
+  return Object.entries(suites).some(
+    ([key, entry]) => key.startsWith(`${asset.kind}:`) && entry?.asset_id === asset.id,
+  );
+}
+
+function activeSuitesForKind(view: AssetsView, kind: string): { suite: string; asset: AssetRecord }[] {
+  const out: { suite: string; asset: AssetRecord }[] = [];
+  const suites = view.channels.suite_channels ?? {};
+  for (const [key, entry] of Object.entries(suites)) {
+    const prefix = `${kind}:`;
+    if (!key.startsWith(prefix) || entry === undefined) continue;
+    const found = view.assets.find((item) => item.id === entry.asset_id);
+    if (found !== undefined) out.push({ suite: key.slice(prefix.length), asset: found });
+  }
+  if (out.length === 0) {
+    const legacy = view.channels.channels[kind];
+    const found = view.assets.find((item) => item.id === legacy?.asset_id);
+    if (found !== undefined) out.push({ suite: assetSuite(found) ?? "trixie", asset: found });
+  }
+  return out;
+}
+
 function versionLine(asset: AssetRecord): string {
   const version = asset.verify?.version;
   if (typeof version === "string" && version.trim() !== "") return version;
@@ -133,21 +164,36 @@ function KindCard({
   onPending: (pending: Pending) => void;
 }) {
   const { perform, busy } = useAction();
+  const isDebian = kind === "debian_netboot_amd64" || kind === "debian_firmware_cpio";
+  const activeSuites = isDebian ? activeSuitesForKind(view, kind) : [];
   const channel = view.channels.channels[kind];
   const active = view.assets.find((asset) => asset.id === channel?.asset_id);
   const candidates = view.assets.filter((asset) => asset.kind === kind);
-  const fetchOfficial = () => perform({ success: "已开始获取", failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body: { kind } }) });
+  const fetchOfficial = (suite?: string) =>
+    perform({
+      success: "已开始获取",
+      failure: "获取失败",
+      invalidate: [["assets"]],
+      run: () => api("/assets/fetch", { method: "POST", body: suite === undefined ? { kind } : { kind, suite } }),
+    });
   const isNetboot = kind === "debian_netboot_amd64";
   const entries: MenuEntry[] = isNetboot
     ? [
-        { kind: "item", value: "official", label: "从官方源获取", disabled: offline || !role.canOperate },
+        { kind: "item", value: "official:trixie", label: "官方源 · trixie", disabled: offline || !role.canOperate },
+        { kind: "item", value: "official:bookworm", label: "官方源 · bookworm", disabled: offline || !role.canOperate },
         { kind: "item", value: "mirror", label: "从镜像源获取", disabled: !role.canOperate },
       ]
-    : [
-        { kind: "item", value: "official", label: "从官方源获取", disabled: offline || !role.canOperate },
-        { kind: "item", value: "url", label: "从 URL 获取", disabled: !role.canOperate },
-        { kind: "item", value: "upload", label: "上传文件", disabled: kind.startsWith("debian") || !role.canOperate },
-      ];
+    : kind === "debian_firmware_cpio"
+      ? [
+          { kind: "item", value: "official:trixie", label: "官方源 · trixie", disabled: offline || !role.canOperate },
+          { kind: "item", value: "official:bookworm", label: "官方源 · bookworm", disabled: offline || !role.canOperate },
+          { kind: "item", value: "url", label: "从 URL 获取", disabled: !role.canOperate },
+        ]
+      : [
+          { kind: "item", value: "official", label: "从官方源获取", disabled: offline || !role.canOperate },
+          { kind: "item", value: "url", label: "从 URL 获取", disabled: !role.canOperate },
+          { kind: "item", value: "upload", label: "上传文件", disabled: !role.canOperate },
+        ];
   return (
     <Card className="asset-kind-card">
       <div>
@@ -156,7 +202,21 @@ function KindCard({
         </CardLabel>
         <div className="asset-kind-sub mono">{sub}</div>
       </div>
-      {active === undefined ? (
+      {isDebian ? (
+        activeSuites.length === 0 ? (
+          <div className="row-gap asset-kind-placeholder">
+            <Badge>未激活</Badge>
+          </div>
+        ) : (
+          <div className="row-gap">
+            {activeSuites.map((entry) => (
+              <Badge key={entry.suite} tone="success">
+                {entry.suite}
+              </Badge>
+            ))}
+          </div>
+        )
+      ) : active === undefined ? (
         <div className="row-gap asset-kind-placeholder">
           <Badge>未激活</Badge>
         </div>
@@ -180,6 +240,7 @@ function KindCard({
           entries={entries}
           onSelect={(value) => {
             if (value === "official") void fetchOfficial();
+            else if (value.startsWith("official:")) void fetchOfficial(value.slice("official:".length));
             else if (value === "mirror") onPending({ type: "mirror", kind });
             else onPending({ type: value === "url" ? "url" : "upload", kind });
           }}
@@ -271,19 +332,39 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
   const { perform, busy } = useAction();
   const [reason, setReason] = useState("");
   const [url, setUrl] = useState("");
+  const [suite, setSuite] = useState("trixie");
+  const [rollbackSuite, setRollbackSuite] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const close = () => {
     setReason("");
     setUrl("");
+    setSuite("trixie");
+    setRollbackSuite("");
     setFiles([]);
     onClose();
   };
   const done = (result: unknown) => {
     if (result !== undefined) close();
   };
-  const previous = (kind: string) => {
-    const current = view.channels.channels[kind]?.asset_id;
-    return view.assets.filter((asset) => asset.kind === kind && asset.id !== current && asset.stage !== "failed")[0];
+  const rollbackSuites =
+    pending?.type === "rollback" && (pending.kind === "debian_netboot_amd64" || pending.kind === "debian_firmware_cpio")
+      ? activeSuitesForKind(view, pending.kind)
+      : [];
+  const selectedRollbackSuite =
+    rollbackSuite !== "" ? rollbackSuite : (rollbackSuites[0]?.suite ?? "");
+  const previous = (kind: string, targetSuite?: string) => {
+    const suiteKey = targetSuite !== undefined && targetSuite !== "" ? `${kind}:${targetSuite}` : null;
+    const current =
+      suiteKey !== null
+        ? (view.channels.suite_channels?.[suiteKey]?.asset_id ?? (targetSuite === "trixie" ? view.channels.channels[kind]?.asset_id : undefined))
+        : view.channels.channels[kind]?.asset_id;
+    return view.assets.filter(
+      (asset) =>
+        asset.kind === kind &&
+        asset.id !== current &&
+        asset.stage !== "failed" &&
+        (targetSuite === undefined || targetSuite === "" || (assetSuite(asset) ?? "trixie") === targetSuite),
+    )[0];
   };
   return (
     <>
@@ -345,19 +426,41 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
         busy={busy}
         onConfirm={() => {
           if (pending?.type !== "rollback") return;
-          void perform({ success: "已回滚", failure: "回滚失败", invalidate: [["assets"]], run: () => api("/assets/rollback", { method: "POST", body: { kind: pending.kind } }) }).then(done);
+          const body =
+            selectedRollbackSuite !== "" ? { kind: pending.kind, suite: selectedRollbackSuite } : { kind: pending.kind };
+          void perform({ success: "已回滚", failure: "回滚失败", invalidate: [["assets"]], run: () => api("/assets/rollback", { method: "POST", body }) }).then(done);
         }}
       >
         {pending?.type === "rollback" && (
-          <dl className="kv">
-            <dt>当前</dt>
-            <dd className="mono">{shortSha(view.channels.channels[pending.kind]?.sha256 ?? "")}</dd>
-            <dt>回滚到</dt>
-            <dd className="mono">{(() => {
-              const target = previous(pending.kind);
-              return target === undefined ? "—" : `${versionLine(target)} · ${shortSha(target.sha256)}`;
-            })()}</dd>
-          </dl>
+          <div className="page-stack">
+            {rollbackSuites.length > 1 && (
+              <Select
+                label="发行套件"
+                value={selectedRollbackSuite}
+                onChange={setRollbackSuite}
+                options={rollbackSuites.map((item) => ({ value: item.suite, label: item.suite }))}
+              />
+            )}
+            <dl className="kv">
+              <dt>当前</dt>
+              <dd className="mono">
+                {shortSha(
+                  selectedRollbackSuite !== ""
+                    ? (view.channels.suite_channels?.[`${pending.kind}:${selectedRollbackSuite}`]?.sha256 ??
+                        view.channels.channels[pending.kind]?.sha256 ??
+                        "")
+                    : (view.channels.channels[pending.kind]?.sha256 ?? ""),
+                )}
+              </dd>
+              <dt>回滚到</dt>
+              <dd className="mono">
+                {(() => {
+                  const target = previous(pending.kind, selectedRollbackSuite);
+                  return target === undefined ? "—" : `${versionLine(target)} · ${shortSha(target.sha256)}`;
+                })()}
+              </dd>
+            </dl>
+          </div>
         )}
       </AlertDialog>
       <Dialog
@@ -376,7 +479,11 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
               disabled={busy || url.trim() === ""}
               onClick={() => {
                 if (pending?.type !== "url") return;
-                void perform({ success: "已获取", failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body: { kind: pending.kind, url: url.trim() } }) }).then(done);
+                const body =
+                  pending.kind === "debian_firmware_cpio"
+                    ? { kind: pending.kind, url: url.trim(), suite: suite.trim() || "trixie" }
+                    : { kind: pending.kind, url: url.trim() };
+                void perform({ success: "已获取", failure: "获取失败", invalidate: [["assets"]], run: () => api("/assets/fetch", { method: "POST", body }) }).then(done);
               }}
             >
               获取
@@ -384,15 +491,28 @@ function Dialogs({ pending, onClose, view }: { pending: Pending; onClose: () => 
           </>
         }
       >
-        <Field label="下载地址" hint="含协议与路径；离线模式支持内网地址" required>
-          <Input
-            value={url}
-            placeholder="mirror.internal/ipxe/ipxe.efi"
-            onChange={(event) => {
-              setUrl(event.target.value);
-            }}
-          />
-        </Field>
+        <div className="page-stack">
+          <Field label="下载地址" hint="含协议与路径；离线模式支持内网地址" required>
+            <Input
+              value={url}
+              placeholder="mirror.internal/ipxe/ipxe.efi"
+              onChange={(event) => {
+                setUrl(event.target.value);
+              }}
+            />
+          </Field>
+          {pending?.type === "url" && pending.kind === "debian_firmware_cpio" && (
+            <Field label="发行版套件" hint="默认 trixie">
+              <Input
+                value={suite}
+                placeholder="trixie"
+                onChange={(event) => {
+                  setSuite(event.target.value);
+                }}
+              />
+            </Field>
+          )}
+        </div>
       </Dialog>
       {pending?.type === "mirror" && <MirrorFetchDialog kind={pending.kind} onClose={close} />}
       <Dialog
@@ -508,16 +628,18 @@ function NetbootAssets() {
                   {
                     id: "stage",
                     header: "阶段",
-                    width: "88px",
+                    width: "108px",
                     cell: (row) => {
-                      const live = view.channels.channels[row.kind]?.asset_id === row.id;
-                      return <Badge tone={live ? "success" : (STAGE_TONE[row.stage] ?? "neutral")}>{live ? "已激活" : (STAGE_LABEL[row.stage] ?? row.stage)}</Badge>;
+                      const live = isAssetActive(view, row);
+                      const suite = assetSuite(row);
+                      const label = live ? (suite !== null ? `已激活 · ${suite}` : "已激活") : (STAGE_LABEL[row.stage] ?? row.stage);
+                      return <Badge tone={live ? "success" : (STAGE_TONE[row.stage] ?? "neutral")}>{label}</Badge>;
                     },
                   },
                   { id: "at", header: "时间", width: "168px", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
                 ]}
                 rowMenu={(row) => {
-                  const live = view.channels.channels[row.kind]?.asset_id === row.id;
+                  const live = isAssetActive(view, row);
                   return [
                     { kind: "item", value: "verify", label: "重新校验", disabled: !role.canOperate },
                     { kind: "item", value: "activate", label: "激活", disabled: live || !role.isAdmin },

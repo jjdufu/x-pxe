@@ -1,0 +1,75 @@
+{
+  "name": "common-ops",
+  "modules": {
+    "apt_sources": {
+      "settings": {
+        "fallback": {
+          "type": "official",
+          "suite": null,
+          "updates": true,
+          "backports": true,
+          "security": true,
+          "components": []
+        }
+      }
+    },
+    "packages": {
+      "settings": {
+        "items": [
+          "sudo",
+          "vim",
+          "git",
+          "curl",
+          "wget",
+          "rsync",
+          "jq",
+          "tree",
+          "tmux",
+          "btop",
+          "bash-completion",
+          "man-db",
+          "cron",
+          "unzip",
+          "zip",
+          "xz-utils",
+          "psmisc",
+          "ncdu",
+          "iputils-ping",
+          "dnsutils",
+          "net-tools",
+          "socat",
+          "sysstat",
+          "iotop",
+          "strace",
+          "parted",
+          "gnupg",
+          "ca-certificates"
+        ],
+        "install_recommends": true,
+        "zram_tools": false
+      }
+    },
+    "time_sync": {
+      "settings": {
+        "mode": {
+          "type": "timesyncd",
+          "servers": [
+            "ntp.aliyun.com"
+          ],
+          "ensure_installed": true
+        }
+      }
+    },
+    "sshd": {
+      "settings": {
+        "password_authentication": true
+      }
+    },
+    "custom_snippet": {
+      "enabled": false
+    }
+  },
+  "finalize": {
+    "reboot": false
+  }
+}

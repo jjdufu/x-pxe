@@ -26,28 +26,37 @@ async fn document(harness: &Harness, login: &Login, kind: &str, id: i64) -> Outc
 /// 断言失败时返回错误。
 async fn catalogs(harness: &Harness, login: &Login) -> Outcome {
     let presets = harness.ok("GET", "/api/v1/presets", login, None).await?;
-    ensure(
-        presets.pointer("/profile/nexus-lvm/ntp").is_some(),
-        "预设含 nexus-lvm",
-    )?;
-    ensure(
-        presets.pointer("/init_plan/deb13-init-scripts").is_some(),
-        "预设含 deb13-init-scripts",
-    )?;
+    for name in [
+        "debian-13-trixie",
+        "debian-12-bookworm",
+        "ubuntu-26.04-resolute",
+        "ubuntu-24.04-noble",
+    ] {
+        ensure(
+            presets.pointer(&format!("/profile/{name}")).is_some(),
+            &format!("预设含 {name}"),
+        )?;
+    }
+    for name in ["common-ops", "airgapped-ops", "minimal"] {
+        ensure(
+            presets.pointer(&format!("/init_plan/{name}")).is_some(),
+            &format!("预设含 {name}"),
+        )?;
+    }
     let modules = harness
         .ok("GET", "/api/v1/init-modules", login, None)
         .await?;
-    let docs = modules
+    let base_ops = modules
         .get("package_groups")
         .and_then(Value::as_array)
         .and_then(|groups| {
             groups
                 .iter()
-                .find(|group| group.get("id") == Some(&json!("docs_fonts")))
+                .find(|group| group.get("id") == Some(&json!("base_ops")))
         })
         .and_then(|group| group.get("count"))
         .cloned();
-    ensure_eq(&docs, &Some(json!(6_u64)), "docs_fonts 6 个包")?;
+    ensure_eq(&base_ops, &Some(json!(20_u64)), "base_ops 20 个包")?;
     ensure(
         modules
             .get("modules")
@@ -55,6 +64,37 @@ async fn catalogs(harness: &Harness, login: &Login) -> Outcome {
             .is_some_and(|list| list.len() > 10),
         "模块目录",
     )?;
+    // Ubuntu Autoinstall 草稿预览
+    if let Some(ubuntu) = presets.pointer("/profile/ubuntu-24.04-noble") {
+        ubuntu_preview(harness, login, ubuntu).await?;
+    }
+    Ok(())
+}
+
+/// 验证 Ubuntu Autoinstall 草稿预览产物齐全。
+///
+/// # Errors
+///
+/// 预览失败或缺少关键产物时返回错误。
+async fn ubuntu_preview(harness: &Harness, login: &Login, doc: &Value) -> Outcome {
+    let preview = harness
+        .ok(
+            "POST",
+            "/api/v1/configs/profile/preview",
+            login,
+            Some(&json!({ "document": doc })),
+        )
+        .await?;
+    ensure_eq(&preview.get("ok"), &Some(&json!(true)), "Ubuntu 预览成功")?;
+    let text = preview.to_string();
+    for name in [
+        "autoinstall/user-data",
+        "autoinstall/meta-data",
+        "ubuntu-early.sh",
+        "late.sh",
+    ] {
+        ensure(text.contains(name), &format!("Ubuntu 预览含 {name}"))?;
+    }
     Ok(())
 }
 
@@ -119,7 +159,7 @@ async fn profile_preview(harness: &Harness, login: &Login, ids: Ids) -> Outcome 
     Ok(())
 }
 
-/// 初始化计划预览：关闭 `docs_fonts` 后包数量减少 6。
+/// 初始化计划预览：扁平包清单与旧 `v1` `groups` 自动迁移。
 ///
 /// # Errors
 ///
@@ -145,7 +185,7 @@ async fn plan_preview(harness: &Harness, login: &Login, ids: Ids) -> Outcome {
     if let Some(modules) = doc.get_mut("modules").and_then(Value::as_object_mut) {
         let _old = modules.insert(
             "packages".to_owned(),
-            json!({ "settings": { "groups": { "docs_fonts": false } } }),
+            json!({ "settings": { "items": ["sudo", "curl"], "install_recommends": true, "zram_tools": false } }),
         );
     }
     let after = harness
@@ -156,10 +196,24 @@ async fn plan_preview(harness: &Harness, login: &Login, ids: Ids) -> Outcome {
             Some(&json!({ "document": doc })),
         )
         .await?;
-    ensure_eq(
-        &count(&after),
-        &count(&before).map(|total| total.saturating_sub(6)),
-        "包数量 −6",
+    ensure_eq(&count(&after), &Some(2_u64), "扁平包数量 = 2")?;
+    if let Some(modules) = doc.get_mut("modules").and_then(Value::as_object_mut) {
+        let _old = modules.insert(
+            "packages".to_owned(),
+            json!({ "settings": { "groups": { "base_ops": true, "net_diag": false, "perf": false, "storage": false, "build": false, "security": false, "headless": false, "docs_fonts": false } } }),
+        );
+    }
+    let migrated = harness
+        .ok(
+            "POST",
+            "/api/v1/configs/init_plan/preview",
+            login,
+            Some(&json!({ "document": doc })),
+        )
+        .await?;
+    ensure(
+        count(&migrated).is_some_and(|total| total > 0),
+        "v1 groups 自动迁移预览",
     )?;
     Ok(())
 }

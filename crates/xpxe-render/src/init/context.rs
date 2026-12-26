@@ -3,9 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use xpxe_domain::init::{
-    LimitValue, ModuleId, PackageCatalog, PlainPath, TargetPlan, TimeSyncMode, UserPassword,
-};
+use xpxe_domain::init::{LimitValue, ModuleId, PlainPath, TargetPlan, TimeSyncMode, UserPassword};
 use xpxe_domain::{Locale, Profile};
 
 use super::files::{
@@ -71,14 +69,12 @@ pub(super) fn build(
 ///
 /// # Errors
 ///
-/// 分组数据损坏时返回错误。
+/// 内置包名常量无效时返回错误。
 fn packages(plan: &TargetPlan) -> Result<Value, RenderError> {
     let pkgs = &plan.modules.packages.settings;
-    let catalog = PackageCatalog::builtin()
-        .map_err(|error| RenderError::new("package_catalog", error.to_string()))?;
     let list = pkgs
-        .resolve(&catalog)
-        .map_err(|error| RenderError::new("package_catalog", error.to_string()))?;
+        .resolve()
+        .map_err(|error| RenderError::new("package_name", error.to_string()))?;
     Ok(json!({ "packages": list, "recommends": pkgs.install_recommends.is_on() }))
 }
 

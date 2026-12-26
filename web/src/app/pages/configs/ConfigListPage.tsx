@@ -1,6 +1,6 @@
-// 装机配置与初始化计划列表（step-12 §3.4/3.5）：DataTable + 从预设或空白新建。
+// 装机配置与系统优化列表：DataTable + 从预设/空白新建 + 导入/导出/克隆。
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../../../components/ui/button";
@@ -13,6 +13,8 @@ import { fmtTime } from "../../../lib/format";
 import type { ConfigHead, ConfigObject, InitModules } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
 import { archiveConfig, useAction, useConfigs, useHistory, useNodes, usePresets, useRole } from "../../data";
+import { PLAN_PRESET_META, PROFILE_PRESET_META } from "./config-transfer";
+import { ExportConfigDialog, ImportConfigDialog } from "./ConfigTransferDialogs";
 
 interface ListSpec {
   kind: "profile" | "init_plan";
@@ -24,11 +26,20 @@ interface ListSpec {
 }
 
 interface Row extends ConfigObject {
+  system: string;
   summary: string;
   detail: string;
   refs: number;
   author: string;
   updated: number | null;
+  doc: Record<string, unknown> | undefined;
+}
+
+function summarizeSystem(doc: Record<string, unknown> | undefined): string {
+  if (doc === undefined) return "—";
+  const engine = doc.engine === "ubuntu_autoinstall" ? "Ubuntu" : "Debian";
+  const suite = typeof doc.suite === "string" && doc.suite !== "" ? doc.suite : "trixie";
+  return `${engine} · ${suite}`;
 }
 
 function summarize(kind: string, doc: Record<string, unknown> | undefined, catalog: InitModules | undefined): [string, string] {
@@ -50,6 +61,7 @@ function summarize(kind: string, doc: Record<string, unknown> | undefined, catal
 function CreateDialog({ spec, open, onOpenChange }: { spec: ListSpec; open: boolean; onOpenChange: (open: boolean) => void }) {
   const presets = usePresets();
   const names = Object.keys((spec.kind === "profile" ? presets.data?.profile : presets.data?.init_plan) ?? {});
+  const presetMeta = spec.kind === "profile" ? PROFILE_PRESET_META : PLAN_PRESET_META;
   const [source, setSource] = useState("");
   const [name, setName] = useState("");
   const { perform, busy } = useAction();
@@ -109,10 +121,17 @@ function CreateDialog({ spec, open, onOpenChange }: { spec: ListSpec; open: bool
         </Field>
         <RadioCards
           label="来源"
-          columns={3}
+          columns={2}
           value={chosen}
           onChange={setSource}
-          options={[...names.map((item) => ({ value: item, title: item, sub: "内置预设" })), { value: "blank", title: "空白", sub: "最小可用模板" }]}
+          options={[
+            ...names.map((item) => ({
+              value: item,
+              title: presetMeta[item]?.title ?? item,
+              sub: presetMeta[item]?.sub ?? "内置预设",
+            })),
+            { value: "blank", title: "空白", sub: "最小可用模板" },
+          ]}
         />
       </div>
     </Dialog>
@@ -127,6 +146,10 @@ export function ConfigListPage(spec: ListSpec) {
   const { perform, busy } = useAction();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState<Row | null>(null);
+  const [cloning, setCloning] = useState<Row | null>(null);
+  const [cloneName, setCloneName] = useState("");
   const [archiving, setArchiving] = useState<Row | null>(null);
   const initModules = useQuery({
     queryKey: ["init-modules"],
@@ -142,17 +165,19 @@ export function ConfigListPage(spec: ListSpec) {
   });
   const rowsOf = (items: ConfigObject[]): Row[] =>
     items.map((item, index) => {
-      const [summary, detail] = summarize(spec.kind, heads[index]?.data?.document, initModules.data);
+      const doc = heads[index]?.data?.document;
+      const [summary, detail] = summarize(spec.kind, doc, initModules.data);
       const last = (history.data ?? []).find((entry) => entry.kind === spec.kind && entry.object_id === item.id && entry.version === item.head_version);
       const refs = (nodes.data ?? []).filter((node) => (spec.kind === "profile" ? node.profile_id : node.init_plan_id) === item.id).length;
-      return { ...item, summary, detail, refs, author: last?.author ?? "—", updated: last?.created_at ?? null };
+      return { ...item, system: summarizeSystem(doc), summary, detail, refs, author: last?.author ?? "—", updated: last?.created_at ?? null, doc };
     });
   const columns: Column<Row>[] =
     spec.kind === "profile"
       ? [
           { id: "name", header: "名称", cell: (row) => <span className="config-name" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
+          { id: "system", header: "系统", cell: (row) => <span className="mono">{row.system}</span>, width: "164px" },
           { id: "summary", header: "镜像源", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
-          { id: "detail", header: "分区方案", cell: (row) => row.detail },
+          { id: "detail", header: "分区方案", cell: (row) => row.detail, width: "108px" },
           { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
           { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true, width: "80px" },
           { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
@@ -166,22 +191,35 @@ export function ConfigListPage(spec: ListSpec) {
           { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
           { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },
         ];
-  const newButton = (
-    <Button
-      size="sm"
-      variant="primary"
-      disabled={!canOperate}
-      onClick={() => {
-        setCreating(true);
-      }}
-    >
-      <Plus size={14} aria-hidden="true" />
-      新建{spec.title}
-    </Button>
+  const headerActions = (
+    <div className="inline-actions">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!canOperate}
+        onClick={() => {
+          setImporting(true);
+        }}
+      >
+        <Upload size={14} aria-hidden="true" />
+        导入
+      </Button>
+      <Button
+        size="sm"
+        variant="primary"
+        disabled={!canOperate}
+        onClick={() => {
+          setCreating(true);
+        }}
+      >
+        <Plus size={14} aria-hidden="true" />
+        新建{spec.title}
+      </Button>
+    </div>
   );
   return (
     <>
-      <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "可从内置预设或空白模板新建", ...(canOperate ? { action: newButton } : {}) }}>
+      <AsyncView query={query} isEmpty={(items) => items.length === 0} empty={{ title: spec.emptyTitle, description: "可从内置预设、导入 JSON 或空白模板新建", ...(canOperate ? { action: headerActions } : {}) }}>
         {(items) => (
           <DataTable
             id={`configs-${spec.kind}`}
@@ -190,15 +228,21 @@ export function ConfigListPage(spec: ListSpec) {
             rowKey={(row) => String(row.id)}
             columns={columns}
             searchLabel={spec.kind === "profile" ? "搜索配置名称" : "搜索计划名称"}
-            searchText={(row) => `${row.name} ${row.summary}`}
-            primaryAction={newButton}
+            searchText={(row) => `${row.name} ${row.system} ${row.summary}`}
+            primaryAction={headerActions}
             rowMenu={(row) => [
               { kind: "item", value: "edit", label: "编辑" },
+              { kind: "item", value: "clone", label: "克隆", disabled: !canOperate || row.doc === undefined },
+              { kind: "item", value: "export", label: "导出", disabled: row.doc === undefined },
               { kind: "divider", value: "d1" },
               { kind: "item", value: "archive", label: "归档", danger: true, disabled: !canOperate || row.refs > 0 },
             ]}
             onRowMenu={(row, value) => {
               if (value === "edit") void navigate(`${spec.route}/${String(row.id)}`);
+              else if (value === "clone" && canOperate && row.doc !== undefined) {
+                setCloning(row);
+                setCloneName(`${row.name}-copy`);
+              } else if (value === "export" && row.doc !== undefined) setExporting(row);
               else if (value === "archive" && canOperate && row.refs === 0) setArchiving(row);
             }}
             onRowActivate={(row) => {
@@ -208,6 +252,88 @@ export function ConfigListPage(spec: ListSpec) {
         )}
       </AsyncView>
       <CreateDialog spec={spec} open={creating} onOpenChange={setCreating} />
+      <ImportConfigDialog
+        open={importing}
+        onOpenChange={setImporting}
+        kind={spec.kind}
+        mode="create"
+        onApply={async (targetName, document) => {
+          const created = await perform({
+            success: "已导入",
+            failure: "导入失败",
+            invalidate: [["configs", spec.kind], ["history"]],
+            run: () => api<{ object_id: number }>(`/configs/${spec.kind}`, { method: "POST", body: { name: targetName, document } }),
+          });
+          if (created !== undefined) {
+            void navigate(`${spec.route}/${String(created.object_id)}`);
+            return true;
+          }
+          return false;
+        }}
+      />
+      <ExportConfigDialog
+        open={exporting !== null}
+        onOpenChange={(open) => {
+          if (!open) setExporting(null);
+        }}
+        kind={spec.kind}
+        name={exporting?.name ?? ""}
+        document={exporting?.doc ?? null}
+      />
+      <Dialog
+        open={cloning !== null}
+        onOpenChange={(open) => {
+          if (!open) setCloning(null);
+        }}
+        title="克隆配置"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCloning(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || cloneName.trim() === "" || cloning?.doc === undefined}
+              onClick={() => {
+                if (cloning?.doc === undefined) return;
+                const nextName = cloneName.trim();
+                void perform({
+                  success: "已克隆",
+                  failure: "克隆失败",
+                  invalidate: [["configs", spec.kind], ["history"]],
+                  run: () =>
+                    api<{ object_id: number }>(`/configs/${spec.kind}`, {
+                      method: "POST",
+                      body: { name: nextName, document: { ...cloning.doc, name: nextName } },
+                    }),
+                }).then((created) => {
+                  if (created !== undefined) {
+                    setCloning(null);
+                    void navigate(`${spec.route}/${String(created.object_id)}`);
+                  }
+                });
+              }}
+            >
+              克隆
+            </Button>
+          </>
+        }
+      >
+        <Field label="新名称" required>
+          <Input
+            value={cloneName}
+            onChange={(event) => {
+              setCloneName(event.target.value);
+            }}
+          />
+        </Field>
+      </Dialog>
       <AlertDialog
         open={archiving !== null}
         onOpenChange={(open) => {

@@ -1,11 +1,13 @@
 //! arm 前置检查（Step 10 §3.1）：任一失败返回 `ARM_PRECHECK_FAILED` 与字段级错误。
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use xpxe_assets::{AlignmentReport, AssetChannels, AssetKind, Catalog, Ingest, Mirror};
 use xpxe_domain::init::TargetPlan;
 use xpxe_domain::{
-    BootChannel, BootNetwork, DhcpRules, FirmwareSet, Health, Profile, Sha256Hex, UefiFirmware,
+    BootChannel, BootNetwork, DhcpRules, FirmwareSet, Health, Profile, ProfileEngine, Sha256Hex,
+    UefiFirmware,
 };
 use xpxe_store::{AssetRecord, NodeRow, VersionRef};
 
@@ -19,6 +21,27 @@ use crate::{Failure, FieldIssue, Outcome, internal};
 const ALIGNMENT_TTL: u64 = 24 * 3600;
 /// bootnet 心跳最长间隔。
 const HEARTBEAT_MAX_AGE: u64 = 30;
+
+/// 通过检查后的引导介质。
+#[derive(Debug, Clone)]
+pub(crate) enum CheckedMedia {
+    /// Debian netboot 与可选固件 cpio。
+    Debian {
+        /// netboot 资产。
+        netboot: Box<AssetRecord>,
+        /// 固件 cpio 资产。
+        firmware_cpio: Option<Box<AssetRecord>>,
+    },
+    /// Ubuntu Live Server ISO 与抽取后的内核/initrd 摘要。
+    Ubuntu {
+        /// ISO 摘要。
+        iso_sha256: String,
+        /// 内核抽取产物摘要。
+        kernel_sha256: String,
+        /// initrd 抽取产物摘要。
+        initrd_sha256: String,
+    },
+}
 
 /// 通过检查后的全部输入。
 #[derive(Debug, Clone)]
@@ -35,16 +58,43 @@ pub(crate) struct Checked {
     pub(crate) channels: Option<VersionRef>,
     /// iPXE 固件。
     pub(crate) firmware: FirmwareSet,
-    /// netboot 资产。
-    pub(crate) netboot: AssetRecord,
-    /// 固件 cpio 资产。
-    pub(crate) firmware_cpio: Option<AssetRecord>,
+    /// 引导介质。
+    pub(crate) media: CheckedMedia,
     /// agent 二进制 SHA-256。
     pub(crate) agent_sha256: String,
 }
 
 /// 收集到的问题。
 type Issues = Vec<FieldIssue>;
+
+/// 某种类的按套件激活资产。
+fn active_for_suite(
+    app: &App,
+    channels: &AssetChannels,
+    kind: AssetKind,
+    suite: &str,
+    issues: &mut Issues,
+) -> Option<AssetRecord> {
+    let Some(entry) = channels.get_for_suite(kind, suite) else {
+        issues.push(FieldIssue::new(
+            &format!("/assets/{kind}"),
+            "NOT_ACTIVE",
+            &format!("{kind}（套件 {suite}）尚未激活"),
+        ));
+        return None;
+    };
+    match app.store.assets().get(entry.asset_id) {
+        Ok(record) => Some(record),
+        Err(error) => {
+            issues.push(FieldIssue::new(
+                &format!("/assets/{kind}"),
+                "MISSING",
+                &error.to_string(),
+            ));
+            None
+        }
+    }
+}
 
 /// 某种类的激活资产。
 fn active(
@@ -137,7 +187,8 @@ async fn alignment(app: &App, netboot: &AssetRecord, profile: &Profile, issues: 
     };
     let url = mirror_url(profile);
     let now = app.now();
-    let key = (netboot.id, url.clone());
+    let suite = profile.suite().as_str();
+    let key = (netboot.id, format!("{url}#{suite}"));
     let cached = app.volatile().alignment.get(&key).cloned();
     let fresh = cached
         .filter(|report| now.unix_seconds().saturating_sub(report.checked_at) < ALIGNMENT_TTL);
@@ -151,7 +202,7 @@ async fn alignment(app: &App, netboot: &AssetRecord, profile: &Profile, issues: 
         };
         let mirror = Mirror {
             url: &url,
-            suite: "trixie",
+            suite,
             signed: true,
         };
         match tokio::time::timeout(Duration::from_secs(60), ingest.alignment(mirror, &abi, now))
@@ -278,12 +329,94 @@ fn configs(app: &App, doc: &NodeDoc, issues: &mut Issues) -> Option<Pair> {
     }
 }
 
+/// 解析 Ubuntu 引导介质并确保内核/initrd 已抽取。
+async fn check_ubuntu_media(
+    app: &Arc<App>,
+    profile: &Profile,
+    issues: &mut Issues,
+) -> Option<CheckedMedia> {
+    let Some(opts) = profile.ubuntu() else {
+        issues.push(FieldIssue::new(
+            "/ubuntu/iso_sha256",
+            "ISO_REQUIRED",
+            "未指定 Ubuntu Live Server ISO",
+        ));
+        return None;
+    };
+    let Some(iso) = &opts.iso_sha256 else {
+        issues.push(FieldIssue::new(
+            "/ubuntu/iso_sha256",
+            "ISO_REQUIRED",
+            "未指定 Ubuntu Live Server ISO",
+        ));
+        return None;
+    };
+    let alive = app.store.isos().live(iso.as_str()).ok().flatten().is_some();
+    if !alive {
+        issues.push(FieldIssue::new(
+            "/ubuntu/iso_sha256",
+            "ISO_MISSING",
+            "关联的 ISO 不存在或已删除",
+        ));
+        return None;
+    }
+    match crate::manual::ensure_ubuntu_extracts(
+        app,
+        iso.as_str(),
+        &opts.kernel_path,
+        &opts.initrd_path,
+    )
+    .await
+    {
+        Ok((kernel, initrd)) => Some(CheckedMedia::Ubuntu {
+            iso_sha256: iso.as_str().to_owned(),
+            kernel_sha256: kernel.sha256,
+            initrd_sha256: initrd.sha256,
+        }),
+        Err(error) => {
+            issues.push(FieldIssue::new(
+                "/ubuntu",
+                "EXTRACT_FAILED",
+                &format!("ISO 抽取失败：{error}"),
+            ));
+            None
+        }
+    }
+}
+
+/// 解析节点装机引擎对应的引导介质。
+async fn resolve_media(
+    app: &Arc<App>,
+    channels: &AssetChannels,
+    profile: &Profile,
+    issues: &mut Issues,
+) -> Option<CheckedMedia> {
+    if profile.engine() == ProfileEngine::UbuntuAutoinstall {
+        return check_ubuntu_media(app, profile, issues).await;
+    }
+    let suite = profile.suite().as_str();
+    let netboot_found =
+        active_for_suite(app, channels, AssetKind::DebianNetbootAmd64, suite, issues);
+    let firmware_cpio = if profile.firmware_cpio() {
+        active_for_suite(app, channels, AssetKind::DebianFirmwareCpio, suite, issues).map(Box::new)
+    } else {
+        None
+    };
+    if let Some(asset) = netboot_found.as_ref() {
+        alignment(app, asset, profile, issues).await;
+    }
+    netboot_found.map(|netboot| CheckedMedia::Debian {
+        netboot: Box::new(netboot),
+        firmware_cpio,
+    })
+}
+
 /// 执行全部检查。
 ///
 /// # Errors
 ///
 /// 任一检查失败时返回 422 `ARM_PRECHECK_FAILED`。
-pub(crate) async fn run(app: &App, node_id: i64) -> Outcome<Checked> {
+pub(crate) async fn run(app: &Arc<App>, node_id: i64) -> Outcome<Checked> {
     let (row, doc) = load(&app.store, node_id)?;
     let mut issues = Vec::new();
     let pair = configs(app, &doc, &mut issues);
@@ -292,34 +425,24 @@ pub(crate) async fn run(app: &App, node_id: i64) -> Outcome<Checked> {
         .map_err(internal)?;
     let lan = matches!(doc.spec.channel(), BootChannel::Lan);
     let firmware_found = firmware_set(app, &channels, lan, &mut issues);
-    let netboot_found = active(app, &channels, AssetKind::DebianNetbootAmd64, &mut issues);
-    let wants_cpio = pair
-        .as_ref()
-        .is_some_and(|((_, profile), _)| profile.firmware_cpio());
-    let firmware_cpio = if wants_cpio {
-        active(app, &channels, AssetKind::DebianFirmwareCpio, &mut issues)
+    let media_found = if let Some(((_, profile), _)) = pair.as_ref() {
+        resolve_media(app, &channels, profile, &mut issues).await
     } else {
         None
     };
-    if let (Some(asset), Some(((_, profile), _))) = (netboot_found.as_ref(), pair.as_ref()) {
-        alignment(app, asset, profile, &mut issues).await;
-    }
     channel_mode(app, &doc, &mut issues)?;
     let agent_sha256 = agent_digest(app, &mut issues);
-    match (pair, firmware_found, netboot_found) {
-        (Some((profile, plan)), Some(firmware), Some(netboot)) if issues.is_empty() => {
-            Ok(Checked {
-                row,
-                doc,
-                profile,
-                plan,
-                channels: channels_ref,
-                firmware,
-                netboot,
-                firmware_cpio,
-                agent_sha256,
-            })
-        }
+    match (pair, firmware_found, media_found) {
+        (Some((profile, plan)), Some(firmware), Some(media)) if issues.is_empty() => Ok(Checked {
+            row,
+            doc,
+            profile,
+            plan,
+            channels: channels_ref,
+            firmware,
+            media,
+            agent_sha256,
+        }),
         _ => Err(Failure::new(
             http::StatusCode::UNPROCESSABLE_ENTITY,
             "ARM_PRECHECK_FAILED",

@@ -7,12 +7,21 @@ use serde::{Deserialize, Serialize};
 use crate::value::{Fqdn, Hostname, Ipv4Cidr, MacAddr, ParseError};
 use crate::versioning::{FieldError, field_error};
 
-/// 目标操作系统族。目前仅 Debian 13。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// 目标操作系统族；`Auto` 表示由绑定的 Profile 决定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OsFamily {
+    /// 跟随装机配置。
+    #[default]
+    Auto,
     /// Debian 13（trixie）。
     Debian13,
+    /// Debian 12（bookworm）。
+    Debian12,
+    /// 通用 Debian。
+    Debian,
+    /// Ubuntu。
+    Ubuntu,
 }
 
 /// 固件模式。
@@ -123,6 +132,7 @@ pub struct NodeSpecParts {
     /// 管理用 MAC。
     pub mac: MacAddr,
     /// 操作系统族。
+    #[serde(default)]
     pub os_family: OsFamily,
     /// 固件模式。
     pub firmware: FirmwareMode,

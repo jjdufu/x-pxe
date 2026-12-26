@@ -1,6 +1,20 @@
 {
   "name": "deb13-init-scripts",
   "modules": {
+    "packages": {
+      "settings": {
+        "groups": {
+          "base_ops": true,
+          "net_diag": true,
+          "perf": true,
+          "storage": true,
+          "build": true,
+          "security": true,
+          "headless": true,
+          "docs_fonts": true
+        }
+      }
+    },
     "users_keys": {
       "settings": {
         "root_authorized_keys": [

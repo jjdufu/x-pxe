@@ -5,7 +5,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use xpxe_domain::{FirmwareSet, SessionId, Timestamp};
+use xpxe_domain::{FirmwareSet, ProfileEngine, SessionId, Timestamp};
 
 use crate::settings::Settings;
 use crate::{Outcome, internal};
@@ -24,12 +24,21 @@ pub(crate) struct SessionMeta {
     pub(crate) node_id: i64,
     /// 通道：`lan` 或 `redfish`。
     pub(crate) channel: String,
-    /// netboot 内核 SHA-256。
+    /// 装机引擎。
+    #[serde(default)]
+    pub(crate) engine: ProfileEngine,
+    /// netboot / 抽取内核 SHA-256。
     pub(crate) linux: String,
-    /// netboot initrd SHA-256。
+    /// netboot / 抽取 initrd SHA-256。
     pub(crate) initrd: String,
     /// `firmware.cpio.gz` SHA-256。
     pub(crate) firmware_cpio: Option<String>,
+    /// Ubuntu Live Server ISO SHA-256（来自 ISO 库）。
+    #[serde(default)]
+    pub(crate) ubuntu_iso: Option<String>,
+    /// 内核与 initrd 是否位于 ISO 抽取目录而非资产目录。
+    #[serde(default)]
+    pub(crate) from_extract_dir: bool,
     /// iPXE 固件。
     pub(crate) firmware: FirmwareSet,
     /// 会话过期时间。

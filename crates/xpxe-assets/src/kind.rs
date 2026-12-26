@@ -71,6 +71,12 @@ impl AssetKind {
         }
     }
 
+    /// 官方固件包目录地址（按发行套件）。
+    #[must_use]
+    pub fn official_firmware_url(suite: &str) -> String {
+        format!("https://cdimage.debian.org/cdimage/firmware/{suite}/current/")
+    }
+
     /// 单个文件的大小上限。
     #[must_use]
     pub const fn size_limit(self) -> u64 {
@@ -130,20 +136,41 @@ pub struct ChannelEntry {
     pub sha256: String,
 }
 
-/// 资产频道：每个种类当前激活的资产。激活与回滚都生成新版本。
+/// 资产频道：每个种类当前激活的资产，以及按套件共存的 Debian 资产频道。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetChannels {
-    /// 种类 → 激活资产。
+    /// 种类 → 激活资产（兼容旧版本与 `trixie` 默认槽）。
     pub channels: BTreeMap<AssetKind, ChannelEntry>,
+    /// `<kind>:<suite>` → 激活资产（支持多 Debian 套件共存）。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub suite_channels: BTreeMap<String, ChannelEntry>,
 }
 
 impl AssetChannels {
+    /// 组合分套件键名。
+    #[must_use]
+    pub fn suite_key(kind: AssetKind, suite: &str) -> String {
+        format!("{kind}:{suite}")
+    }
+
+    /// 按套件查询激活资产；缺失且套件为 `trixie` 时回退到旧 `channels`。
+    #[must_use]
+    pub fn get_for_suite(&self, kind: AssetKind, suite: &str) -> Option<&ChannelEntry> {
+        let key = Self::suite_key(kind, suite);
+        self.suite_channels.get(&key).or_else(|| {
+            (suite == "trixie")
+                .then(|| self.channels.get(&kind))
+                .flatten()
+        })
+    }
+
     /// 是否引用了某资产。
     #[must_use]
     pub fn references(&self, asset_id: i64) -> bool {
         self.channels
             .values()
+            .chain(self.suite_channels.values())
             .any(|entry| entry.asset_id == asset_id)
     }
 }
@@ -156,6 +183,23 @@ impl ConfigDocument for AssetChannels {
         let mut errors = Vec::new();
         for (kind, entry) in &self.channels {
             let path = format!("/channels/{kind}");
+            if entry.asset_id <= 0 {
+                errors.push(field_error(
+                    &format!("{path}/asset_id"),
+                    "invalid",
+                    "资产 ID 必须为正",
+                ));
+            }
+            if !is_sha256_hex(&entry.sha256) {
+                errors.push(field_error(
+                    &format!("{path}/sha256"),
+                    "invalid",
+                    "SHA-256 必须为 64 位十六进制",
+                ));
+            }
+        }
+        for (key, entry) in &self.suite_channels {
+            let path = format!("/suite_channels/{key}");
             if entry.asset_id <= 0 {
                 errors.push(field_error(
                     &format!("{path}/asset_id"),

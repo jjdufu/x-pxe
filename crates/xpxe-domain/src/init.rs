@@ -23,9 +23,9 @@ pub use shell::{
     Snippet, SshAgentProfile, Vimrc,
 };
 pub use system::{
-    AptFallback, AptSources, ChronyPool, DefaultShell, LocaleSettings, ManagedUser, OfficialSuite,
-    Packages, SshGeneratorFix, SystemdManager, TimeSync, TimeSyncMode, Timezone, UserPassword,
-    UserShell, UsersKeys,
+    AptFallback, AptSources, ChronyPool, DefaultShell, LocaleSettings, ManagedUser, Packages,
+    SshGeneratorFix, SystemdManager, TimeSync, TimeSyncMode, Timezone, UserPassword, UserShell,
+    UsersKeys,
 };
 pub use types::{
     EnvName, FileMode, Flag, PlainPath, Ranged, RelPath, SafeFileName, ShellText, SysctlKey,
@@ -34,6 +34,7 @@ pub use types::{
 pub use wire::{PLAN_FILE_SCHEMA, PlanEntry, PlanFile, PlanFinalize};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::provision::PrimaryUser;
 use crate::value::{PackageName, ParseError, SafeText, UnixUser};
@@ -42,11 +43,15 @@ use crate::versioning::{
     migrate_current,
 };
 
-/// 内置预设 `deb13-init-scripts`。
-const PRESET_DEB13_INIT_SCRIPTS: &str =
-    include_str!("../data/init-presets/deb13-init-scripts.json");
+/// 内置预设 `common-ops`。
+const PRESET_COMMON_OPS: &str = include_str!("../data/init-presets/common-ops.json");
+/// 内置预设 `airgapped-ops`。
+const PRESET_AIRGAPPED_OPS: &str = include_str!("../data/init-presets/airgapped-ops.json");
 /// 内置预设 `minimal`。
 const PRESET_MINIMAL: &str = include_str!("../data/init-presets/minimal.json");
+/// 兼容旧预设 `deb13-init-scripts`。
+const PRESET_DEB13_INIT_SCRIPTS: &str =
+    include_str!("../data/init-presets/deb13-init-scripts.json");
 
 /// 模块 id（顺序即执行顺序）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -384,7 +389,7 @@ pub struct TargetPlan {
 
 impl TargetPlan {
     /// 内置预设名。
-    pub const PRESETS: [&'static str; 2] = ["deb13-init-scripts", "minimal"];
+    pub const PRESETS: [&'static str; 3] = ["common-ops", "airgapped-ops", "minimal"];
 
     /// 加载内置预设并校验。
     ///
@@ -393,15 +398,40 @@ impl TargetPlan {
     /// 未知预设、JSON 损坏或校验失败时返回错误。
     pub fn load_preset(name: &str) -> Result<Self, ConfigError> {
         let raw = match name {
-            "deb13-init-scripts" => PRESET_DEB13_INIT_SCRIPTS,
+            "common-ops" => PRESET_COMMON_OPS,
+            "airgapped-ops" => PRESET_AIRGAPPED_OPS,
             "minimal" => PRESET_MINIMAL,
+            "deb13-init-scripts" => PRESET_DEB13_INIT_SCRIPTS,
             _ => return Err(ConfigError::Json(format!("未知初始化预设 {name}"))),
         };
-        let plan: Self = serde_json::from_str(raw)?;
+        let value: Value = serde_json::from_str(raw)?;
+        let migrated = Self::migrate_json(value)?;
+        let plan: Self = serde_json::from_value(migrated)?;
         plan.check_with(None).map_err(|errors| {
             ConfigError::Invalid(Box::new(ValidationError::from_fields(errors)))
         })?;
         Ok(plan)
+    }
+
+    /// 将 `v1` JSON 结构无损升级为 `v2`（展开旧包分组并归一化 `apt_sources.fallback`）。
+    ///
+    /// # Errors
+    ///
+    /// 内置分组表损坏时返回错误。
+    pub fn migrate_json(mut value: Value) -> Result<Value, ConfigError> {
+        if let Some(pkg) = value
+            .pointer_mut("/modules/packages/settings")
+            .and_then(Value::as_object_mut)
+        {
+            migrate_packages_object(pkg)?;
+        }
+        if let Some(fallback) = value
+            .pointer_mut("/modules/apt_sources/settings/fallback")
+            .and_then(Value::as_object_mut)
+        {
+            migrate_fallback_object(fallback);
+        }
+        Ok(value)
     }
 
     /// 跨模块校验；`primary` 为 Profile 的主用户（若有）。
@@ -416,7 +446,7 @@ impl TargetPlan {
         check_users(&self.modules.users_keys.settings, &mut errors);
         check_locale(&self.modules.locale.settings, &mut errors);
         check_sysctl(&self.modules.sysctl.settings.params, &mut errors);
-        check_packages(&self.modules.packages.settings, &mut errors);
+        check_apt_fallback(&self.modules.apt_sources.settings.fallback, &mut errors);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -435,15 +465,21 @@ impl TargetPlan {
             .mask
             .iter()
             .any(|unit| unit.as_str() == "nftables.service");
+        let installs_fail2ban = modules
+            .packages
+            .settings
+            .items
+            .iter()
+            .any(|pkg| pkg.as_str() == "fail2ban");
         if modules.services.enabled.is_on()
             && masks_nft
             && modules.packages.enabled.is_on()
-            && modules.packages.settings.groups.security.is_on()
+            && installs_fail2ban
         {
             out.push(field_error(
                 "/modules/services/settings/mask",
                 "fail2ban_without_firewall",
-                "nftables 被 mask 而安全分组会安装 fail2ban：fail2ban 将没有防火墙后端",
+                "nftables 被 mask 而软件包清单包含 fail2ban：fail2ban 将没有防火墙后端",
             ));
         }
         if modules.sysctl.enabled.is_on()
@@ -461,14 +497,25 @@ impl TargetPlan {
 
 impl ConfigDocument for TargetPlan {
     const KIND: ConfigKind = ConfigKind::InitPlan;
-    const SCHEMA: u32 = 1;
+    const SCHEMA: u32 = 2;
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         self.check_with(None)
     }
 
-    fn migrate(from_schema: u32, value: serde_json::Value) -> Result<Self, ConfigError> {
-        migrate_current(from_schema, value)
+    fn migrate(from_schema: u32, value: Value) -> Result<Self, ConfigError> {
+        match from_schema {
+            1 => {
+                let migrated = Self::migrate_json(value)?;
+                migrate_current(Self::SCHEMA, migrated)
+            }
+            Self::SCHEMA => migrate_current(Self::SCHEMA, value),
+            other => Err(ConfigError::UnsupportedSchema {
+                kind: Self::KIND,
+                from: other,
+                to: Self::SCHEMA,
+            }),
+        }
     }
 }
 
@@ -614,43 +661,131 @@ fn check_sysctl(params: &SysctlParams, errors: &mut Vec<FieldError>) {
     }
 }
 
-/// 额外包与排除包不能重叠。
-fn check_packages(packages: &Packages, errors: &mut Vec<FieldError>) {
-    let overlap = packages
-        .extra
-        .iter()
-        .any(|name| packages.exclude.contains(name));
-    if overlap {
-        errors.push(field_error(
-            "/modules/packages/settings/exclude",
-            "extra_excluded",
-            "同一个包不能既在 extra 又在 exclude",
-        ));
+/// 校验 `AptFallback::Official.components` 字符集。
+fn check_apt_fallback(fallback: &AptFallback, errors: &mut Vec<FieldError>) {
+    let AptFallback::Official { components, .. } = fallback else {
+        return;
+    };
+    for (index, comp) in components.iter().enumerate() {
+        let ok = !comp.is_empty()
+            && comp.len() <= 32
+            && comp
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+        if !ok {
+            errors.push(field_error(
+                &format!("/modules/apt_sources/settings/fallback/components/{index}"),
+                "bad_component",
+                "组件名仅允许小写字母、数字与连字符（1–32 字符）",
+            ));
+        }
     }
 }
 
+/// 将旧 `packages` 对象（`groups`/`extra`/`exclude`）展开为扁平 `items`。
+///
+/// # Errors
+///
+/// 内置分组表损坏时返回错误。
+fn migrate_packages_object(pkg: &mut Map<String, Value>) -> Result<(), ConfigError> {
+    let has_legacy =
+        pkg.contains_key("groups") || pkg.contains_key("extra") || pkg.contains_key("exclude");
+    if !has_legacy {
+        return Ok(());
+    }
+    let catalog = PackageCatalog::builtin()?;
+    let groups_val = pkg.remove("groups");
+    let extra_val = pkg.remove("extra");
+    let exclude_val = pkg.remove("exclude");
+    if pkg.contains_key("items") {
+        return Ok(());
+    }
+    let groups: PackageGroups = match groups_val {
+        Some(raw) => serde_json::from_value(raw)?,
+        None => PackageGroups::default(),
+    };
+    let extras = string_vec(extra_val.as_ref());
+    let excludes = string_vec(exclude_val.as_ref());
+    let mut items: Vec<String> = Vec::new();
+    for group in PackageGroup::ALL {
+        if groups.is_enabled(group) {
+            for name in catalog.group(group) {
+                items.push(name.as_str().to_owned());
+            }
+        }
+    }
+    items.extend(extras);
+    let mut dedup: Vec<String> = Vec::new();
+    for name in items {
+        if !excludes.contains(&name) && !dedup.contains(&name) {
+            dedup.push(name);
+        }
+    }
+    let _old = pkg.insert("items".to_owned(), serde_json::json!(dedup));
+    Ok(())
+}
+
+/// 将旧 `AptFallback::Official`（含 `suites` 数组与下划线组件名）转为新字段。
+fn migrate_fallback_object(fallback: &mut Map<String, Value>) {
+    if fallback.get("type").and_then(Value::as_str) != Some("official") {
+        return;
+    }
+    if let Some(suites) = fallback
+        .remove("suites")
+        .and_then(|raw| raw.as_array().cloned())
+    {
+        let names: Vec<&str> = suites.iter().filter_map(Value::as_str).collect();
+        let has_updates = names.iter().any(|name| name.ends_with("-updates"));
+        let has_backports = names.iter().any(|name| name.ends_with("-backports"));
+        let _u = fallback
+            .entry("updates")
+            .or_insert(Value::Bool(has_updates));
+        let _b = fallback
+            .entry("backports")
+            .or_insert(Value::Bool(has_backports));
+        let _s = fallback.entry("suite").or_insert(Value::Null);
+    }
+    if let Some(comps) = fallback.get_mut("components").and_then(Value::as_array_mut) {
+        for item in comps.iter_mut() {
+            if let Some(raw) = item.as_str() {
+                let normalized = match raw {
+                    "non_free" => "non-free",
+                    "non_free_firmware" => "non-free-firmware",
+                    other => other,
+                };
+                *item = Value::String(normalized.to_owned());
+            }
+        }
+    }
+}
+
+/// 从可选 JSON 数组中提取字符串列表。
+fn string_vec(raw: Option<&Value>) -> Vec<String> {
+    raw.and_then(Value::as_array).map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| item.as_str().map(ToOwned::to_owned))
+            .collect()
+    })
+}
+
 impl Packages {
-    /// 解析出最终安装清单：开启分组的并集 + extra − exclude（+ zram-tools）。
+    /// 解析出最终安装清单：`items` 去重（+ 按需追加 `zram-tools`）。
     ///
     /// # Errors
     ///
-    /// 内置分组数据损坏时返回错误。
-    pub fn resolve(&self, catalog: &PackageCatalog) -> Result<Vec<PackageName>, ParseError> {
-        let mut out: Vec<PackageName> = Vec::new();
-        let groups = PackageGroup::ALL
-            .into_iter()
-            .filter(|group| self.groups.is_enabled(*group));
-        for group in groups {
-            out.extend(catalog.group(group).iter().cloned());
-        }
-        out.extend(self.extra.iter().cloned());
-        if self.zram_tools.is_on() {
-            out.push(PackageName::parse("zram-tools")?);
-        }
+    /// 内置包名常量无法解析时返回错误。
+    pub fn resolve(&self) -> Result<Vec<PackageName>, ParseError> {
         let mut seen: Vec<PackageName> = Vec::new();
-        for name in out {
-            if !self.exclude.contains(&name) && !seen.contains(&name) {
-                seen.push(name);
+        for name in &self.items {
+            if !seen.contains(name) {
+                seen.push(name.clone());
+            }
+        }
+        if self.zram_tools.is_on() {
+            let zram = PackageName::parse("zram-tools")?;
+            if !seen.contains(&zram) {
+                seen.push(zram);
             }
         }
         Ok(seen)

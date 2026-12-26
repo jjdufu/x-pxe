@@ -98,12 +98,12 @@ test("WebUI 联调 8 步", async ({ page }) => {
     }
   });
 
-  await test.step("3. 由 nexus-lvm 新建装机配置 → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
+  await test.step("3. 由 debian-13-trixie 新建装机配置 → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
     await page.getByRole("link", { name: "装机配置" }).click();
     await page.getByRole("button", { name: "新建装机配置" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建装机配置" });
     await dialog.getByRole("textbox", { name: "名称" }).fill("web-lvm");
-    await dialog.getByText("nexus-lvm", { exact: true }).click();
+    await dialog.getByText("Debian 13 (trixie)", { exact: true }).click();
     await dialog.getByRole("button", { name: "新建" }).click();
     await expect(page).toHaveURL(/\/profiles\/\d+/u);
     const previewBtn = page.getByTestId("profile-preview-btn");
@@ -113,7 +113,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
     const profileNav = page.getByTestId("profile-stage-nav");
-    await profileNav.getByRole("button", { name: /镜像源与 APT/u }).click();
+    await profileNav.getByRole("button", { name: /镜像源与软件包/u }).click();
     const host = page.locator('[data-path="/mirror/host_port"] input');
     await host.fill(info.mirror);
     await page.locator('[data-path="/mirror/directory"] input').fill("/debian");
@@ -141,40 +141,34 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(page.getByText("头版本 v2")).toBeVisible();
   });
 
-  await test.step("4. 由 deb13-init-scripts 新建计划 → 关闭 docs_fonts → 包消失、包数减 6 → 保存", async () => {
+  await test.step("4. 由 common-ops 新建计划 → 追加安全加固包 → 包数增加 → 保存", async () => {
     const groups = await packageList(page);
-    const fonts = groups.docs_fonts ?? [];
-    expect(fonts).toHaveLength(6);
+    const security = groups.security ?? [];
+    expect(security.length).toBeGreaterThan(0);
     await page.getByRole("link", { name: "系统优化" }).click();
     await page.getByRole("button", { name: "新建系统优化" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建系统优化" });
     await dialog.getByRole("textbox", { name: "名称" }).fill("web-init");
-    await dialog.getByText("deb13-init-scripts", { exact: true }).click();
+    await dialog.getByText("通用运维", { exact: true }).click();
     await dialog.getByRole("button", { name: "新建" }).click();
     await expect(page).toHaveURL(/\/system-tuning\/\d+/u);
     await page.locator(".module-list").getByRole("button", { name: /软件包/u }).click();
     const count = page.getByTestId("package-count");
     await expect(count).toHaveText(/^\d+$/u);
     const before = Number(await count.textContent());
+    await page.getByRole("button", { name: /\+ 安全加固/u }).click();
+    await expect(count).toHaveText(String(before + security.length));
     await page.getByTestId("plan-preview-btn").click();
     const previewDrawer = page.getByTestId("plan-preview-drawer");
     await expect(previewDrawer).toBeVisible();
     await previewDrawer.getByRole("tab", { name: "本模块脚本" }).click();
     const script = previewDrawer.locator("[role=tabpanel]:not([hidden])");
-    const probe = fonts.find((name) => name.startsWith("fonts-")) ?? fonts[0] ?? "";
-    await expect(script).toContainText(probe);
-    await page.keyboard.press("Escape");
-    await expect(previewDrawer).toBeHidden();
-    await page.getByText(/文档与字体/u).click();
-    await expect(count).toHaveText(String(before - 6));
-    await page.getByTestId("plan-preview-btn").click();
-    await expect(previewDrawer).toBeVisible();
-    await expect(previewDrawer.locator("[role=tabpanel]:not([hidden])")).not.toContainText(probe);
+    await expect(script).toContainText(security[0] ?? "fail2ban");
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
     await page.getByRole("button", { name: "保存优化", exact: true }).click();
     const save = page.getByRole("dialog", { name: "保存优化 ·" });
-    await save.getByRole("textbox", { name: "变更说明" }).fill("联调：关闭文档字体");
+    await save.getByRole("textbox", { name: "变更说明" }).fill("联调：追加安全加固包");
     await save.getByRole("button", { name: "保存" }).click();
     await expect(save).toBeHidden();
     await expect(page.getByText("头版本 v2")).toBeVisible();

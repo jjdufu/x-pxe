@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use xpxe_domain::init::{
-    ModuleId, ModuleSet, PackageCatalog, PackageGroup, SysctlParams, SysctlPreset, TargetPlan,
+    ModuleId, ModuleSet, SysctlParams, SysctlPreset, TargetPlan,
 };
 use xpxe_domain::{ConfigKind, NodeState, Profile, Timestamp};
 use xpxe_store::{Role, SESSION_KEY_LEN, UserPatch};
@@ -21,10 +21,12 @@ use crate::app::App;
 use crate::auth::Principal;
 use crate::{Failure, Outcome, internal};
 
-/// Profile 预设。
-const PROFILE_PRESETS: [&str; 2] = ["nexus-lvm", "official-mirror"];
-/// 初始化计划预设。
-const PLAN_PRESETS: [&str; 2] = ["deb13-init-scripts", "minimal"];
+/// Profile 预设（与 `Profile::preset_names` 同步）。
+const fn profile_presets() -> &'static [&'static str] {
+    Profile::preset_names()
+}
+/// 初始化计划预设（与 `TargetPlan::PRESETS` 同步）。
+const PLAN_PRESETS: [&str; 3] = TargetPlan::PRESETS;
 /// 配置历史覆盖的种类。
 const HISTORY_KINDS: [ConfigKind; 7] = [
     ConfigKind::Profile,
@@ -277,10 +279,10 @@ pub(crate) async fn overview(
 /// 预设加载失败时返回错误。
 pub(crate) async fn presets(_principal: Principal) -> Outcome<Json<Value>> {
     let mut profiles = serde_json::Map::new();
-    for name in PROFILE_PRESETS {
+    for name in profile_presets() {
         let doc = Profile::load_preset(name)?;
         let _old = profiles.insert(
-            name.to_owned(),
+            (*name).to_owned(),
             serde_json::to_value(doc).map_err(internal)?,
         );
     }
@@ -295,28 +297,23 @@ pub(crate) async fn presets(_principal: Principal) -> Outcome<Json<Value>> {
     Ok(Json(json!({ "profile": profiles, "init_plan": plans })))
 }
 
-/// 包分组目录。
-///
-/// # Errors
-///
-/// 内置目录无法解析时返回错误。
-fn package_groups() -> Outcome<Value> {
-    let catalog = PackageCatalog::builtin()?;
-    let groups: Vec<Value> = PackageGroup::ALL
-        .into_iter()
-        .map(|group| {
-            let packages = catalog.group(group);
-            json!({ "id": group, "count": packages.len(), "packages": packages })
-        })
-        .collect();
-    Ok(json!(groups))
+/// 跨发行版快捷包集（供前端扁平软件包列表一键追加，不含 `t64` 转型包）。
+fn package_groups() -> Value {
+    json!([
+        { "id": "base_ops", "count": 20, "packages": ["sudo", "vim", "git", "curl", "wget", "rsync", "jq", "tree", "tmux", "btop", "bash-completion", "man-db", "cron", "unzip", "zip", "xz-utils", "psmisc", "ncdu", "gnupg", "ca-certificates"] },
+        { "id": "net_diag", "count": 8, "packages": ["dnsutils", "net-tools", "iputils-ping", "nload", "iftop", "tcptraceroute", "fping", "socat"] },
+        { "id": "perf", "count": 5, "packages": ["sysstat", "iotop", "nmon", "strace", "powertop"] },
+        { "id": "storage", "count": 4, "packages": ["xfsprogs", "parted", "nfs-common", "rpcbind"] },
+        { "id": "build", "count": 6, "packages": ["gcc", "g++", "make", "pkg-config", "libssl-dev", "liblzma-dev"] },
+        { "id": "security", "count": 3, "packages": ["fail2ban", "rkhunter", "libpam-pwquality"] }
+    ])
 }
 
-/// `GET /init-modules`：20 个模块（执行顺序、标题、默认超时、默认设置）、包分组、sysctl 预设。
+/// `GET /init-modules`：20 个模块（执行顺序、标题、默认超时、默认设置）、快捷包集、sysctl 预设。
 ///
 /// # Errors
 ///
-/// 内置目录无法解析时返回错误。
+/// 序列化失败时返回错误。
 pub(crate) async fn init_modules(_principal: Principal) -> Outcome<Json<Value>> {
     let defaults = serde_json::to_value(ModuleSet::default()).map_err(internal)?;
     let modules: Vec<Value> = ModuleId::ALL
@@ -342,7 +339,7 @@ pub(crate) async fn init_modules(_principal: Principal) -> Outcome<Json<Value>> 
     }
     Ok(Json(json!({
         "modules": modules,
-        "package_groups": package_groups()?,
+        "package_groups": package_groups(),
         "sysctl_presets": sysctl,
     })))
 }

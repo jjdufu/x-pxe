@@ -19,7 +19,7 @@ use crate::app::App;
 use crate::configs::singleton;
 use crate::{Failure, Outcome};
 
-pub(crate) use extract::{prepare, spawn_prepare, status};
+pub(crate) use extract::{ensure_ubuntu_extracts, prepare, spawn_prepare, status};
 pub(crate) use library::{delete, list, tree};
 pub(crate) use serve::{menu_for_mac, preview, routes};
 pub(crate) use upload::{abort, begin, chunk, complete, progress};

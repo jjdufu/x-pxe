@@ -14,6 +14,7 @@ mod preseed;
 pub mod redfish_boot;
 mod request;
 mod template;
+mod ubuntu;
 
 pub use hashpw::hash_password;
 pub use request::{
@@ -22,7 +23,7 @@ pub use request::{
 };
 
 use xpxe_assets::parse_public_key;
-use xpxe_domain::Profile;
+use xpxe_domain::{Profile, ProfileEngine};
 
 use crate::cmdline::build_cmdline;
 use crate::disk::render_disk_artifacts;
@@ -74,21 +75,29 @@ impl std::error::Error for RenderError {}
 pub fn render(request: &RenderRequest) -> Result<RenderedInstall, RenderError> {
     request.check()?;
     validate_repo_keys(request.profile())?;
-    let preseed = render_preseed(request)?;
-    let preseed_md5 = md5_hex(preseed.as_bytes());
-    let cmdline = build_cmdline(request, &preseed_md5)?;
-    let boot_ipxe = render_ipxe(request, &cmdline)?;
-    let disks = render_disk_artifacts(request)?;
-    Ok(RenderedInstall::from_parts(RenderedParts {
-        boot_ipxe,
-        cmdline,
-        preseed,
-        preseed_md5,
-        disk_select: disks.disk_select,
-        partman_early: disks.partman_early,
-        late: disks.late,
-        firstboot_unit: disks.firstboot_unit,
-    }))
+    match request.profile().engine() {
+        ProfileEngine::DebianPreseed => {
+            let preseed = render_preseed(request)?;
+            let preseed_md5 = md5_hex(preseed.as_bytes());
+            let cmdline = build_cmdline(request, &preseed_md5)?;
+            let boot_ipxe = render_ipxe(request, &cmdline)?;
+            let disks = render_disk_artifacts(request)?;
+            Ok(RenderedInstall::from_parts(RenderedParts {
+                boot_ipxe,
+                cmdline,
+                preseed,
+                preseed_md5,
+                disk_select: disks.disk_select,
+                partman_early: disks.partman_early,
+                late: disks.late,
+                firstboot_unit: disks.firstboot_unit,
+                autoinstall_user_data: String::new(),
+                autoinstall_meta_data: String::new(),
+                ubuntu_early: String::new(),
+            }))
+        }
+        ProfileEngine::UbuntuAutoinstall => ubuntu::render_ubuntu(request),
+    }
 }
 
 /// 用 `xpxe-assets` 解析每个额外仓库公钥。

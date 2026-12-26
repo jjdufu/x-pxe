@@ -195,11 +195,24 @@ impl<'store> Catalog<'store> {
             asset_id,
             sha256: record.meta.sha256,
         };
-        let _previous = doc.channels.insert(kind, entry);
-        let comment = reason.map_or_else(
-            || format!("激活 {kind} → 资产 {asset_id}"),
-            |text| format!("激活 {kind} → 资产 {asset_id}（跳过金丝雀：{text}）"),
-        );
+        let suite = asset_suite(&record.meta.verify, kind);
+        let comment = if let Some(suite_name) = &suite {
+            let key = AssetChannels::suite_key(kind, suite_name);
+            let _prev = doc.suite_channels.insert(key, entry.clone());
+            if suite_name == "trixie" {
+                let _compat = doc.channels.insert(kind, entry);
+            }
+            reason.map_or_else(
+                || format!("激活 {kind}:{suite_name} → 资产 {asset_id}"),
+                |text| format!("激活 {kind}:{suite_name} → 资产 {asset_id}（跳过金丝雀：{text}）"),
+            )
+        } else {
+            let _previous = doc.channels.insert(kind, entry);
+            reason.map_or_else(
+                || format!("激活 {kind} → 资产 {asset_id}"),
+                |text| format!("激活 {kind} → 资产 {asset_id}（跳过金丝雀：{text}）"),
+            )
+        };
         self.save(head.as_ref(), &doc, &comment, op)
     }
 
@@ -209,21 +222,76 @@ impl<'store> Catalog<'store> {
     ///
     /// 权限不足、没有可回滚的历史或写入失败时返回错误。
     pub fn rollback(self, kind: AssetKind, op: Operation<'_>) -> AssetsResult<VersionRef> {
+        self.rollback_suite(kind, None, op)
+    }
+
+    /// 按种类（及可选发行套件）回滚：恢复版本链中上一个不同的值并生成新版本。
+    ///
+    /// # Errors
+    ///
+    /// 权限不足、没有可回滚的历史或写入失败时返回错误。
+    pub fn rollback_suite(
+        self,
+        kind: AssetKind,
+        suite: Option<&str>,
+        op: Operation<'_>,
+    ) -> AssetsResult<VersionRef> {
         if op.actor.role != Role::Admin {
             return Err(fail("forbidden", "只有 admin 可以回滚资产频道"));
         }
         let (head, mut doc) = self.channels()?;
         let head_ref = head.ok_or_else(|| fail("no_history", "资产频道尚无版本"))?;
-        let target = self.previous_value(&head_ref, kind, doc.channels.get(&kind))?;
-        let comment = if let Some(entry) = target {
-            let asset_id = entry.asset_id;
-            let _replaced = doc.channels.insert(kind, entry);
-            format!("回滚 {kind} → 资产 {asset_id}")
+        let suite_name = suite.map(str::trim).filter(|text| !text.is_empty());
+        let comment = if let Some(name) = suite_name {
+            let key = AssetChannels::suite_key(kind, name);
+            let current = doc.suite_channels.get(&key);
+            let target = self.previous_suite_value(&head_ref, &key, current)?;
+            apply_suite_rollback(&mut doc, kind, name, key, target)
         } else {
-            let _removed = doc.channels.remove(&kind);
-            format!("回滚 {kind} → 未激活")
+            let target = self.previous_value(&head_ref, kind, doc.channels.get(&kind))?;
+            if let Some(entry) = target {
+                let asset_id = entry.asset_id;
+                let _replaced = doc.channels.insert(kind, entry);
+                format!("回滚 {kind} → 资产 {asset_id}")
+            } else {
+                let _removed = doc.channels.remove(&kind);
+                format!("回滚 {kind} → 未激活")
+            }
         };
         self.save(Some(&head_ref), &doc, &comment, op)
+    }
+
+    /// 在版本链中向前查找某分套件槽位上一个不同的值。
+    ///
+    /// # Errors
+    ///
+    /// 没有不同的历史值（`no_history`）或读取失败时返回错误。
+    fn previous_suite_value(
+        self,
+        head: &VersionRef,
+        key: &str,
+        current: Option<&ChannelEntry>,
+    ) -> AssetsResult<Option<ChannelEntry>> {
+        let configs = self.store.configs();
+        let history = configs
+            .versions(head.object_id)
+            .map_err(|error| store_error(&error))?;
+        for info in history
+            .into_iter()
+            .filter(|info| info.version < head.version)
+        {
+            let old: AssetChannels = configs
+                .load(head.object_id, info.version)
+                .map_err(|error| store_error(&error))?;
+            let value = old.suite_channels.get(key);
+            if value != current {
+                return Ok(value.cloned());
+            }
+        }
+        Err(AssetsError::new(
+            "no_history",
+            format!("{key} 没有可回滚的上一个版本"),
+        ))
     }
 
     /// 在版本链中向前查找该种类上一个不同的值。
@@ -385,6 +453,47 @@ impl<'store> Catalog<'store> {
         )
         .map_err(|error| store_error(&error))
     }
+}
+
+/// 将分套件回滚结果写入文档并返回提交说明。
+fn apply_suite_rollback(
+    doc: &mut AssetChannels,
+    kind: AssetKind,
+    name: &str,
+    key: String,
+    target: Option<ChannelEntry>,
+) -> String {
+    if let Some(entry) = target {
+        let asset_id = entry.asset_id;
+        let _replaced = doc.suite_channels.insert(key, entry.clone());
+        if name == "trixie" {
+            let _compat = doc.channels.insert(kind, entry);
+        }
+        return format!("回滚 {kind}:{name} → 资产 {asset_id}");
+    }
+    let _removed = doc.suite_channels.remove(&key);
+    if name == "trixie" {
+        let _compat = doc.channels.remove(&kind);
+    }
+    format!("回滚 {kind}:{name} → 未激活")
+}
+
+/// 从 Debian 资产元数据提取发行套件名；非 Debian 资产返回 `None`。
+fn asset_suite(verify: &Value, kind: AssetKind) -> Option<String> {
+    if !matches!(
+        kind,
+        AssetKind::DebianNetbootAmd64 | AssetKind::DebianFirmwareCpio
+    ) {
+        return None;
+    }
+    Some(
+        verify
+            .get("suite")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .unwrap_or("trixie")
+            .to_owned(),
+    )
 }
 
 /// 激活前检查：种类一致，且已通过金丝雀或附带跳过理由。

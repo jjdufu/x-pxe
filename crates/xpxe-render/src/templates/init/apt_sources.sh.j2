@@ -36,7 +36,7 @@ done
 shopt -u nullglob
 if [[ "$has_net_src" -eq 0 ]]; then
   echo "未检测到网络 APT 源，写入兜底 deb822 源"
-  cat > /etc/apt/sources.list.d/debian.sources << 'XPXE_EOF'
+  cat > /etc/apt/sources.list.d/xpxe-fallback.sources << 'XPXE_EOF'
 {{ fallback }}
 XPXE_EOF
 fi

@@ -120,11 +120,12 @@ d-i mirror/protocol string {scheme}\n\
 d-i mirror/http/hostname string {host}\n\
 d-i mirror/http/directory string {dir}\n\
 d-i mirror/http/proxy string {proxy}\n\
-d-i mirror/suite string trixie\n\
-d-i mirror/udeb/suite string trixie",
+d-i mirror/suite string {suite}\n\
+d-i mirror/udeb/suite string {suite}",
         scheme = mirror.scheme.as_str(),
         host = mirror.host_port.as_str(),
-        dir = mirror.directory.as_str()
+        dir = mirror.directory.as_str(),
+        suite = request.profile().suite().as_str()
     )
 }
 
@@ -363,21 +364,34 @@ d-i partman/confirm_nooverwrite boolean true"
 
 /// 软件。
 fn software_section(request: &RenderRequest) -> String {
-    let tasks: Vec<&str> = request
-        .profile()
+    let profile = request.profile();
+    let tasks: Vec<&str> = profile
         .tasks()
         .unique()
         .iter()
         .map(|task| task.as_str())
         .collect();
-    format!(
-        "d-i base-installer/kernel/image string linux-image-amd64\n\
-tasksel tasksel/first multiselect {}\n\
-d-i pkgsel/upgrade select {}\n\
-popularity-contest popularity-contest/participate boolean false",
-        tasks.join(", "),
-        request.profile().pkgsel_upgrade().as_preseed()
-    )
+    let mut lines = vec![
+        format!(
+            "d-i base-installer/kernel/image string {}",
+            profile.kernel_package().as_str()
+        ),
+        format!("tasksel tasksel/first multiselect {}", tasks.join(", ")),
+        format!(
+            "d-i pkgsel/upgrade select {}",
+            profile.pkgsel_upgrade().as_preseed()
+        ),
+    ];
+    if !profile.preinstall_packages().is_empty() {
+        let pkgs: Vec<&str> = profile
+            .preinstall_packages()
+            .iter()
+            .map(xpxe_domain::PackageName::as_str)
+            .collect();
+        lines.push(format!("d-i pkgsel/include string {}", pkgs.join(" ")));
+    }
+    lines.push("popularity-contest popularity-contest/participate boolean false".to_owned());
+    lines.join("\n")
 }
 
 /// 引导器；bootdev 由选盘脚本写入，这里给默认占位。

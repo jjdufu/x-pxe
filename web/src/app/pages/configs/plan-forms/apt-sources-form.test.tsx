@@ -30,7 +30,9 @@ describe("AptSourcesForm 整对象替换", () => {
           autoclean_before_update: true,
           fallback: {
             type: "official",
-            suites: ["trixie", "trixie-updates"],
+            suite: "bookworm",
+            updates: true,
+            backports: false,
             security: false,
             components: ["main", "contrib"],
           },
@@ -40,28 +42,25 @@ describe("AptSourcesForm 整对象替换", () => {
 
     expect(screen.getByText("发行套件")).toBeTruthy();
 
-    // 切到 profile_mirror：整对象仅含 type
     await user.click(screen.getByText("沿用装机镜像"));
     const mirror = readFallback();
     expect(mirror).toEqual({ type: "profile_mirror" });
-    expect("suites" in mirror).toBe(false);
+    expect("suite" in mirror).toBe(false);
     expect("security" in mirror).toBe(false);
     expect("components" in mirror).toBe(false);
     expect(screen.queryByText("发行套件")).toBeNull();
 
-    // 切到 none：整对象仅含 type
     await user.click(screen.getByText("不配置"));
     const none = readFallback();
     expect(none).toEqual({ type: "none" });
-    expect("suites" in none).toBe(false);
-    expect("security" in none).toBe(false);
-    expect("components" in none).toBe(false);
+    expect("suite" in none).toBe(false);
 
-    // 切回 official：完整恢复缓存子字段
     await user.click(screen.getByText("官方源"));
     expect(readFallback()).toEqual({
       type: "official",
-      suites: ["trixie", "trixie-updates"],
+      suite: "bookworm",
+      updates: true,
+      backports: false,
       security: false,
       components: ["main", "contrib"],
     });

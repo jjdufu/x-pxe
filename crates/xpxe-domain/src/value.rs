@@ -553,6 +553,12 @@ impl PackageName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// 仅用于编译期已知的合法默认值。
+    #[must_use]
+    pub(crate) fn from_verified(raw: &str) -> Self {
+        Self(raw.to_owned())
+    }
 }
 
 impl_string_value!(PackageName);
@@ -735,6 +741,58 @@ impl SafeText {
 }
 
 impl_string_value!(SafeText);
+
+/// 发行套件名（例如 `trixie`、`bookworm`、`noble`、`resolute`）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SuiteName(String);
+
+impl SuiteName {
+    /// 最大长度。
+    pub const MAX_LEN: usize = 64;
+
+    /// 解析套件名：1–64 位，首字符为小写字母或数字，其余为小写字母、数字、`.`、`_`、`-`。
+    ///
+    /// # Errors
+    ///
+    /// 长度或字符集不合法时返回错误。
+    pub fn parse(raw: &str) -> Result<Self, ParseError> {
+        if raw.is_empty() {
+            return Err(ParseError::new("SuiteName", "empty"));
+        }
+        if raw.len() > Self::MAX_LEN {
+            return Err(ParseError::new("SuiteName", "too_long"));
+        }
+        let bytes = raw.as_bytes();
+        let Some((first, rest)) = bytes.split_first() else {
+            return Err(ParseError::new("SuiteName", "empty"));
+        };
+        let first_ok = first.is_ascii_lowercase() || first.is_ascii_digit();
+        let rest_ok = rest.iter().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(*byte, b'.' | b'_' | b'-')
+        });
+        if first_ok && rest_ok {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(ParseError::new("SuiteName", "bad_format"))
+        }
+    }
+
+    /// 套件名文本。
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// 仅用于编译期已知的合法默认值。
+    #[must_use]
+    pub(crate) fn from_verified(raw: &str) -> Self {
+        Self(raw.to_owned())
+    }
+}
+
+impl_string_value!(SuiteName);
 
 /// 装机引导令牌（base64url，8–64 字符）。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

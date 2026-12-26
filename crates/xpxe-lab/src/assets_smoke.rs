@@ -132,7 +132,7 @@ async fn fetch_one(
             ingest.ipxe(kind, Source::Official).await
         }
         AssetKind::DebianNetbootAmd64 => ingest.netboot(mirror, at).await,
-        AssetKind::DebianFirmwareCpio => ingest.firmware(Source::Official, at).await,
+        AssetKind::DebianFirmwareCpio => ingest.firmware(Source::Official, "trixie", at).await,
     }
 }
 

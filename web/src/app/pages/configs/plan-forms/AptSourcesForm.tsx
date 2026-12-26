@@ -1,32 +1,39 @@
-// apt_sources 专有表单：AptFallback 采用整对象替换，禁止浅合并残留 official 子字段。
+// apt_sources 专有表单：AptFallback 整对象替换，suite 与 components 留空自动跟随装机配置。
 import { useState } from "react";
-import { Checkbox, RadioCards } from "../../../../components/ui/controls";
+import { RadioCards } from "../../../../components/ui/controls";
+import { ListInput, TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
-const SUITES = ["trixie", "trixie-updates", "trixie-backports"] as const;
-const COMPONENTS = ["main", "contrib", "non_free", "non_free_firmware"] as const;
-
 interface OfficialCache {
-  suites: string[];
+  suite: string;
+  updates: boolean;
+  backports: boolean;
   security: boolean;
   components: string[];
 }
 
 const DEFAULT_OFFICIAL: OfficialCache = {
-  suites: [...SUITES],
+  suite: "",
+  updates: true,
+  backports: true,
   security: true,
-  components: [...COMPONENTS],
+  components: [],
 };
 
 function readOfficial(raw: unknown): OfficialCache | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   if (obj.type !== "official") return null;
-  const suites = Array.isArray(obj.suites) ? obj.suites.map(String) : [...DEFAULT_OFFICIAL.suites];
-  const components = Array.isArray(obj.components) ? obj.components.map(String) : [...DEFAULT_OFFICIAL.components];
-  const security = obj.security !== false;
-  return { suites, security, components };
+  const suite = typeof obj.suite === "string" ? obj.suite : "";
+  const components = Array.isArray(obj.components) ? obj.components.map(String) : [];
+  return {
+    suite,
+    updates: obj.updates !== false,
+    backports: obj.backports !== false,
+    security: obj.security !== false,
+    components,
+  };
 }
 
 function readFallbackType(raw: unknown): "official" | "profile_mirror" | "none" {
@@ -35,6 +42,18 @@ function readFallbackType(raw: unknown): "official" | "profile_mirror" | "none" 
   if (tag === "profile_mirror") return "profile_mirror";
   if (tag === "none") return "none";
   return "official";
+}
+
+function toOfficialPayload(cache: OfficialCache): Record<string, unknown> {
+  const suite = cache.suite.trim();
+  return {
+    type: "official",
+    suite: suite === "" ? null : suite,
+    updates: cache.updates,
+    backports: cache.backports,
+    security: cache.security,
+    components: [...cache.components],
+  };
 }
 
 export function AptSourcesForm({
@@ -57,12 +76,7 @@ export function AptSourcesForm({
     setOfficialCache(next);
     onChange({
       ...settings,
-      fallback: {
-        type: "official",
-        suites: [...next.suites],
-        security: next.security,
-        components: [...next.components],
-      },
+      fallback: toOfficialPayload(next),
     });
   };
 
@@ -72,19 +86,11 @@ export function AptSourcesForm({
     } else if (next === "none") {
       onChange({ ...settings, fallback: { type: "none" } });
     } else {
-      onChange({
-        ...settings,
-        fallback: {
-          type: "official",
-          suites: [...officialCache.suites],
-          security: officialCache.security,
-          components: [...officialCache.components],
-        },
-      });
+      onChange({ ...settings, fallback: toOfficialPayload(officialCache) });
     }
   };
 
-  const errSuites = errors["/modules/apt_sources/settings/fallback/suites"];
+  const errSuite = errors["/modules/apt_sources/settings/fallback/suite"];
   const errComponents = errors["/modules/apt_sources/settings/fallback/components"];
 
   return (
@@ -129,7 +135,7 @@ export function AptSourcesForm({
             value={fallbackType}
             onChange={handleFallbackType}
             options={[
-              { value: "official", title: enumLabel("official"), sub: "deb.debian.org" },
+              { value: "official", title: enumLabel("official"), sub: "跟随发行版官方源" },
               { value: "profile_mirror", title: enumLabel("profile_mirror"), sub: "使用装机配置镜像" },
               { value: "none", title: enumLabel("none"), sub: "不写入兜底源" },
             ]}
@@ -138,60 +144,51 @@ export function AptSourcesForm({
           {fallbackType === "official" && (
             <div className="plan-section-sep page-stack">
               <div className="field-grid">
-                <div className="page-stack" data-path="/modules/apt_sources/settings/fallback/suites">
-                  <span className="ui-label">发行套件</span>
-                  <div className="plan-check-group">
-                    {SUITES.map((suite) => (
-                      <Checkbox
-                        key={suite}
-                        label={enumLabel(suite)}
-                        checked={activeOfficial.suites.includes(suite)}
-                        onChange={(checked) => {
-                          const nextSuites = checked
-                            ? SUITES.filter((item) => item === suite || activeOfficial.suites.includes(item))
-                            : activeOfficial.suites.filter((item) => item !== suite);
-                          commitOfficial({ ...activeOfficial, suites: nextSuites });
-                        }}
-                      />
-                    ))}
-                  </div>
-                  {errSuites !== undefined && (
-                    <span className="ui-error-msg" role="alert">
-                      {errSuites}
-                    </span>
-                  )}
-                </div>
-
-                <div className="page-stack" data-path="/modules/apt_sources/settings/fallback/components">
-                  <span className="ui-label">仓库组件</span>
-                  <div className="plan-check-group">
-                    {COMPONENTS.map((comp) => (
-                      <Checkbox
-                        key={comp}
-                        label={enumLabel(comp)}
-                        checked={activeOfficial.components.includes(comp)}
-                        onChange={(checked) => {
-                          const nextComponents = checked
-                            ? COMPONENTS.filter((item) => item === comp || activeOfficial.components.includes(item))
-                            : activeOfficial.components.filter((item) => item !== comp);
-                          commitOfficial({ ...activeOfficial, components: nextComponents });
-                        }}
-                      />
-                    ))}
-                  </div>
-                  {errComponents !== undefined && (
-                    <span className="ui-error-msg" role="alert">
-                      {errComponents}
-                    </span>
-                  )}
-                </div>
+                <TextInput
+                  label="发行套件"
+                  path="/modules/apt_sources/settings/fallback/suite"
+                  placeholder="留空跟随装机配置"
+                  value={activeOfficial.suite}
+                  onChange={(value) => {
+                    commitOfficial({ ...activeOfficial, suite: value });
+                  }}
+                  error={errSuite}
+                />
+                <ListInput
+                  label="仓库组件"
+                  path="/modules/apt_sources/settings/fallback/components"
+                  hint="留空按发行版自动选择（如 main non-free-firmware）"
+                  value={activeOfficial.components}
+                  onChange={(value) => {
+                    commitOfficial({ ...activeOfficial, components: value });
+                  }}
+                  error={errComponents}
+                />
               </div>
 
               <div className="plan-section-sep">
                 <SettingList>
                   <SettingRow
+                    label="updates 套件"
+                    hint="写入 <suite>-updates 仓库"
+                    dataPath="/modules/apt_sources/settings/fallback/updates"
+                    checked={activeOfficial.updates}
+                    onChange={(checked) => {
+                      commitOfficial({ ...activeOfficial, updates: checked });
+                    }}
+                  />
+                  <SettingRow
+                    label="backports 套件"
+                    hint="写入 <suite>-backports 仓库"
+                    dataPath="/modules/apt_sources/settings/fallback/backports"
+                    checked={activeOfficial.backports}
+                    onChange={(checked) => {
+                      commitOfficial({ ...activeOfficial, backports: checked });
+                    }}
+                  />
+                  <SettingRow
                     label="安全更新源"
-                    hint="一并写入 debian-security 仓库"
+                    hint="写入发行版官方 security 仓库"
                     dataPath="/modules/apt_sources/settings/fallback/security"
                     checked={activeOfficial.security}
                     onChange={(checked) => {

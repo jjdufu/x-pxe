@@ -203,7 +203,10 @@ pub(crate) async fn fetch(
         AssetKind::IpxeUndionly | AssetKind::IpxeEfiX64 | AssetKind::IpxeSnponlyX64 => {
             ingest.ipxe(kind, source).await
         }
-        AssetKind::DebianFirmwareCpio => ingest.firmware(source, now).await,
+        AssetKind::DebianFirmwareCpio => {
+            let suite = body.suite.as_deref().unwrap_or("trixie");
+            ingest.firmware(source, suite, now).await
+        }
         AssetKind::DebianNetbootAmd64 => {
             let url = resolve_netboot_mirror(body.mirror.as_deref(), app.settings.offline)?;
             let suite = body.suite.as_deref().unwrap_or("trixie");
@@ -270,6 +273,9 @@ pub(crate) async fn activate(
 pub(crate) struct RollbackBody {
     /// 种类。
     kind: String,
+    /// 可选 Debian 发行套件。
+    #[serde(default)]
+    suite: Option<String>,
 }
 
 /// `POST /assets/rollback`（仅 admin）。
@@ -285,8 +291,9 @@ pub(crate) async fn rollback(
     let kind = kind_of(&body.kind)?;
     let actor = catalog_actor(&principal);
     let version = Catalog::new(&app.store, &app.settings.assets_dir())
-        .rollback(
+        .rollback_suite(
             kind,
+            body.suite.as_deref(),
             Operation {
                 actor: &actor,
                 now: app.now(),

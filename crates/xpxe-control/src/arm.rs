@@ -19,7 +19,7 @@ use xpxe_store::{IssuedSession, Pinned, Role, SessionRequest};
 use crate::app::App;
 use crate::artifacts::{self, AGENT_TOKEN, BOOT_TOKEN, META, SessionMeta};
 use crate::auth::Principal;
-use crate::precheck::{self, Checked};
+use crate::precheck::{self, Checked, CheckedMedia};
 use crate::transition::{Incoming, current_ttl, deliver, fresh_id};
 use crate::{Outcome, internal};
 
@@ -32,9 +32,8 @@ const fn session_ttl(ttl: &Ttl) -> std::time::Duration {
 }
 
 /// 从 netboot 资产的校验信息取成员文件哈希。
-fn member(checked: &Checked, name: &str) -> String {
-    checked
-        .netboot
+fn member(netboot: &xpxe_store::AssetRecord, name: &str) -> String {
+    netboot
         .meta
         .verify
         .get("files")
@@ -52,17 +51,40 @@ fn entry(name: &str, text: &str) -> (String, Vec<u8>) {
 
 /// 会话元数据（引导端据此服务内核、initrd 与固件）。
 fn session_meta(checked: &Checked, issued: &IssuedSession) -> SessionMeta {
-    SessionMeta {
-        node_id: checked.row.id,
-        channel: channel_name(checked).to_owned(),
-        linux: member(checked, "linux"),
-        initrd: member(checked, "initrd.gz"),
-        firmware_cpio: checked
-            .firmware_cpio
-            .as_ref()
-            .map(|record| record.meta.sha256.clone()),
-        firmware: checked.firmware.clone(),
-        expires_at: issued.expires_at,
+    match &checked.media {
+        CheckedMedia::Debian {
+            netboot,
+            firmware_cpio,
+        } => SessionMeta {
+            node_id: checked.row.id,
+            channel: channel_name(checked).to_owned(),
+            engine: xpxe_domain::ProfileEngine::DebianPreseed,
+            linux: member(netboot, "linux"),
+            initrd: member(netboot, "initrd.gz"),
+            firmware_cpio: firmware_cpio
+                .as_ref()
+                .map(|record| record.meta.sha256.clone()),
+            ubuntu_iso: None,
+            from_extract_dir: false,
+            firmware: checked.firmware.clone(),
+            expires_at: issued.expires_at,
+        },
+        CheckedMedia::Ubuntu {
+            iso_sha256,
+            kernel_sha256,
+            initrd_sha256,
+        } => SessionMeta {
+            node_id: checked.row.id,
+            channel: channel_name(checked).to_owned(),
+            engine: xpxe_domain::ProfileEngine::UbuntuAutoinstall,
+            linux: kernel_sha256.clone(),
+            initrd: initrd_sha256.clone(),
+            firmware_cpio: None,
+            ubuntu_iso: Some(iso_sha256.clone()),
+            from_extract_dir: true,
+            firmware: checked.firmware.clone(),
+            expires_at: issued.expires_at,
+        },
     }
 }
 
@@ -114,8 +136,6 @@ fn render_artifacts(
         entry(BOOT_TOKEN, issued.boot.as_str()),
         entry(AGENT_TOKEN, agent_token.as_str()),
         entry("boot.ipxe", rendered.boot_ipxe()),
-        entry("preseed.cfg", rendered.preseed()),
-        entry("partman-early.sh", rendered.partman_early()),
         entry("disk-select.sh", rendered.disk_select()),
         entry("late.sh", rendered.late()),
         entry("plan.json", &plan.json),
@@ -124,6 +144,7 @@ fn render_artifacts(
             serde_json::to_vec(&meta).map_err(internal)?,
         ),
     ];
+    push_engine_files(&mut files, checked.profile.1.engine(), &rendered);
     for (index, repo) in checked.profile.1.extra_repos().iter().enumerate() {
         files.push((
             format!("repo-key-{index}.asc"),
@@ -131,6 +152,31 @@ fn render_artifacts(
         ));
     }
     artifacts::write(&app.settings, &issued.session, &files)
+}
+
+/// 按装机引擎追加专属会话产物文件。
+fn push_engine_files(
+    files: &mut Vec<(String, Vec<u8>)>,
+    engine: xpxe_domain::ProfileEngine,
+    rendered: &xpxe_render::RenderedInstall,
+) {
+    match engine {
+        xpxe_domain::ProfileEngine::DebianPreseed => {
+            files.push(entry("preseed.cfg", rendered.preseed()));
+            files.push(entry("partman-early.sh", rendered.partman_early()));
+        }
+        xpxe_domain::ProfileEngine::UbuntuAutoinstall => {
+            files.push(entry(
+                "autoinstall-user-data",
+                rendered.autoinstall_user_data(),
+            ));
+            files.push(entry(
+                "autoinstall-meta-data",
+                rendered.autoinstall_meta_data(),
+            ));
+            files.push(entry("ubuntu-early.sh", rendered.ubuntu_early()));
+        }
+    }
 }
 
 /// 通道名。
@@ -159,7 +205,7 @@ fn abandon(app: &App, issued: &IssuedSession) {
 ///
 /// 角色不足、前置检查失败、渲染失败或转换被拒时返回错误。
 async fn arm_node(
-    app: &App,
+    app: &Arc<App>,
     principal: &Principal,
     node_id: i64,
     confirmation: Option<String>,

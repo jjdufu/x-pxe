@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use xpxe_domain::init::{PackageCatalog, PlainPath, TargetPlan};
+use xpxe_domain::init::{PlainPath, TargetPlan};
 use xpxe_domain::{Change, ConfigDocument, FieldError, NodeSpec, Profile};
 use xpxe_render::init::{DEFAULT_LOG_PATH, diff_lines, render_module, render_plan};
 use xpxe_render::{
@@ -136,15 +136,38 @@ fn render_profile(app: &App, profile: &Profile, spec: NodeSpec) -> Outcome<Vec<(
     });
     let rendered = render(&request)
         .map_err(|error| Failure::bad_request("RENDER_FAILED", error.to_string()))?;
-    Ok(vec![
-        ("boot.ipxe".to_owned(), rendered.boot_ipxe().to_owned()),
-        ("cmdline".to_owned(), rendered.cmdline().to_owned()),
-        ("preseed.cfg".to_owned(), rendered.preseed().to_owned()),
-        (
-            "disk-select.sh".to_owned(),
-            rendered.disk_select().to_owned(),
-        ),
-    ])
+    match profile.engine() {
+        xpxe_domain::ProfileEngine::DebianPreseed => Ok(vec![
+            ("boot.ipxe".to_owned(), rendered.boot_ipxe().to_owned()),
+            ("cmdline".to_owned(), rendered.cmdline().to_owned()),
+            ("preseed.cfg".to_owned(), rendered.preseed().to_owned()),
+            (
+                "disk-select.sh".to_owned(),
+                rendered.disk_select().to_owned(),
+            ),
+        ]),
+        xpxe_domain::ProfileEngine::UbuntuAutoinstall => Ok(vec![
+            ("boot.ipxe".to_owned(), rendered.boot_ipxe().to_owned()),
+            ("cmdline".to_owned(), rendered.cmdline().to_owned()),
+            (
+                "autoinstall/user-data".to_owned(),
+                rendered.autoinstall_user_data().to_owned(),
+            ),
+            (
+                "autoinstall/meta-data".to_owned(),
+                rendered.autoinstall_meta_data().to_owned(),
+            ),
+            (
+                "ubuntu-early.sh".to_owned(),
+                rendered.ubuntu_early().to_owned(),
+            ),
+            (
+                "disk-select.sh".to_owned(),
+                rendered.disk_select().to_owned(),
+            ),
+            ("late.sh".to_owned(), rendered.late().to_owned()),
+        ]),
+    }
 }
 
 /// 产物列表 → JSON。
@@ -245,7 +268,7 @@ fn plan_profile(app: &App, profile_id: Option<i64>) -> Outcome<Profile> {
     let first = app.store.configs().list(xpxe_domain::ConfigKind::Profile)?;
     match first.first() {
         Some(info) => Ok(app.store.configs().head::<Profile>(info.id)?.1),
-        None => Ok(Profile::load_preset("nexus-lvm")?),
+        None => Ok(Profile::load_preset("debian-13-trixie")?),
     }
 }
 
@@ -303,7 +326,7 @@ fn plan_preview(app: &App, body: PreviewBody) -> Outcome<Value> {
         .modules
         .packages
         .settings
-        .resolve(&PackageCatalog::builtin()?)
+        .resolve()
         .map_or(0, |list| list.len());
     let mut reply = json!({
         "ok": cross.is_empty(), "fields": cross, "modules": artifacts_json(&modules),

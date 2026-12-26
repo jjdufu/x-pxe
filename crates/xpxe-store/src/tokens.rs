@@ -331,6 +331,21 @@ impl<'store> Tokens<'store> {
         }
     }
 
+    /// 幂等地标记 `preseed_served_at`（供 Ubuntu Autoinstall 重入读取 `user-data` 同时防止重启循环）。
+    ///
+    /// # Errors
+    ///
+    /// 写入失败时返回错误。
+    pub fn mark_preseed_served(self, session: &SessionId, now: Timestamp) -> StoreResult<()> {
+        let _changed = self.store.write(|tx| {
+            Ok(tx.execute(
+                "UPDATE install_sessions SET preseed_served_at = ?2 WHERE id = ?1 AND preseed_served_at IS NULL",
+                [session.as_str(), ts(now)?.as_str()],
+            )?)
+        })?;
+        Ok(())
+    }
+
     /// 关闭会话并记录结果；关闭后令牌失效。
     ///
     /// # Errors

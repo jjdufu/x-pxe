@@ -338,10 +338,34 @@ pub(crate) fn aliases_content(profile: &ShellProfile) -> String {
 }
 
 /// deb822 段落。
-fn deb822(uri: &str, suites: &str, comps: &str) -> String {
+fn deb822(uri: &str, suites: &str, comps: &str, keyring: &str) -> String {
     format!(
-        "Types: deb\nURIs: {uri}\nSuites: {suites}\nComponents: {comps}\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg"
+        "Types: deb\nURIs: {uri}\nSuites: {suites}\nComponents: {comps}\nSigned-By: {keyring}"
     )
+}
+
+/// 根据引擎返回默认组件列表。
+fn default_components(profile: &Profile) -> Vec<&'static str> {
+    match profile.engine() {
+        xpxe_domain::ProfileEngine::DebianPreseed => {
+            vec!["main", "contrib", "non-free", "non-free-firmware"]
+        }
+        xpxe_domain::ProfileEngine::UbuntuAutoinstall => {
+            vec!["main", "restricted", "universe", "multiverse"]
+        }
+    }
+}
+
+/// 根据引擎返回归档签名公钥环路径。
+const fn keyring_for(profile: &Profile) -> &'static str {
+    match profile.engine() {
+        xpxe_domain::ProfileEngine::DebianPreseed => {
+            "/usr/share/keyrings/debian-archive-keyring.gpg"
+        }
+        xpxe_domain::ProfileEngine::UbuntuAutoinstall => {
+            "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+        }
+    }
 }
 
 /// APT 兜底源（deb822）；`None` 表示不写。
@@ -349,26 +373,45 @@ pub(crate) fn apt_fallback(fallback: &AptFallback, profile: &Profile) -> Option<
     match fallback {
         AptFallback::Off => None,
         AptFallback::Official {
-            suites,
+            suite,
+            updates,
+            backports,
             security,
             components,
         } => {
-            let comps = components
-                .iter()
-                .map(|item| item.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
-            let suite_text = suites
-                .iter()
-                .map(|item| item.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
-            let mut blocks = vec![deb822("https://deb.debian.org/debian", &suite_text, &comps)];
+            let base_suite = suite
+                .as_ref()
+                .map_or_else(|| profile.suite().as_str(), xpxe_domain::SuiteName::as_str);
+            let comps = if components.is_empty() {
+                default_components(profile).join(" ")
+            } else {
+                components.join(" ")
+            };
+            let mut suites = vec![base_suite.to_owned()];
+            if updates.is_on() {
+                suites.push(format!("{base_suite}-updates"));
+            }
+            if backports.is_on() {
+                suites.push(format!("{base_suite}-backports"));
+            }
+            let keyring = keyring_for(profile);
+            let (main_uri, sec_uri) = match profile.engine() {
+                xpxe_domain::ProfileEngine::DebianPreseed => (
+                    "https://deb.debian.org/debian",
+                    "https://deb.debian.org/debian-security",
+                ),
+                xpxe_domain::ProfileEngine::UbuntuAutoinstall => (
+                    "http://archive.ubuntu.com/ubuntu",
+                    "http://security.ubuntu.com/ubuntu",
+                ),
+            };
+            let mut blocks = vec![deb822(main_uri, &suites.join(" "), &comps, keyring)];
             if security.is_on() {
                 blocks.push(deb822(
-                    "https://deb.debian.org/debian-security",
-                    "trixie-security",
+                    sec_uri,
+                    &format!("{base_suite}-security"),
                     &comps,
+                    keyring,
                 ));
             }
             Some(blocks.join("\n\n"))
@@ -381,24 +424,48 @@ pub(crate) fn apt_fallback(fallback: &AptFallback, profile: &Profile) -> Option<
 fn profile_mirror(profile: &Profile) -> String {
     let mirror = profile.mirror();
     let scheme = mirror.scheme.as_str();
-    let comps = profile
-        .components()
-        .unique()
-        .into_iter()
-        .map(xpxe_domain::AptComponent::as_str)
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut suites = vec!["trixie"];
+    let suite = profile.suite().as_str();
+    let keyring = keyring_for(profile);
+    let comps = match profile.engine() {
+        xpxe_domain::ProfileEngine::DebianPreseed => profile
+            .components()
+            .unique()
+            .into_iter()
+            .map(xpxe_domain::AptComponent::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        xpxe_domain::ProfileEngine::UbuntuAutoinstall => profile
+            .ubuntu()
+            .filter(|opts| !opts.components.is_empty())
+            .map_or_else(
+                || default_components(profile).join(" "),
+                |opts| {
+                    opts.components
+                        .iter()
+                        .map(|item| item.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                },
+            ),
+    };
+    let mut suites = vec![suite.to_owned()];
     if profile.suites().updates {
-        suites.push("trixie-updates");
+        suites.push(format!("{suite}-updates"));
     }
     if profile.suites().backports {
-        suites.push("trixie-backports");
+        suites.push(format!("{suite}-backports"));
     }
     let main_uri = format!("{scheme}://{}{}", mirror.host_port, mirror.directory);
-    let mut blocks = vec![deb822(&main_uri, &suites.join(" "), &comps)];
+    let mut blocks = vec![deb822(&main_uri, &suites.join(" "), &comps, keyring)];
     let security = match profile.security() {
-        SecuritySource::Official => Some("http://security.debian.org/debian-security".to_owned()),
+        SecuritySource::Official => match profile.engine() {
+            xpxe_domain::ProfileEngine::DebianPreseed => {
+                Some("http://security.debian.org/debian-security".to_owned())
+            }
+            xpxe_domain::ProfileEngine::UbuntuAutoinstall => {
+                Some("http://security.ubuntu.com/ubuntu".to_owned())
+            }
+        },
         SecuritySource::Mirror {
             host_port,
             directory,
@@ -406,7 +473,7 @@ fn profile_mirror(profile: &Profile) -> String {
         SecuritySource::Disabled => None,
     };
     if let Some(uri) = security {
-        blocks.push(deb822(&uri, "trixie-security", &comps));
+        blocks.push(deb822(&uri, &format!("{suite}-security"), &comps, keyring));
     }
     blocks.join("\n\n")
 }

@@ -177,7 +177,29 @@ async fn asset(app: &App, pinned: Option<&str>, headers: &HeaderMap) -> Outcome<
     file(app.settings.assets_dir().join(digest), headers).await
 }
 
-/// 二进制资源：内核、initrd、固件包、agent 与 Redfish ISO（支持单段 Range）。
+/// 从资产目录或 ISO 抽取目录读取文件。
+///
+/// # Errors
+///
+/// 摘要为空或文件缺失时返回 404。
+async fn media_file(
+    app: &App,
+    from_extract_dir: bool,
+    digest: &str,
+    headers: &HeaderMap,
+) -> Outcome<Response> {
+    if digest.is_empty() {
+        return Err(Failure::not_found("资产未固定"));
+    }
+    let path = if from_extract_dir {
+        app.settings.manual_extract_dir().join(digest)
+    } else {
+        app.settings.assets_dir().join(digest)
+    };
+    file(path, headers).await
+}
+
+/// 二进制资源：内核、initrd、固件包、agent、Ubuntu ISO 与 Redfish ISO（支持单段 Range）。
 ///
 /// # Errors
 ///
@@ -185,20 +207,12 @@ async fn asset(app: &App, pinned: Option<&str>, headers: &HeaderMap) -> Outcome<
 async fn binary(app: &App, token: &str, rest: &str, headers: &HeaderMap) -> Outcome<Response> {
     match rest {
         "linux" => {
-            asset(
-                app,
-                Some(&meta(app, &authorize(app, token, Resource::Kernel)?)?.linux),
-                headers,
-            )
-            .await
+            let info = meta(app, &authorize(app, token, Resource::Kernel)?)?;
+            media_file(app, info.from_extract_dir, &info.linux, headers).await
         }
         "initrd.gz" => {
-            asset(
-                app,
-                Some(&meta(app, &authorize(app, token, Resource::Initrd)?)?.initrd),
-                headers,
-            )
-            .await
+            let info = meta(app, &authorize(app, token, Resource::Initrd)?)?;
+            media_file(app, info.from_extract_dir, &info.initrd, headers).await
         }
         "firmware.cpio.gz" => {
             asset(
@@ -209,6 +223,14 @@ async fn binary(app: &App, token: &str, rest: &str, headers: &HeaderMap) -> Outc
                 headers,
             )
             .await
+        }
+        "install.iso" => {
+            let info = meta(app, &authorize(app, token, Resource::Iso)?)?;
+            let iso = info
+                .ubuntu_iso
+                .as_deref()
+                .ok_or_else(|| Failure::not_found("会话未关联 Ubuntu ISO"))?;
+            file(app.settings.manual_iso_dir().join(iso), headers).await
         }
         "agent" => {
             // late.sh 用引导令牌下载 agent（二进制本身不含敏感信息），两种令牌都接受。
@@ -233,6 +255,28 @@ async fn binary(app: &App, token: &str, rest: &str, headers: &HeaderMap) -> Outc
     }
 }
 
+/// Ubuntu Autoinstall 可重入 `NoCloud` 文档端点。
+///
+/// # Errors
+///
+/// 令牌无效或文件缺失时返回错误。
+fn serve_autoinstall(app: &App, token: &str, rest: &str) -> Outcome<Response> {
+    let session = authorize(app, token, Resource::Preseed)?;
+    match rest {
+        "autoinstall/user-data" => {
+            app.store
+                .tokens()
+                .mark_preseed_served(&session, app.now())?;
+            text(app, &session, "autoinstall-user-data")
+        }
+        "autoinstall/meta-data" => text(app, &session, "autoinstall-meta-data"),
+        "autoinstall/vendor-data" => {
+            Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], "").into_response())
+        }
+        _ => Err(Failure::not_found("未知资源")),
+    }
+}
+
 /// `GET /p/{token}/{rest}`。
 ///
 /// # Errors
@@ -247,8 +291,6 @@ pub(crate) async fn get(
     match rest.as_str() {
         "boot.ipxe" => {
             let session = authorize(&app, &token, Resource::IpxeScript)?;
-            // preseed 已取走（安装器启动过）后再次进入：虚拟介质未弹出或节点重启又走到本会话脚本，
-            // 回落到下一个启动项（已装好的系统盘），不再引导安装器（preseed 一次性，再引导也只会停在 d-i 报错）
             if app
                 .store
                 .tokens()
@@ -272,8 +314,11 @@ pub(crate) async fn get(
             "preseed.cfg",
             &ip,
         ),
-        "partman-early.sh" | "disk-select.sh" | "late.sh" => {
+        "partman-early.sh" | "ubuntu-early.sh" | "disk-select.sh" | "late.sh" => {
             text(&app, &authorize(&app, &token, Resource::Preseed)?, &rest)
+        }
+        "autoinstall/user-data" | "autoinstall/meta-data" | "autoinstall/vendor-data" => {
+            serve_autoinstall(&app, &token, &rest)
         }
         "plan.json" => once(
             &app,
@@ -282,7 +327,7 @@ pub(crate) async fn get(
             "plan.json",
             &ip,
         ),
-        "linux" | "initrd.gz" | "firmware.cpio.gz" | "agent" | "boot.iso" => {
+        "linux" | "initrd.gz" | "firmware.cpio.gz" | "agent" | "boot.iso" | "install.iso" => {
             binary(&app, &token, &rest, &headers).await
         }
         other => match other

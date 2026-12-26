@@ -7,6 +7,45 @@ use super::{
     ProfileParts, RootAccount, SizeSpec,
 };
 
+/// Ubuntu 引擎要求主用户，且四个预置模板均通过校验。
+///
+/// # Errors
+///
+/// 约束未生效时返回错误。
+#[test]
+fn ubuntu_requires_primary_user_and_offline_warns() -> TestResult {
+    let ubuntu = Profile::load_preset("ubuntu-24.04-noble")?;
+    ensure_eq(
+        &ubuntu.engine(),
+        &super::ProfileEngine::UbuntuAutoinstall,
+        "engine",
+    )?;
+    ensure_eq(&ubuntu.suite().as_str(), &"noble", "suite")?;
+    ensure(
+        !ubuntu.offline_warnings(true).is_empty(),
+        "官方 Ubuntu 镜像离线应告警",
+    )?;
+    let mut parts = ubuntu.parts().clone();
+    parts.accounts.primary_user = None;
+    if parts.accounts.root == RootAccount::Disabled {
+        parts.accounts.root = RootAccount::Hash {
+            hash: super::CryptSecret::parse(
+                "$6$xpxesaltxpxesalt$iFdzdNjxB/OBPF2XSlT.u.sRRMJraJo0vQhUZ5SC65wTzKtg3D9EK5pe8kURU4jdOBRVVOFFTXkn0lEjKv7Am.",
+            )?,
+        };
+    }
+    match Profile::new(parts) {
+        Err(errors) => ensure(
+            errors
+                .iter()
+                .any(|error| error.code == "primary_user_required"),
+            "Ubuntu 无主用户应失败",
+        )?,
+        Ok(_) => return Err("Ubuntu 无主用户应被拒绝".into()),
+    }
+    Ok(())
+}
+
 /// 两个内置预设均可加载并通过校验。
 ///
 /// # Errors
@@ -266,7 +305,7 @@ fn document_kind() -> TestResult {
     )?;
     ensure_eq(
         &<Profile as crate::versioning::ConfigDocument>::SCHEMA,
-        &1,
+        &2,
         "schema",
     )?;
     Ok(())

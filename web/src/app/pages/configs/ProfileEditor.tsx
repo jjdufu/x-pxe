@@ -1,6 +1,6 @@
 // 装机配置编辑器：与初始化计划编辑器统一的吸顶保存栏 + 6 分组横向切换卡 + 单列全宽聚焦表单（零原始 JSON 框）+ 按需右侧预览抽屉。
 import { useState, type KeyboardEvent } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { Button } from "../../../components/ui/button";
 import { Checkbox, NumberField, RadioCards } from "../../../components/ui/controls";
 import { Drawer } from "../../../components/ui/dialog";
@@ -10,8 +10,9 @@ import { Segmented } from "../../../components/ui/tabs";
 import { cx } from "../../../lib/cx";
 import type { FieldIssue } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
-import { useConfigHead, useNodes } from "../../data";
-import { ListInput, TextInput } from "./inputs";
+import { useConfigHead, useIsos, useNodes } from "../../data";
+import { ExportConfigDialog, ImportConfigDialog } from "./ConfigTransferDialogs";
+import { LinesInput, ListInput, TextInput } from "./inputs";
 import { enumLabel } from "./plan-labels";
 import { PlanSectionCard, SettingList, SettingRow } from "./plan-forms/PlanSection";
 import { PreviewPane } from "./PreviewPane";
@@ -21,6 +22,21 @@ import { ProfileDiskForm, ProfilePartitioningForm } from "./profile-forms/Profil
 import { getPath, IssuesAlert, issueMap, SaveBar, setPath, StaleBanner, useDraft, usePreview, type Doc } from "./shared";
 
 const COMPONENTS = ["main", "contrib", "non_free", "non_free_firmware"] as const;
+const UBUNTU_COMPONENTS = ["main", "restricted", "universe", "multiverse"] as const;
+
+function engineOf(doc: Doc): "debian_preseed" | "ubuntu_autoinstall" {
+  return doc.engine === "ubuntu_autoinstall" ? "ubuntu_autoinstall" : "debian_preseed";
+}
+
+function defaultUbuntuOptions(): Record<string, unknown> {
+  return {
+    iso_sha256: null,
+    kernel_path: "/casper/vmlinuz",
+    initrd_path: "/casper/initrd",
+    offline_fallback: true,
+    components: [...UBUNTU_COMPONENTS],
+  };
+}
 
 interface ProfileSectionDef {
   id: ProfileSectionId;
@@ -39,16 +55,16 @@ const PROFILE_SECTIONS: readonly ProfileSectionDef[] = [
     order: 1,
     label: "基础与网络",
     group: "系统基础",
-    description: "设置安装期语言环境、键盘布局、时区、NTP 时间源与内核控制台。",
-    prefixes: ["/locale", "/keymap", "/timezone", "/ntp", "/console"],
+    description: "设置装机引擎、发行套件、内核包、区域、NTP 与控制台。",
+    prefixes: ["/engine", "/suite", "/kernel_package", "/ubuntu", "/locale", "/keymap", "/timezone", "/ntp", "/console"],
   },
   {
     id: "mirror",
     order: 2,
-    label: "镜像源与 APT",
+    label: "镜像源与软件包",
     group: "软件源",
-    description: "配置主镜像地址、安全更新源、发行套件、仓库组件与初始软件任务。",
-    prefixes: ["/mirror", "/security", "/suites", "/components", "/tasks"],
+    description: "配置主镜像地址、安全更新源、仓库组件与装机期预装包。",
+    prefixes: ["/mirror", "/security", "/suites", "/components", "/tasks", "/preinstall_packages"],
   },
   {
     id: "accounts",
@@ -128,10 +144,10 @@ function accountSummary(doc: Doc): string {
 }
 
 function sectionBadge(sectionId: ProfileSectionId, doc: Doc): string {
+  const isUbuntu = engineOf(doc) === "ubuntu_autoinstall";
   if (sectionId === "base") {
-    const locale = typeof doc.locale === "string" && doc.locale !== "" ? doc.locale : "en_US.UTF-8";
-    const tz = typeof doc.timezone === "string" && doc.timezone !== "" ? doc.timezone : "Asia/Shanghai";
-    return `${locale} · ${tz}`;
+    const suite = typeof doc.suite === "string" && doc.suite !== "" ? doc.suite : isUbuntu ? "noble" : "trixie";
+    return `${isUbuntu ? "Ubuntu" : "Debian"} · ${suite}`;
   }
   if (sectionId === "mirror") {
     const mirror = asRecord(doc.mirror);
@@ -155,12 +171,16 @@ function ProfileSectionBody({
   sectionId,
   doc,
   set,
+  replaceDoc,
   errors,
+  isoOptions,
 }: {
   sectionId: ProfileSectionId;
   doc: Doc;
   set: (path: string[], value: unknown) => void;
+  replaceDoc: (next: Doc) => void;
   errors: Record<string, string>;
+  isoOptions: { value: string; label: string }[];
 }) {
   const str = (path: string[]) => {
     const value = getPath(doc, path);
@@ -171,10 +191,145 @@ function ProfileSectionBody({
     return Array.isArray(value) ? value.map(String) : [];
   };
   const err = (path: string) => errors[path];
+  const engine = engineOf(doc);
+  const isUbuntu = engine === "ubuntu_autoinstall";
+  const suiteLabel = str(["suite"]) || (isUbuntu ? "noble" : "trixie");
 
   if (sectionId === "base") {
+    const ubuntuOpts = asRecord(doc.ubuntu);
+    const isoValue = typeof ubuntuOpts.iso_sha256 === "string" ? ubuntuOpts.iso_sha256 : "";
+    const handleEngineChange = (next: string) => {
+      if (next === "ubuntu_autoinstall") {
+        replaceDoc({
+          ...doc,
+          engine: "ubuntu_autoinstall",
+          suite: str(["suite"]) === "" || str(["suite"]) === "trixie" || str(["suite"]) === "bookworm" ? "noble" : str(["suite"]),
+          kernel_package: str(["kernel_package"]) === "" || str(["kernel_package"]) === "linux-image-amd64" ? "linux-generic" : str(["kernel_package"]),
+          ubuntu: Object.keys(ubuntuOpts).length > 0 ? ubuntuOpts : defaultUbuntuOptions(),
+          mirror:
+            str(["mirror", "directory"]) === "/debian"
+              ? { scheme: "http", host_port: "archive.ubuntu.com", directory: "/ubuntu" }
+              : asRecord(doc.mirror),
+        });
+      } else {
+        replaceDoc({
+          ...doc,
+          engine: "debian_preseed",
+          suite: str(["suite"]) === "" || str(["suite"]) === "noble" || str(["suite"]) === "resolute" ? "trixie" : str(["suite"]),
+          kernel_package: str(["kernel_package"]) === "" || str(["kernel_package"]) === "linux-generic" ? "linux-image-amd64" : str(["kernel_package"]),
+          ubuntu: null,
+          mirror:
+            str(["mirror", "directory"]) === "/ubuntu"
+              ? { scheme: "https", host_port: "deb.debian.org", directory: "/debian" }
+              : asRecord(doc.mirror),
+        });
+      }
+    };
+
     return (
       <div className="page-stack">
+        <PlanSectionCard title="引擎与系统">
+          <div className="page-stack">
+            <div className="field-grid-3">
+              <div data-path="/engine">
+                <Segmented
+                  label="装机引擎"
+                  value={engine}
+                  onChange={handleEngineChange}
+                  options={[
+                    { value: "debian_preseed", label: "Debian Preseed" },
+                    { value: "ubuntu_autoinstall", label: "Ubuntu Autoinstall" },
+                  ]}
+                />
+              </div>
+              <TextInput
+                label="发行套件"
+                path="/suite"
+                placeholder={isUbuntu ? "noble" : "trixie"}
+                value={str(["suite"])}
+                onChange={(value) => {
+                  set(["suite"], value);
+                }}
+                error={err("/suite")}
+              />
+              <TextInput
+                label="内核包"
+                path="/kernel_package"
+                placeholder={isUbuntu ? "linux-generic" : "linux-image-amd64"}
+                value={str(["kernel_package"])}
+                onChange={(value) => {
+                  set(["kernel_package"], value);
+                }}
+                error={err("/kernel_package")}
+              />
+            </div>
+
+            {isUbuntu && (
+              <div className="plan-section-sep page-stack">
+                <Alert tone="info" title="内存要求">
+                  Ubuntu Live Server ISO 会加载至内存运行，目标机需至少 4 GiB 内存。
+                </Alert>
+                <div className="field-grid">
+                  <div data-path="/ubuntu/iso_sha256">
+                    <Select
+                      label="Ubuntu ISO 镜像"
+                      value={isoValue}
+                      onChange={(value) => {
+                        set(["ubuntu"], {
+                          ...defaultUbuntuOptions(),
+                          ...ubuntuOpts,
+                          iso_sha256: value === "" ? null : value,
+                        });
+                      }}
+                      options={[{ value: "", label: "暂未绑定" }, ...isoOptions]}
+                    />
+                    {isoOptions.length === 0 && (
+                      <p className="muted-text">
+                        暂无 ISO 镜像，请先前往 <Link to="/assets">资产管理</Link> 上传。
+                      </p>
+                    )}
+                    {err("/ubuntu/iso_sha256") !== undefined && (
+                      <span className="ui-error-msg" role="alert">
+                        {err("/ubuntu/iso_sha256")}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <details className="plan-policy-fold">
+                  <summary className="plan-policy-summary">
+                    <span>ISO 引导路径</span>
+                    <span className="muted-text mono">
+                      {typeof ubuntuOpts.kernel_path === "string" ? ubuntuOpts.kernel_path : "/casper/vmlinuz"}
+                    </span>
+                  </summary>
+                  <div className="plan-policy-body field-grid">
+                    <TextInput
+                      label="内核路径"
+                      path="/ubuntu/kernel_path"
+                      placeholder="/casper/vmlinuz"
+                      value={typeof ubuntuOpts.kernel_path === "string" ? ubuntuOpts.kernel_path : "/casper/vmlinuz"}
+                      onChange={(value) => {
+                        set(["ubuntu"], { ...defaultUbuntuOptions(), ...ubuntuOpts, kernel_path: value });
+                      }}
+                      error={err("/ubuntu/kernel_path")}
+                    />
+                    <TextInput
+                      label="initrd 路径"
+                      path="/ubuntu/initrd_path"
+                      placeholder="/casper/initrd"
+                      value={typeof ubuntuOpts.initrd_path === "string" ? ubuntuOpts.initrd_path : "/casper/initrd"}
+                      onChange={(value) => {
+                        set(["ubuntu"], { ...defaultUbuntuOptions(), ...ubuntuOpts, initrd_path: value });
+                      }}
+                      error={err("/ubuntu/initrd_path")}
+                    />
+                  </div>
+                </details>
+              </div>
+            )}
+          </div>
+        </PlanSectionCard>
+
         <PlanSectionCard title="区域与时钟">
           <div className="field-grid-3">
             <TextInput
@@ -241,6 +396,8 @@ function ProfileSectionBody({
   if (sectionId === "mirror") {
     const securityType = str(["security", "type"]) || "official";
     const components = arr(["components", "items"]);
+    const ubuntuOpts = asRecord(doc.ubuntu);
+    const ubuntuComps = Array.isArray(ubuntuOpts.components) ? ubuntuOpts.components.map(String) : [...UBUNTU_COMPONENTS];
     return (
       <div className="page-stack">
         <PlanSectionCard title="主镜像源">
@@ -272,7 +429,7 @@ function ProfileSectionBody({
               <TextInput
                 label="主机:端口"
                 path="/mirror/host_port"
-                placeholder="deb.debian.org"
+                placeholder={isUbuntu ? "archive.ubuntu.com" : "deb.debian.org"}
                 value={str(["mirror", "host_port"])}
                 onChange={(value) => {
                   set(["mirror", "host_port"], value);
@@ -282,7 +439,7 @@ function ProfileSectionBody({
               <TextInput
                 label="目录"
                 path="/mirror/directory"
-                placeholder="/debian"
+                placeholder={isUbuntu ? "/ubuntu" : "/debian"}
                 value={str(["mirror", "directory"])}
                 onChange={(value) => {
                   set(["mirror", "directory"], value);
@@ -293,106 +450,160 @@ function ProfileSectionBody({
           </div>
         </PlanSectionCard>
 
-        <PlanSectionCard title="安全更新源" dataPath="/security">
-          <div className="page-stack">
-            <RadioCards
-              label="安全更新策略"
-              value={securityType}
-              onChange={(value) => {
-                set(
-                  ["security"],
-                  value === "mirror"
-                    ? { type: "mirror", host_port: str(["mirror", "host_port"]), directory: "/debian-security" }
-                    : { type: value },
-                );
-              }}
-              options={[
-                { value: "official", title: "官方", sub: "security.debian.org" },
-                { value: "mirror", title: "镜像", sub: "自建安全镜像" },
-                { value: "disabled", title: "关闭", sub: "离线环境" },
-              ]}
-            />
-            {securityType === "mirror" && (
-              <div className="plan-section-sep field-grid">
-                <TextInput
-                  label="安全源主机:端口"
-                  path="/security/host_port"
-                  placeholder="mirror.internal:8081"
-                  value={str(["security", "host_port"])}
-                  onChange={(value) => {
-                    set(["security", "host_port"], value);
-                  }}
-                  error={err("/security/host_port")}
-                />
-                <TextInput
-                  label="安全源目录"
-                  path="/security/directory"
-                  placeholder="/debian-security"
-                  value={str(["security", "directory"])}
-                  onChange={(value) => {
-                    set(["security", "directory"], value);
-                  }}
-                  error={err("/security/directory")}
-                />
+        {isUbuntu ? (
+          <PlanSectionCard title="Ubuntu 仓库与离线回退">
+            <div className="page-stack">
+              <div className="page-stack" data-path="/ubuntu/components">
+                <span className="ui-label">仓库组件</span>
+                <div className="plan-check-group">
+                  {UBUNTU_COMPONENTS.map((item) => (
+                    <Checkbox
+                      key={item}
+                      label={item}
+                      checked={ubuntuComps.includes(item)}
+                      onChange={(checked) => {
+                        const next = checked
+                          ? UBUNTU_COMPONENTS.filter((name) => name === item || ubuntuComps.includes(name))
+                          : ubuntuComps.filter((name) => name !== item);
+                        set(["ubuntu"], { ...defaultUbuntuOptions(), ...ubuntuOpts, components: next });
+                      }}
+                    />
+                  ))}
+                </div>
               </div>
-            )}
-          </div>
-        </PlanSectionCard>
-
-        <PlanSectionCard title="套件与仓库组件">
-          <div className="page-stack">
-            <SettingList>
-              <SettingRow
-                label="updates 套件"
-                hint="启用 trixie-updates 常规更新源"
-                dataPath="/suites/updates"
-                checked={getPath(doc, ["suites", "updates"]) === true}
-                onChange={(value) => {
-                  set(["suites", "updates"], value);
-                }}
-              />
-              <SettingRow
-                label="backports 套件"
-                hint="启用 trixie-backports 向后移植源"
-                dataPath="/suites/backports"
-                checked={getPath(doc, ["suites", "backports"]) === true}
-                onChange={(value) => {
-                  set(["suites", "backports"], value);
-                }}
-              />
-            </SettingList>
-            <div className="plan-section-sep page-stack" data-path="/components/items">
-              <span className="ui-label">仓库组件</span>
-              <div className="plan-check-group">
-                {COMPONENTS.map((item) => (
-                  <Checkbox
-                    key={item}
-                    label={enumLabel(item)}
-                    checked={components.includes(item)}
-                    onChange={(checked) => {
-                      set(
-                        ["components", "items"],
-                        checked ? COMPONENTS.filter((name) => name === item || components.includes(name)) : components.filter((name) => name !== item),
-                      );
+              <div className="plan-section-sep">
+                <SettingList>
+                  <SettingRow
+                    label="断网回退"
+                    hint="镜像不可达时回退到 ISO 内置离线源"
+                    dataPath="/ubuntu/offline_fallback"
+                    checked={ubuntuOpts.offline_fallback !== false}
+                    onChange={(value) => {
+                      set(["ubuntu"], { ...defaultUbuntuOptions(), ...ubuntuOpts, offline_fallback: value });
                     }}
                   />
-                ))}
+                </SettingList>
               </div>
             </div>
-          </div>
-        </PlanSectionCard>
+          </PlanSectionCard>
+        ) : (
+          <>
+            <PlanSectionCard title="安全更新源" dataPath="/security">
+              <div className="page-stack">
+                <RadioCards
+                  label="安全更新策略"
+                  value={securityType}
+                  onChange={(value) => {
+                    set(
+                      ["security"],
+                      value === "mirror"
+                        ? { type: "mirror", host_port: str(["mirror", "host_port"]), directory: "/debian-security" }
+                        : { type: value },
+                    );
+                  }}
+                  options={[
+                    { value: "official", title: "官方", sub: "security.debian.org" },
+                    { value: "mirror", title: "镜像", sub: "自建安全镜像" },
+                    { value: "disabled", title: "关闭", sub: "离线环境" },
+                  ]}
+                />
+                {securityType === "mirror" && (
+                  <div className="plan-section-sep field-grid">
+                    <TextInput
+                      label="安全源主机:端口"
+                      path="/security/host_port"
+                      placeholder="mirror.internal:8081"
+                      value={str(["security", "host_port"])}
+                      onChange={(value) => {
+                        set(["security", "host_port"], value);
+                      }}
+                      error={err("/security/host_port")}
+                    />
+                    <TextInput
+                      label="安全源目录"
+                      path="/security/directory"
+                      placeholder="/debian-security"
+                      value={str(["security", "directory"])}
+                      onChange={(value) => {
+                        set(["security", "directory"], value);
+                      }}
+                      error={err("/security/directory")}
+                    />
+                  </div>
+                )}
+              </div>
+            </PlanSectionCard>
 
-        <PlanSectionCard title="初始软件任务">
-          <ListInput
-            label="tasksel 任务"
-            path="/tasks/items"
-            hint="常用如 ssh-server, standard"
-            value={arr(["tasks", "items"])}
-            onChange={(value) => {
-              set(["tasks", "items"], value);
-            }}
-            error={err("/tasks/items")}
-          />
+            <PlanSectionCard title="套件与仓库组件">
+              <div className="page-stack">
+                <SettingList>
+                  <SettingRow
+                    label="updates 套件"
+                    hint={`启用 ${suiteLabel}-updates 常规更新源`}
+                    dataPath="/suites/updates"
+                    checked={getPath(doc, ["suites", "updates"]) === true}
+                    onChange={(value) => {
+                      set(["suites", "updates"], value);
+                    }}
+                  />
+                  <SettingRow
+                    label="backports 套件"
+                    hint={`启用 ${suiteLabel}-backports 向后移植源`}
+                    dataPath="/suites/backports"
+                    checked={getPath(doc, ["suites", "backports"]) === true}
+                    onChange={(value) => {
+                      set(["suites", "backports"], value);
+                    }}
+                  />
+                </SettingList>
+                <div className="plan-section-sep page-stack" data-path="/components/items">
+                  <span className="ui-label">仓库组件</span>
+                  <div className="plan-check-group">
+                    {COMPONENTS.map((item) => (
+                      <Checkbox
+                        key={item}
+                        label={enumLabel(item)}
+                        checked={components.includes(item)}
+                        onChange={(checked) => {
+                          set(
+                            ["components", "items"],
+                            checked ? COMPONENTS.filter((name) => name === item || components.includes(name)) : components.filter((name) => name !== item),
+                          );
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </PlanSectionCard>
+          </>
+        )}
+
+        <PlanSectionCard title="装机期软件">
+          <div className="page-stack">
+            {!isUbuntu && (
+              <ListInput
+                label="tasksel 任务"
+                path="/tasks/items"
+                hint="常用如 ssh-server, standard"
+                value={arr(["tasks", "items"])}
+                onChange={(value) => {
+                  set(["tasks", "items"], value);
+                }}
+                error={err("/tasks/items")}
+              />
+            )}
+            <LinesInput
+              label="装机期预装软件包（每行一个）"
+              path="/preinstall_packages"
+              mono
+              value={arr(["preinstall_packages"])}
+              onChange={(value) => {
+                set(["preinstall_packages"], value);
+              }}
+              error={err("/preinstall_packages")}
+            />
+          </div>
         </PlanSectionCard>
       </div>
     );
@@ -439,67 +650,69 @@ function ProfileSectionBody({
   const extraRepos = Array.isArray(doc.extra_repos) ? doc.extra_repos.map(asRecord) : [];
   return (
     <div className="page-stack">
-      <PlanSectionCard title="安装器选项">
-        <div className="page-stack">
-          <div className="field-grid">
-            <div data-path="/pkgsel_upgrade">
-              <Select
-                label="安装时升级"
-                value={str(["pkgsel_upgrade"]) || "none"}
-                onChange={(value) => {
-                  set(["pkgsel_upgrade"], value);
-                }}
-                options={[
-                  { value: "none", label: "不升级" },
-                  { value: "safe_upgrade", label: "安全升级" },
-                  { value: "full_upgrade", label: "完全升级" },
-                ]}
-              />
+      {!isUbuntu && (
+        <PlanSectionCard title="安装器选项">
+          <div className="page-stack">
+            <div className="field-grid">
+              <div data-path="/pkgsel_upgrade">
+                <Select
+                  label="安装时升级"
+                  value={str(["pkgsel_upgrade"]) || "none"}
+                  onChange={(value) => {
+                    set(["pkgsel_upgrade"], value);
+                  }}
+                  options={[
+                    { value: "none", label: "不升级" },
+                    { value: "safe_upgrade", label: "安全升级" },
+                    { value: "full_upgrade", label: "完全升级" },
+                  ]}
+                />
+              </div>
+              <div data-path="/debug">
+                <Segmented
+                  label="安装器调试"
+                  value={debugType}
+                  onChange={(value) => {
+                    set(["debug"], value === "debconf" ? { type: "debconf", level: 5 } : { type: "off" });
+                  }}
+                  options={[
+                    { value: "off", label: "关闭" },
+                    { value: "debconf", label: "debconf" },
+                  ]}
+                />
+              </div>
             </div>
-            <div data-path="/debug">
-              <Segmented
-                label="安装器调试"
-                value={debugType}
-                onChange={(value) => {
-                  set(["debug"], value === "debconf" ? { type: "debconf", level: 5 } : { type: "off" });
-                }}
-                options={[
-                  { value: "off", label: "关闭" },
-                  { value: "debconf", label: "debconf" },
-                ]}
-              />
+
+            {debugType === "debconf" && (
+              <div className="field-grid" data-path="/debug/level">
+                <NumberField
+                  label="debconf 级别"
+                  min={1}
+                  max={5}
+                  value={typeof level === "number" ? level : 5}
+                  onChange={(value) => {
+                    set(["debug", "level"], value);
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="plan-section-sep">
+              <SettingList>
+                <SettingRow
+                  label="附加固件 cpio"
+                  hint="随内核一并下发 Debian firmware.cpio.gz 驱动归档"
+                  dataPath="/firmware_cpio"
+                  checked={getPath(doc, ["firmware_cpio"]) === true}
+                  onChange={(value) => {
+                    set(["firmware_cpio"], value);
+                  }}
+                />
+              </SettingList>
             </div>
           </div>
-
-          {debugType === "debconf" && (
-            <div className="field-grid" data-path="/debug/level">
-              <NumberField
-                label="debconf 级别"
-                min={1}
-                max={5}
-                value={typeof level === "number" ? level : 5}
-                onChange={(value) => {
-                  set(["debug", "level"], value);
-                }}
-              />
-            </div>
-          )}
-
-          <div className="plan-section-sep">
-            <SettingList>
-              <SettingRow
-                label="附加固件 cpio"
-                hint="随内核一并下发 Debian firmware.cpio.gz 驱动归档"
-                dataPath="/firmware_cpio"
-                checked={getPath(doc, ["firmware_cpio"]) === true}
-                onChange={(value) => {
-                  set(["firmware_cpio"], value);
-                }}
-              />
-            </SettingList>
-          </div>
-        </div>
-      </PlanSectionCard>
+        </PlanSectionCard>
+      )}
 
       <ProfileExtraReposForm
         repos={extraRepos}
@@ -515,13 +728,20 @@ function ProfileSectionBody({
 function Editor({ id }: { id: number }) {
   const head = useConfigHead<Doc>("profile", id);
   const nodes = useNodes();
+  const isos = useIsos();
   const draft = useDraft(head.data);
   const [context, setContext] = useState("dhcp");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [selected, setSelected] = useState<ProfileSectionId>("base");
   const live = usePreview("profile", draft.doc === null ? null : { document: draft.doc, context, base: { object_id: id, version: draft.base } });
   const issues = live.result?.fields ?? [];
   const errors = issueMap(issues);
+  const isoOptions = (isos.data?.items ?? []).map((item) => ({
+    value: item.iso.sha256,
+    label: `${item.iso.label || item.iso.volume_id} (${item.iso.sha256.slice(0, 8)})`,
+  }));
   const contextOptions = [
     { value: "dhcp", label: "DHCP 样例" },
     { value: "static", label: "静态地址样例" },
@@ -571,6 +791,11 @@ function Editor({ id }: { id: number }) {
                   ) : null}
                   <span className="save-bar-sep" aria-hidden="true" />
                   <span className="save-bar-metric">
+                    <span className="muted-text">系统</span>
+                    <span className="save-bar-val mono">{sectionBadge("base", doc)}</span>
+                  </span>
+                  <span className="save-bar-sep" aria-hidden="true" />
+                  <span className="save-bar-metric">
                     <span className="muted-text">分区</span>
                     <span className="save-bar-val">{partitionSummary(doc)}</span>
                   </span>
@@ -582,15 +807,33 @@ function Editor({ id }: { id: number }) {
                 </div>
               }
               actions={
-                <Button
-                  variant="outline"
-                  data-testid="profile-preview-btn"
-                  onClick={() => {
-                    setPreviewOpen(true);
-                  }}
-                >
-                  渲染预览
-                </Button>
+                <div className="inline-actions">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setImportOpen(true);
+                    }}
+                  >
+                    导入
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setExportOpen(true);
+                    }}
+                  >
+                    导出
+                  </Button>
+                  <Button
+                    variant="outline"
+                    data-testid="profile-preview-btn"
+                    onClick={() => {
+                      setPreviewOpen(true);
+                    }}
+                  >
+                    渲染预览
+                  </Button>
+                </div>
               }
             />
             <StaleBanner show={draft.stale && draft.dirty} onReload={draft.reload} />
@@ -647,6 +890,10 @@ function Editor({ id }: { id: number }) {
                   sectionId={current.id}
                   doc={doc}
                   errors={errors}
+                  isoOptions={isoOptions}
+                  replaceDoc={(next) => {
+                    draft.setDoc(next);
+                  }}
                   set={(path, value) => {
                     draft.setDoc(setPath(doc, path, value));
                   }}
@@ -672,6 +919,23 @@ function Editor({ id }: { id: number }) {
                 )}
               </div>
             </Drawer>
+            <ExportConfigDialog
+              open={exportOpen}
+              onOpenChange={setExportOpen}
+              kind="profile"
+              name={name}
+              document={doc}
+            />
+            <ImportConfigDialog
+              open={importOpen}
+              onOpenChange={setImportOpen}
+              kind="profile"
+              mode="replace"
+              onApply={(_targetName, imported) => {
+                draft.setDoc({ ...imported, name: doc.name });
+                return true;
+              }}
+            />
           </div>
         );
       }}

@@ -21,33 +21,5 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
   sed -i -E 's/^#[[:space:]]*(deb(-src)?[[:space:]]+https?:)/\1/' "$f"
 done
 shopt -u nullglob
-has_net_src=0
-if grep -RqhE '^[[:space:]]*deb(-src)?[[:space:]]+https?:' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null; then
-  has_net_src=1
-fi
-shopt -s nullglob
-for f in /etc/apt/sources.list.d/*.sources; do
-  if grep -qiE '^URIs:[[:space:]]*https?:' "$f"; then
-    has_net_src=1
-    break
-  fi
-done
-shopt -u nullglob
-if [[ "$has_net_src" -eq 0 ]]; then
-  echo "未检测到网络 APT 源，写入兜底 deb822 源"
-  cat > /etc/apt/sources.list.d/debian.sources << 'XPXE_EOF'
-Types: deb
-URIs: https://deb.debian.org/debian
-Suites: trixie trixie-updates trixie-backports
-Components: main contrib non-free non-free-firmware
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
-
-Types: deb
-URIs: https://deb.debian.org/debian-security
-Suites: trixie-security
-Components: main contrib non-free non-free-firmware
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
-XPXE_EOF
-fi
 apt-get autoclean -y || true
 apt-get update

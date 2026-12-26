@@ -12,6 +12,7 @@ import { cx } from "../../../lib/cx";
 import type { InitModuleInfo, InitModules, ModuleSlot } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
 import { useConfigHead, useInitModules } from "../../data";
+import { ExportConfigDialog, ImportConfigDialog } from "./ConfigTransferDialogs";
 import { AptSourcesForm } from "./plan-forms/AptSourcesForm";
 import { CustomSnippetForm } from "./plan-forms/CustomSnippetForm";
 import { PackagesForm } from "./plan-forms/PackagesForm";
@@ -41,7 +42,7 @@ const MODULE_GROUPS: readonly ModuleGroupDef[] = [
 
 const MODULE_DESCRIPTIONS: Record<string, string> = {
   apt_sources: "清理光盘源、恢复网络源并在无源时写入兜底配置。",
-  packages: "按分组勾选软件包并配置额外安装或排除清单。",
+  packages: "编辑扁平软件包清单，或从常用包集一键追加。",
   users_keys: "配置 root 公钥与受管运维账号、Shell 及口令策略。",
   timezone: "设置系统时区与硬件时钟 UTC 策略。",
   time_sync: "选择 systemd-timesyncd 或 chrony 并配置上游 NTP 源。",
@@ -85,6 +86,8 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
   const [policyOpen, setPolicyOpen] = useState(false);
   const [tab, setTab] = useState("module");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const live = usePreview("init_plan", draft.doc === null ? null : { document: draft.doc, base: { object_id: id, version: draft.base } });
   const issues = live.result?.fields ?? [];
   const errors = issueMap(issues);
@@ -228,15 +231,33 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                 </div>
               }
               actions={
-                <Button
-                  variant="outline"
-                  data-testid="plan-preview-btn"
-                  onClick={() => {
-                    setPreviewOpen(true);
-                  }}
-                >
-                  预览脚本
-                </Button>
+                <div className="inline-actions">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setImportOpen(true);
+                    }}
+                  >
+                    导入
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setExportOpen(true);
+                    }}
+                  >
+                    导出
+                  </Button>
+                  <Button
+                    variant="outline"
+                    data-testid="plan-preview-btn"
+                    onClick={() => {
+                      setPreviewOpen(true);
+                    }}
+                  >
+                    预览脚本
+                  </Button>
+                </div>
               }
             />
             <StaleBanner show={draft.stale && draft.dirty} onReload={draft.reload} />
@@ -434,6 +455,23 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                 )}
               </div>
             </Drawer>
+            <ExportConfigDialog
+              open={exportOpen}
+              onOpenChange={setExportOpen}
+              kind="init_plan"
+              name={typeof doc.name === "string" ? doc.name : String(id)}
+              document={doc}
+            />
+            <ImportConfigDialog
+              open={importOpen}
+              onOpenChange={setImportOpen}
+              kind="init_plan"
+              mode="replace"
+              onApply={(_targetName, imported) => {
+                draft.setDoc({ ...imported, name: doc.name });
+                return true;
+              }}
+            />
           </div>
         );
       }}

@@ -5,6 +5,7 @@
 
 mod accounts;
 mod apt;
+mod engine;
 mod host;
 mod layout;
 mod recipe;
@@ -15,6 +16,7 @@ pub use accounts::{
     CryptHash, CryptSecret, InstallAccounts, PrimaryUser, RootAccount, UnixGroup, hash_fingerprint,
 };
 pub use apt::{AptComponent, AptRepo, ArmoredKey, ComponentSet, SecuritySource, SuiteSet};
+pub use engine::{ProfileEngine, UbuntuComponent, UbuntuOptions};
 pub use host::{ConsoleSet, ConsoleSpec, HostPort, Mirror, MirrorScheme, NtpServer, UnixAbsPath};
 pub use layout::Keymap;
 pub use recipe::{FsType, MountPoint, PartitionScheme, PartitionSpec, SizeSpec};
@@ -23,15 +25,23 @@ pub use storage::{DiskMatch, DiskRule, DiskTransport, Prefer, SizeRange, default
 
 use serde::{Deserialize, Serialize};
 
-use crate::value::{Locale, SafeText, TimeZone};
+use crate::value::{Locale, PackageName, SafeText, SuiteName, TimeZone};
 use crate::versioning::{
     ConfigDocument, ConfigError, ConfigKind, FieldError, ValidationError, field_error,
     migrate_current,
 };
 
-/// 内置预设：与现网 `legacy/pxe-server.sh` 装机参数一致（口令除外）。
+/// 内置预设：Debian 13 (trixie)。
+const PRESET_DEBIAN_13: &str = include_str!("../data/presets/debian-13-trixie.json");
+/// 内置预设：Debian 12 (bookworm)。
+const PRESET_DEBIAN_12: &str = include_str!("../data/presets/debian-12-bookworm.json");
+/// 内置预设：Ubuntu 26.04 (resolute)。
+const PRESET_UBUNTU_2604: &str = include_str!("../data/presets/ubuntu-26.04-resolute.json");
+/// 内置预设：Ubuntu 24.04 (noble)。
+const PRESET_UBUNTU_2404: &str = include_str!("../data/presets/ubuntu-24.04-noble.json");
+/// 兼容旧预设：nexus-lvm。
 const PRESET_NEXUS_LVM: &str = include_str!("../data/presets/nexus-lvm.json");
-/// 内置预设：官方 Debian 镜像与安全更新。
+/// 兼容旧预设：official-mirror。
 const PRESET_OFFICIAL_MIRROR: &str = include_str!("../data/presets/official-mirror.json");
 
 /// 尚未做跨字段校验的 Profile 字段组。
@@ -39,6 +49,21 @@ const PRESET_OFFICIAL_MIRROR: &str = include_str!("../data/presets/official-mirr
 pub struct ProfileParts {
     /// 显示名称。
     pub name: SafeText,
+    /// 装机引擎。
+    #[serde(default)]
+    pub engine: ProfileEngine,
+    /// 发行套件（如 `trixie`、`bookworm`、`noble`、`resolute`）。
+    #[serde(default = "default_suite")]
+    pub suite: SuiteName,
+    /// 目标内核包名。
+    #[serde(default = "default_kernel_package")]
+    pub kernel_package: PackageName,
+    /// 装机阶段预装的单个软件包清单。
+    #[serde(default)]
+    pub preinstall_packages: Vec<PackageName>,
+    /// Ubuntu Autoinstall 专用选项。
+    #[serde(default)]
+    pub ubuntu: Option<UbuntuOptions>,
     /// 安装器 locale，默认 `en_US.UTF-8`。
     #[serde(default = "default_locale")]
     pub locale: Locale,
@@ -111,7 +136,12 @@ impl Profile {
     /// 内置预设名。
     #[must_use]
     pub const fn preset_names() -> &'static [&'static str] {
-        &["nexus-lvm", "official-mirror"]
+        &[
+            "debian-13-trixie",
+            "debian-12-bookworm",
+            "ubuntu-26.04-resolute",
+            "ubuntu-24.04-noble",
+        ]
     }
 
     /// 加载内置预设。
@@ -127,13 +157,25 @@ impl Profile {
     ///
     /// # Errors
     ///
-    /// 违反账户、分区、选盘或调试约束时返回错误。
+    /// 违反账户、分区、选盘、调试或引擎约束时返回错误。
     pub fn check_constraints(&self) -> Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();
         self.parts.accounts.collect_errors(&mut errors);
         self.parts.partitioning.collect_errors(&mut errors);
         collect_disk_errors(&self.parts.disk, &mut errors);
         collect_debug_errors(self.parts.debug, &mut errors);
+        if self.parts.engine == ProfileEngine::UbuntuAutoinstall {
+            if self.parts.accounts.primary_user.is_none() {
+                errors.push(field_error(
+                    "/accounts/primary_user",
+                    "primary_user_required",
+                    "Ubuntu Autoinstall 必须配置非 root 主用户",
+                ));
+            }
+            if let Some(ubuntu) = &self.parts.ubuntu {
+                ubuntu.collect_errors(&mut errors);
+            }
+        }
         if errors.is_empty() {
             Ok(())
         } else {
@@ -141,16 +183,52 @@ impl Profile {
         }
     }
 
-    /// `XPXE_OFFLINE=true` 且安全源为官方时给出警告（不阻止校验）。
+    /// `XPXE_OFFLINE=true` 时的离线可达性告警（不阻止校验）。
     #[must_use]
     pub fn offline_warnings(&self, offline: bool) -> Vec<FieldError> {
-        official_offline_warning(offline, &self.parts.security)
+        if !offline {
+            return Vec::new();
+        }
+        match self.parts.engine {
+            ProfileEngine::DebianPreseed => official_offline_warning(offline, &self.parts.security),
+            ProfileEngine::UbuntuAutoinstall => ubuntu_offline_warning(&self.parts),
+        }
     }
 
     /// 字段组引用。
     #[must_use]
     pub const fn parts(&self) -> &ProfileParts {
         &self.parts
+    }
+
+    /// 装机引擎。
+    #[must_use]
+    pub const fn engine(&self) -> ProfileEngine {
+        self.parts.engine
+    }
+
+    /// 发行套件。
+    #[must_use]
+    pub const fn suite(&self) -> &SuiteName {
+        &self.parts.suite
+    }
+
+    /// 目标内核包名。
+    #[must_use]
+    pub const fn kernel_package(&self) -> &PackageName {
+        &self.parts.kernel_package
+    }
+
+    /// 装机阶段预装软件包。
+    #[must_use]
+    pub fn preinstall_packages(&self) -> &[PackageName] {
+        &self.parts.preinstall_packages
+    }
+
+    /// Ubuntu 选项。
+    #[must_use]
+    pub const fn ubuntu(&self) -> Option<&UbuntuOptions> {
+        self.parts.ubuntu.as_ref()
     }
 
     /// 显示名称。
@@ -269,6 +347,10 @@ impl Profile {
 /// 名称未知、JSON 无法解码或校验失败时返回错误。
 fn load_preset_inner(name: &str) -> Result<Profile, ConfigError> {
     let raw = match name {
+        "debian-13-trixie" => PRESET_DEBIAN_13,
+        "debian-12-bookworm" => PRESET_DEBIAN_12,
+        "ubuntu-26.04-resolute" => PRESET_UBUNTU_2604,
+        "ubuntu-24.04-noble" => PRESET_UBUNTU_2404,
         "nexus-lvm" => PRESET_NEXUS_LVM,
         "official-mirror" => PRESET_OFFICIAL_MIRROR,
         _ => return Err(ConfigError::Json(format!("未知预设 {name}"))),
@@ -276,6 +358,45 @@ fn load_preset_inner(name: &str) -> Result<Profile, ConfigError> {
     let parts: ProfileParts = serde_json::from_str(raw)?;
     Profile::new(parts)
         .map_err(|errors| ConfigError::Invalid(Box::new(ValidationError::from_fields(errors))))
+}
+
+/// Ubuntu 离线模式警告。
+fn ubuntu_offline_warning(parts: &ProfileParts) -> Vec<FieldError> {
+    let mut out = Vec::new();
+    let offline_fallback = parts
+        .ubuntu
+        .as_ref()
+        .is_none_or(|opts| opts.offline_fallback);
+    if !offline_fallback {
+        out.push(field_error(
+            "/ubuntu/offline_fallback",
+            "offline_fallback_disabled",
+            "离线模式下建议开启 Ubuntu 断网回退",
+        ));
+    }
+    if parts
+        .mirror
+        .host_port
+        .as_str()
+        .contains("archive.ubuntu.com")
+    {
+        out.push(field_error(
+            "/mirror/host_port",
+            "official_unavailable_offline",
+            "离线模式下官方 Ubuntu 镜像不可达，请改用内网镜像或依赖 ISO 离线源",
+        ));
+    }
+    out
+}
+
+/// 默认套件。
+fn default_suite() -> SuiteName {
+    SuiteName::from_verified("trixie")
+}
+
+/// 默认内核包。
+fn default_kernel_package() -> PackageName {
+    PackageName::from_verified("linux-image-amd64")
 }
 
 /// 官方安全源在离线模式下的警告。
@@ -340,14 +461,21 @@ impl From<Profile> for ProfileParts {
 
 impl ConfigDocument for Profile {
     const KIND: ConfigKind = ConfigKind::Profile;
-    const SCHEMA: u32 = 1;
+    const SCHEMA: u32 = 2;
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         self.check_constraints()
     }
 
     fn migrate(from_schema: u32, value: serde_json::Value) -> Result<Self, ConfigError> {
-        migrate_current(from_schema, value)
+        match from_schema {
+            1 | Self::SCHEMA => migrate_current(Self::SCHEMA, value),
+            other => Err(ConfigError::UnsupportedSchema {
+                kind: Self::KIND,
+                from: other,
+                to: Self::SCHEMA,
+            }),
+        }
     }
 }
 

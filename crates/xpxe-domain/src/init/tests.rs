@@ -7,9 +7,8 @@ use serde_json::{Value, json};
 use xpxe_test_support::{TestResult, ensure, ensure_eq};
 
 use super::{
-    EnvName, FileMode, ModuleId, ModuleSet, PackageCatalog, PackageGroup, PlainPath, RelPath,
-    SafeFileName, ShellText, SysctlKey, SysctlParams, SysctlPreset, SysctlValue, TargetPlan,
-    UnitName,
+    EnvName, FileMode, ModuleId, ModuleSet, PackageCatalog, PlainPath, RelPath, SafeFileName,
+    ShellText, SysctlKey, SysctlParams, SysctlPreset, SysctlValue, TargetPlan, UnitName,
 };
 use crate::value::SafeText;
 
@@ -104,13 +103,12 @@ fn presets_load() -> TestResult {
         ],
         "minimal 启用模块",
     )?;
-    let catalog = PackageCatalog::builtin()?;
-    let pkgs = minimal.modules.packages.settings.resolve(&catalog)?;
-    ensure_eq(
-        &pkgs.len(),
-        &catalog.group(PackageGroup::BaseOps).len(),
-        "minimal 只装 base_ops",
-    )?;
+    let pkgs = minimal.modules.packages.settings.resolve()?;
+    ensure(pkgs.is_empty(), "minimal 软件包为空")?;
+    for preset in TargetPlan::PRESETS {
+        let loaded = TargetPlan::load_preset(preset)?;
+        ensure_eq(&loaded.name.as_str(), &preset, preset)?;
+    }
     ensure(TargetPlan::load_preset("nope").is_err(), "未知预设")?;
     Ok(())
 }
@@ -392,29 +390,97 @@ fn warnings_reported() -> TestResult {
     Ok(())
 }
 
-/// extra/exclude/zram 的解析，以及 extra 与 exclude 冲突。
+/// 扁平软件包与 zram-tools 去重解析。
 ///
 /// # Errors
 ///
-/// 清单不符时返回错误。
+/// 清单结果不符时返回错误。
 #[test]
 fn package_resolution() -> TestResult {
-    let catalog = PackageCatalog::builtin()?;
-    let mut plan = TargetPlan::load_preset("deb13-init-scripts")?;
+    let mut plan = TargetPlan::load_preset("common-ops")?;
     let pkgs = &mut plan.modules.packages.settings;
-    pkgs.exclude
-        .push(crate::value::PackageName::parse("clamav")?);
-    pkgs.extra.push(crate::value::PackageName::parse("htop")?);
+    let initial = pkgs.items.len();
+    pkgs.items.push(crate::value::PackageName::parse("htop")?);
+    pkgs.items.push(crate::value::PackageName::parse("htop")?);
     pkgs.zram_tools = super::Flag::ON;
-    let list = pkgs.resolve(&catalog)?;
+    let list = pkgs.resolve()?;
     let names: Vec<&str> = list.iter().map(crate::value::PackageName::as_str).collect();
-    ensure(!names.contains(&"clamav"), "排除生效")?;
     ensure(
         names.contains(&"htop") && names.contains(&"zram-tools"),
-        "额外包",
+        "额外包与 zram-tools",
     )?;
-    ensure_eq(&names.len(), &81, "80 - 1 + 2")?;
-    pkgs.extra.push(crate::value::PackageName::parse("clamav")?);
-    ensure_eq(&codes(&plan), &vec!["extra_excluded".to_owned()], "冲突")?;
+    ensure_eq(
+        &names.len(),
+        &(initial + 2),
+        "去重后增加 htop 和 zram-tools",
+    )?;
+    Ok(())
+}
+
+/// `v1 → v2` 自动迁移：展开旧包分组并归一化 `apt_sources.fallback`。
+///
+/// # Errors
+///
+/// 迁移结果不符时返回错误。
+#[test]
+fn migrate_v1_to_v2() -> TestResult {
+    let legacy = serde_json::json!({
+        "name": "legacy-v1",
+        "modules": {
+            "sshd": {
+                "settings": { "password_authentication": true }
+            },
+            "apt_sources": {
+                "settings": {
+                    "fallback": {
+                        "type": "official",
+                        "suites": ["trixie", "trixie-updates"],
+                        "security": true,
+                        "components": ["main", "non_free_firmware"]
+                    }
+                }
+            },
+            "packages": {
+                "settings": {
+                    "groups": { "base_ops": true, "net_diag": false, "perf": false, "storage": false, "build": false, "security": false, "headless": false, "docs_fonts": false },
+                    "extra": ["htop"],
+                    "exclude": ["vim"]
+                }
+            }
+        }
+    });
+    let migrated = <TargetPlan as crate::versioning::ConfigDocument>::migrate(1, legacy)?;
+    let items: Vec<&str> = migrated
+        .modules
+        .packages
+        .settings
+        .items
+        .iter()
+        .map(crate::value::PackageName::as_str)
+        .collect();
+    ensure(
+        items.contains(&"htop") && !items.contains(&"vim"),
+        "v1→v2 包迁移",
+    )?;
+    match &migrated.modules.apt_sources.settings.fallback {
+        super::AptFallback::Official {
+            suite,
+            updates,
+            backports,
+            components,
+            ..
+        } => {
+            ensure(suite.is_none(), "suite 为空")?;
+            ensure(updates.is_on() && !backports.is_on(), "updates/backports")?;
+            ensure_eq(
+                components.as_slice(),
+                ["main".to_owned(), "non-free-firmware".to_owned()].as_slice(),
+                "组件名归一化",
+            )?;
+        }
+        super::AptFallback::ProfileMirror | super::AptFallback::Off => {
+            return Err("fallback 应为 Official".into());
+        }
+    }
     Ok(())
 }

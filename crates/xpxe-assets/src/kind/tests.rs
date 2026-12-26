@@ -46,9 +46,29 @@ fn channels_doc() -> TestResult {
             sha256: "a".repeat(64),
         },
     );
-    let doc = AssetChannels { channels };
+    let mut suite_channels = BTreeMap::new();
+    let _prev = suite_channels.insert(
+        AssetChannels::suite_key(AssetKind::DebianNetbootAmd64, "bookworm"),
+        ChannelEntry {
+            asset_id: 9,
+            sha256: "b".repeat(64),
+        },
+    );
+    let doc = AssetChannels {
+        channels,
+        suite_channels,
+    };
     ensure(doc.validate().is_ok(), "valid")?;
-    ensure(doc.references(3) && !doc.references(4), "references")?;
+    ensure(
+        doc.references(3) && doc.references(9) && !doc.references(4),
+        "references",
+    )?;
+    ensure_eq(
+        &doc.get_for_suite(AssetKind::DebianNetbootAmd64, "bookworm")
+            .map(|entry| entry.asset_id),
+        &Some(9),
+        "suite channel lookup",
+    )?;
     let json = serde_json::to_value(&doc)?;
     ensure(
         json.pointer("/channels/ipxe_efi_x64/asset_id").is_some(),

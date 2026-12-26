@@ -179,8 +179,11 @@ export interface AssetRecord {
 
 export interface AssetsView {
   assets: AssetRecord[];
-  /** 当前激活通道（控制面原样序列化 `Channels { channels }`）。 */
-  channels: { channels: Record<string, { asset_id: number; sha256: string } | undefined> };
+  /** 当前激活通道（含兼容 `channels` 与按套件共存的 `suite_channels`）。 */
+  channels: {
+    channels: Record<string, { asset_id: number; sha256: string } | undefined>;
+    suite_channels?: Record<string, { asset_id: number; sha256: string } | undefined>;
+  };
 }
 
 export interface Heartbeat {

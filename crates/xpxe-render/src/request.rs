@@ -251,18 +251,24 @@ pub struct RenderedInstall {
     boot_ipxe: String,
     /// 内核参数（单行）。
     cmdline: String,
-    /// preseed.cfg。
+    /// preseed.cfg（Debian 引擎）。
     preseed: String,
     /// preseed 的 MD5（小写十六进制）。
     preseed_md5: String,
     /// 选盘脚本。
     disk_select: String,
-    /// partman early 钩子。
+    /// partman early 钩子（Debian 引擎）。
     partman_early: String,
     /// late 钩子。
     late: String,
     /// firstboot 单元。
     firstboot_unit: String,
+    /// Ubuntu Autoinstall `user-data`（Ubuntu 引擎）。
+    autoinstall_user_data: String,
+    /// Ubuntu Autoinstall `meta-data`（Ubuntu 引擎）。
+    autoinstall_meta_data: String,
+    /// Ubuntu `early-commands` 选盘与动态存储重写脚本（Ubuntu 引擎）。
+    ubuntu_early: String,
 }
 
 /// 构造 [`RenderedInstall`] 的字段组。
@@ -284,6 +290,12 @@ pub struct RenderedParts {
     pub late: String,
     /// firstboot 单元。
     pub firstboot_unit: String,
+    /// Ubuntu `user-data`。
+    pub autoinstall_user_data: String,
+    /// Ubuntu `meta-data`。
+    pub autoinstall_meta_data: String,
+    /// Ubuntu early 钩子。
+    pub ubuntu_early: String,
 }
 
 impl RenderedInstall {
@@ -299,7 +311,28 @@ impl RenderedInstall {
             partman_early: parts.partman_early,
             late: parts.late,
             firstboot_unit: parts.firstboot_unit,
+            autoinstall_user_data: parts.autoinstall_user_data,
+            autoinstall_meta_data: parts.autoinstall_meta_data,
+            ubuntu_early: parts.ubuntu_early,
         }
+    }
+
+    /// Ubuntu `user-data`。
+    #[must_use]
+    pub fn autoinstall_user_data(&self) -> &str {
+        &self.autoinstall_user_data
+    }
+
+    /// Ubuntu `meta-data`。
+    #[must_use]
+    pub fn autoinstall_meta_data(&self) -> &str {
+        &self.autoinstall_meta_data
+    }
+
+    /// Ubuntu early 钩子。
+    #[must_use]
+    pub fn ubuntu_early(&self) -> &str {
+        &self.ubuntu_early
     }
 
     /// iPXE 脚本。

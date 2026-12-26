@@ -2,10 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::catalog::PackageGroups;
 use super::types::{Flag, Ranged, UnitName};
-use crate::provision::{AptComponent, CryptSecret, NtpServer, UnixGroup};
-use crate::value::{Locale, PackageName, SafeText, SshPublicKey, TimeZone, UnixUser};
+use crate::provision::{CryptSecret, NtpServer, UnixGroup};
+use crate::value::{Locale, PackageName, SafeText, SshPublicKey, SuiteName, TimeZone, UnixUser};
 
 /// 解析一组内置字面量，丢弃非法项（内置项的合法性由测试保证）。
 pub(crate) fn parsed<T: TryFrom<String>>(items: &[&str]) -> Vec<T> {
@@ -15,44 +14,27 @@ pub(crate) fn parsed<T: TryFrom<String>>(items: &[&str]) -> Vec<T> {
         .collect()
 }
 
-/// 官方源的套件。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum OfficialSuite {
-    /// `trixie`。
-    #[serde(rename = "trixie")]
-    Trixie,
-    /// `trixie-updates`。
-    #[serde(rename = "trixie-updates")]
-    TrixieUpdates,
-    /// `trixie-backports`。
-    #[serde(rename = "trixie-backports")]
-    TrixieBackports,
-}
-
-impl OfficialSuite {
-    /// 套件名。
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Trixie => "trixie",
-            Self::TrixieUpdates => "trixie-updates",
-            Self::TrixieBackports => "trixie-backports",
-        }
-    }
-}
-
 /// 没有任何网络源时写入的兜底源。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AptFallback {
-    /// Debian 官方源（deb.debian.org，deb822）。
+    /// 发行版官方源（deb822；`suite` 与 `components` 留空时自动跟随装机配置）。
     Official {
-        /// 套件。
-        suites: Vec<OfficialSuite>,
+        /// 发行套件；空表示跟随 Profile。
+        #[serde(default)]
+        suite: Option<SuiteName>,
+        /// 是否包含 `<suite>-updates`。
+        #[serde(default = "flag_on")]
+        updates: Flag,
+        /// 是否包含 `<suite>-backports`。
+        #[serde(default = "flag_on")]
+        backports: Flag,
         /// 是否写安全更新源。
+        #[serde(default = "flag_on")]
         security: Flag,
-        /// 组件。
-        components: Vec<AptComponent>,
+        /// 组件名列表；空表示按发行版自动选择。
+        #[serde(default)]
+        components: Vec<String>,
     },
     /// 使用 Profile 的镜像源。
     ProfileMirror,
@@ -64,18 +46,11 @@ pub enum AptFallback {
 impl Default for AptFallback {
     fn default() -> Self {
         Self::Official {
-            suites: vec![
-                OfficialSuite::Trixie,
-                OfficialSuite::TrixieUpdates,
-                OfficialSuite::TrixieBackports,
-            ],
+            suite: None,
+            updates: Flag::ON,
+            backports: Flag::ON,
             security: Flag::ON,
-            components: vec![
-                AptComponent::Main,
-                AptComponent::Contrib,
-                AptComponent::NonFree,
-                AptComponent::NonFreeFirmware,
-            ],
+            components: Vec::new(),
         }
     }
 }
@@ -105,16 +80,12 @@ impl Default for AptSources {
     }
 }
 
-/// 模块 2：软件包。
+/// 模块 2：软件包（扁平可编辑列表）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Packages {
-    /// 8 个分组开关。
-    pub groups: PackageGroups,
-    /// 额外包。
-    pub extra: Vec<PackageName>,
-    /// 从分组中排除的包。
-    pub exclude: Vec<PackageName>,
+    /// 待安装的软件包列表。
+    pub items: Vec<PackageName>,
     /// 安装推荐包。
     pub install_recommends: Flag,
     /// 安装 `zram-tools`。
@@ -124,9 +95,7 @@ pub struct Packages {
 impl Default for Packages {
     fn default() -> Self {
         Self {
-            groups: PackageGroups::default(),
-            extra: Vec::new(),
-            exclude: Vec::new(),
+            items: Vec::new(),
             install_recommends: Flag::ON,
             zram_tools: Flag::OFF,
         }

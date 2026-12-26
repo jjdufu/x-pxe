@@ -1,0 +1,77 @@
+#!/bin/sh
+set -eu
+wget -q -O /tmp/xpxe-disk-select.sh {{ disk_url | sh_quote }}
+chmod +x /tmp/xpxe-disk-select.sh
+out="$(mktemp)"
+if ! sh /tmp/xpxe-disk-select.sh >"$out" 2>/tmp/xpxe-disk-err; then
+  inv="$(tr '\n' ' ' < "$out" 2>/dev/null || true)"
+  err="$(tr '\n' ' ' < /tmp/xpxe-disk-err 2>/dev/null || true)"
+  wget -q -O /dev/null --post-data {{ fail_prefix | sh_quote }}"$inv $err" {{ fail_url | sh_quote }} || true
+  exit 1
+fi
+disk="$(sed -n 's/^DISK=//p' "$out" | head -n1)"
+if [ -z "$disk" ] || [ ! -b "$disk" ]; then
+  wget -q -O /dev/null --post-data {{ fail_prefix | sh_quote }}"missing-disk:$disk" {{ fail_url | sh_quote }} || true
+  exit 1
+fi
+mode=bios
+if [ -d /sys/firmware/efi ]; then
+  mode=uefi
+fi
+export XPXE_TARGET_DISK="$disk"
+export XPXE_BOOT_MODE="$mode"
+export XPXE_STORAGE_MODE={{ storage_mode | sh_quote }}
+export XPXE_USER_DATA_URL={{ user_data_url | sh_quote }}
+export XPXE_UEFI_CFG={{ uefi_config_json | sh_quote }}
+export XPXE_BIOS_CFG={{ bios_config_json | sh_quote }}
+python3 - << 'XPXE_PY'
+import json
+import os
+import urllib.request
+import yaml
+
+disk = os.environ["XPXE_TARGET_DISK"]
+boot_mode = os.environ["XPXE_BOOT_MODE"]
+storage_mode = os.environ["XPXE_STORAGE_MODE"]
+
+raw_yaml = ""
+for candidate in ("/autoinstall.yaml", "/var/lib/cloud/instance/user-data.txt"):
+    if os.path.isfile(candidate):
+        with open(candidate, "r", encoding="utf-8") as fh:
+            raw_yaml = fh.read()
+        break
+if not raw_yaml.strip():
+    with urllib.request.urlopen(os.environ["XPXE_USER_DATA_URL"], timeout=30) as resp:
+        raw_yaml = resp.read().decode("utf-8")
+
+data = yaml.safe_load(raw_yaml) or {}
+
+if "autoinstall" not in data or not isinstance(data["autoinstall"], dict):
+    data["autoinstall"] = {}
+
+if storage_mode == "lvm":
+    data["autoinstall"]["storage"] = {
+        "layout": {
+            "name": "lvm",
+            "sizing-policy": "all",
+            "match": {"path": disk},
+        }
+    }
+elif storage_mode == "direct":
+    data["autoinstall"]["storage"] = {
+        "layout": {
+            "name": "direct",
+            "match": {"path": disk},
+        }
+    }
+else:
+    raw = os.environ["XPXE_UEFI_CFG"] if boot_mode == "uefi" else os.environ["XPXE_BIOS_CFG"]
+    cfg = json.loads(raw)
+    for item in cfg:
+        if item.get("path") == "__DISK__":
+            item["path"] = disk
+    data["autoinstall"]["storage"] = {"config": cfg}
+
+with open("/autoinstall.yaml", "w", encoding="utf-8") as fh:
+    yaml.safe_dump(data, fh, sort_keys=False)
+XPXE_PY

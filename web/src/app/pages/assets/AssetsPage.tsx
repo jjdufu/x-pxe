@@ -19,15 +19,42 @@ import { useAction, useAssets, useConfigHead, useConfigs, useRole, useSystemInfo
 import { IsoTab } from "./IsoTab";
 
 const KINDS = [
-  { kind: "ipxe_efi_x64", title: "iPXE UEFI（ipxe.efi）" },
-  { kind: "ipxe_snponly_x64", title: "iPXE UEFI（snponly.efi）" },
-  { kind: "ipxe_undionly", title: "iPXE BIOS（undionly.kpxe）" },
-  { kind: "debian_netboot_amd64", title: "Debian 网络引导（amd64）" },
-  { kind: "debian_firmware_cpio", title: "Debian 非自由固件（firmware.cpio.gz）" },
+  { kind: "ipxe_efi_x64", title: "UEFI 通用固件", sub: "ipxe.efi" },
+  { kind: "ipxe_snponly_x64", title: "UEFI 精简固件", sub: "snponly.efi" },
+  { kind: "ipxe_undionly", title: "BIOS 引导固件", sub: "undionly.kpxe" },
+  { kind: "debian_netboot_amd64", title: "Debian 网络引导", sub: "amd64" },
+  { kind: "debian_firmware_cpio", title: "Debian 非自由固件", sub: "firmware.cpio.gz" },
 ] as const;
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(KINDS.map((item) => [item.kind, item.title]));
 const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;
+
+function cleanAssetLabel(asset: AssetRecord): string {
+  const cleaned = asset.label.replace(/\s*[（(]无版本串[）)]/gu, "").trim();
+  return cleaned === "" ? asset.label : cleaned;
+}
+
+function assetDisplaySize(asset: AssetRecord): number {
+  const files = asset.verify?.files;
+  if (typeof files === "object" && files !== null && !Array.isArray(files)) {
+    let total = 0;
+    for (const entry of Object.values(files) as unknown[]) {
+      if (typeof entry === "object" && entry !== null && "size" in entry) {
+        const size = (entry as { size?: unknown }).size;
+        if (typeof size === "number") total += size;
+      }
+    }
+    if (total > 0) return total;
+  }
+  return asset.size;
+}
+
+function activeCardSummary(asset: AssetRecord): string {
+  if (asset.kernel_abi !== null && asset.kernel_abi.trim() !== "") return asset.kernel_abi.trim();
+  const version = asset.verify?.version;
+  if (typeof version === "string" && version.trim() !== "") return version.trim();
+  return `${fmtBytes(assetDisplaySize(asset))} · ${SOURCE_LABEL[asset.source] ?? asset.source}`;
+}
 
 const SOURCE_LABEL: Record<string, string> = {
   official: "官方源",
@@ -84,13 +111,14 @@ function Sha({ value }: { value: string }) {
 
 function versionLine(asset: AssetRecord): string {
   const version = asset.verify?.version;
-  if (typeof version === "string") return version;
-  return asset.kernel_abi ?? asset.label;
+  if (typeof version === "string" && version.trim() !== "") return version;
+  return asset.kernel_abi ?? cleanAssetLabel(asset);
 }
 
 function KindCard({
   kind,
   title,
+  sub,
   view,
   offline,
   role,
@@ -98,6 +126,7 @@ function KindCard({
 }: {
   kind: string;
   title: string;
+  sub: string;
   view: AssetsView;
   offline: boolean;
   role: RoleInfo;
@@ -121,9 +150,12 @@ function KindCard({
       ];
   return (
     <Card className="asset-kind-card">
-      <CardLabel className="asset-kind-title" title={title}>
-        {title}
-      </CardLabel>
+      <div>
+        <CardLabel className="asset-kind-title" title={`${title} · ${sub}`}>
+          {title}
+        </CardLabel>
+        <div className="asset-kind-sub mono">{sub}</div>
+      </div>
       {active === undefined ? (
         <div className="row-gap asset-kind-placeholder">
           <Badge>未激活</Badge>
@@ -131,14 +163,12 @@ function KindCard({
       ) : (
         <div className="row-gap">
           <Badge tone="success">已激活</Badge>
-          <HoverCard content={<span className="mono">{active.sha256}</span>}>
-            <span className="mono muted-text" tabIndex={0}>
-              {shortSha(active.sha256)}
-            </span>
-          </HoverCard>
+          <span className="asset-kind-meta truncate-cell" title={activeCardSummary(active)}>
+            {activeCardSummary(active)}
+          </span>
         </div>
       )}
-      <span className="muted-text tabular">{candidates.length} 个候选</span>
+      {candidates.length > 0 && <span className="muted-text tabular">共 {candidates.length} 版</span>}
       <div className="asset-kind-actions">
         <Menu
           placement="bottom-start"
@@ -459,7 +489,7 @@ function NetbootAssets() {
             <div className="page-stack">
               <div className="asset-kind-grid">
                 {KINDS.map((item) => (
-                  <KindCard key={item.kind} kind={item.kind} title={item.title} view={view} offline={offline} role={role} onPending={setPending} />
+                  <KindCard key={item.kind} kind={item.kind} title={item.title} sub={item.sub} view={view} offline={offline} role={role} onPending={setPending} />
                 ))}
               </div>
               <DataTable<AssetRecord>
@@ -467,13 +497,13 @@ function NetbootAssets() {
                 label="资产版本"
                 rows={view.assets}
                 rowKey={(row) => String(row.id)}
-                searchText={(row) => `${row.kind} ${kindLabel(row.kind)} ${row.label} ${row.sha256} ${SOURCE_LABEL[row.source] ?? row.source}`}
+                searchText={(row) => `${row.kind} ${kindLabel(row.kind)} ${cleanAssetLabel(row)} ${row.sha256} ${SOURCE_LABEL[row.source] ?? row.source}`}
                 filter={{ label: "种类", options: KINDS.map((item) => ({ value: item.kind, label: item.title })), match: (row, value) => row.kind === value }}
                 columns={[
-                  { id: "kind", header: "种类", width: "210px", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
-                  { id: "label", header: "标签", cell: (row) => row.label },
+                  { id: "kind", header: "种类", width: "148px", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
+                  { id: "label", header: "标签", cell: (row) => cleanAssetLabel(row) },
                   { id: "sha", header: "SHA-256", width: "152px", cell: (row) => <Sha value={row.sha256} />, data: true },
-                  { id: "size", header: "大小", width: "96px", cell: (row) => fmtBytes(row.size), sortValue: (row) => row.size, data: true },
+                  { id: "size", header: "大小", width: "96px", cell: (row) => fmtBytes(assetDisplaySize(row)), sortValue: (row) => assetDisplaySize(row), data: true },
                   { id: "source", header: "来源", width: "92px", cell: (row) => SOURCE_LABEL[row.source] ?? row.source },
                   {
                     id: "stage",

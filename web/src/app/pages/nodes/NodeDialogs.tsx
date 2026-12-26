@@ -294,8 +294,8 @@ export function SpecFields({
               </Link>
             )}
             {noPlans && (
-              <Link to="/init-plans" className="ui-btn ui-btn-outline ui-btn-sm">
-                初始化计划
+              <Link to="/system-tuning" className="ui-btn ui-btn-outline ui-btn-sm">
+                系统优化
               </Link>
             )}
           </span>
@@ -433,7 +433,7 @@ export function SpecFields({
           }}
         />
         <Select
-          label="初始化计划"
+          label="系统优化"
           disabled={disabled}
           options={options(plans.data)}
           value={draft.planId === "" ? null : draft.planId}

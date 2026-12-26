@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -68,10 +68,22 @@ describe("Profile 专有结构化表单", () => {
     expect((withPrimary.primary_user as Record<string, unknown>).groups).toEqual(["sudo"]);
     expect(screen.queryByText("需要 sudo 主用户")).toBeNull();
 
-    // 切回 root 哈希：无损恢复原始 CryptSecret（含 fingerprint）
-    await user.click(screen.getByText("启用并设置口令哈希"));
+    // 切回 root 密码登录：无损恢复原始 CryptSecret（含 fingerprint）
+    await user.click(screen.getByText("密码登录"));
     const restored = JSON.parse(screen.getByTestId("state").textContent) as Record<string, unknown>;
     expect(restored.root).toEqual({ type: "hash", hash: secret });
+
+    // 通过明文密码本地生成 $6$ 哈希（不传输明文）
+    const rootField = document.querySelector<HTMLElement>('[data-path="/accounts/root/hash"]');
+    if (rootField === null) throw new Error("缺少 root 密码区域");
+    await user.click(within(rootField).getByRole("button", { name: "修改密码" }));
+    await user.type(within(rootField).getByLabelText(/新密码/u), "MyNewPass!2026");
+    await user.type(within(rootField).getByLabelText(/确认密码/u), "MyNewPass!2026");
+    await user.click(within(rootField).getByRole("button", { name: "应用密码" }));
+    const updated = JSON.parse(screen.getByTestId("state").textContent) as { root: { type: string; hash: { hash: string; fingerprint: string } } };
+    expect(updated.root.type).toBe("hash");
+    expect(updated.root.hash.hash).toMatch(/^\$6\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$/u);
+    expect(updated.root.hash.fingerprint).toMatch(/^[0-9a-f]{8}$/u);
   });
 
   it("ProfileDiskForm 与 ProfilePartitioningForm：规则与自定义分区整对象替换且自动防呆", async () => {

@@ -220,7 +220,7 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                   <span className="save-bar-sep" aria-hidden="true" />
                   <Switch
                     label="成功后重启"
-                    checked={getPath(doc, ["finalize", "reboot"]) !== false}
+                    checked={getPath(doc, ["finalize", "reboot"]) === true}
                     onChange={(value) => {
                       update(["finalize", "reboot"], value);
                     }}
@@ -251,7 +251,7 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
 
             <div className="ui-card plan-stage-card" data-testid="plan-stage-nav">
               <div className="plan-stage-bar">
-                <div className="stage-tabs" role="group" aria-label="初始化阶段" onKeyDown={onStageKeyDown}>
+                <div className="stage-tabs" role="group" aria-label="系统优化阶段" onKeyDown={onStageKeyDown}>
                   {groupedModules.map((group) => {
                     const groupActive = group.id === activeGroup?.id;
                     const groupEnabled = group.items.filter((item) => slotOf(doc, item).enabled).length;

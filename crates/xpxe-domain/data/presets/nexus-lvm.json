@@ -65,8 +65,8 @@
   },
   "console": {
     "items": [
-      "tty0",
-      "ttyS0,115200n8"
+      "ttyS0,115200n8",
+      "tty0"
     ]
   },
   "firmware_cpio": false,

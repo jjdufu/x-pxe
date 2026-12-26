@@ -53,9 +53,9 @@ const PROFILE_SECTIONS: readonly ProfileSectionDef[] = [
   {
     id: "accounts",
     order: 3,
-    label: "账户与口令",
+    label: "用户与密码",
     group: "访问凭证",
-    description: "管理安装期 root 登录策略与非 root 主用户的口令哈希及附加组。",
+    description: "管理安装期 root 登录密码与非 root 主用户的密码及附加组。",
     prefixes: ["/accounts"],
   },
   {
@@ -122,7 +122,7 @@ function accountSummary(doc: Doc): string {
   const primaryName = primary !== null && typeof primary.name === "string" && primary.name !== "" ? primary.name : null;
   const hasRoot = root.type === "hash";
   if (hasRoot && primaryName !== null) return `root + ${primaryName}`;
-  if (hasRoot) return "root 哈希";
+  if (hasRoot) return "root 密码";
   if (primaryName !== null) return `主用户 ${primaryName}`;
   return "未配置";
 }
@@ -224,6 +224,8 @@ function ProfileSectionBody({
             <ListInput
               label="控制台"
               path="/console/items"
+              separator="space"
+              hint="多个值用空格分隔，末尾为主控制台（如 ttyS0,115200n8 tty0）"
               value={arr(["console", "items"])}
               onChange={(value) => {
                 set(["console", "items"], value);

@@ -156,15 +156,8 @@ impl TftpReporter {
 }
 
 impl Observer for TftpReporter {
-    fn started(&self, peer: std::net::SocketAddr, path: &str) {
-        self.shared.observe(Observation::Tftp {
-            at: wall_clock(),
-            client: peer.ip(),
-            file: path.to_owned(),
-            stage: TransferStage::Started,
-            bytes: 0,
-            millis: 0,
-        });
+    fn started(&self, _peer: std::net::SocketAddr, _path: &str) {
+        // 仅记录最终结果（completed/failed），不向观测表刷过程日志
     }
 
     fn finished(&self, outcome: &Outcome) {
@@ -173,6 +166,10 @@ impl Observer for TftpReporter {
             TransferStage::Completed
         } else {
             self.shared.count(Counter::TftpFailed);
+            // iPXE 启动默认探测 autoexec.ipxe，服务端不提供此文件，忽略该无害 404
+            if outcome.path.rsplit('/').next() == Some("autoexec.ipxe") {
+                return;
+            }
             TransferStage::Failed
         };
         self.shared.observe(Observation::Tftp {

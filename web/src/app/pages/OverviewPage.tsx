@@ -9,9 +9,9 @@ import { useAssets, useBootnetStatus, useOverview } from "../data";
 import { bootnetModeLabel } from "./bootnet/dhcp-form";
 
 const ASSET_KINDS = [
-  { kind: "ipxe_undionly", label: "iPXE BIOS（undionly.kpxe）" },
-  { kind: "ipxe_efi_x64", label: "iPXE UEFI（ipxe.efi）" },
-  { kind: "ipxe_snponly_x64", label: "iPXE UEFI（snponly.efi）" },
+  { kind: "ipxe_undionly", label: "BIOS 引导固件" },
+  { kind: "ipxe_efi_x64", label: "UEFI 通用固件" },
+  { kind: "ipxe_snponly_x64", label: "UEFI 精简固件" },
   { kind: "debian_netboot_amd64", label: "Debian 网络引导" },
   { kind: "debian_firmware_cpio", label: "Debian 非自由固件" },
 ];

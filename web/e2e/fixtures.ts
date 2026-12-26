@@ -9,7 +9,7 @@ export const PAGES: { path: string; name: string; endpoint: string }[] = [
   { path: "/nodes", name: "节点配置", endpoint: "/api/v1/nodes" },
   { path: "/observations", name: "地址观测", endpoint: "/api/v1/bootnet/observations" },
   { path: "/profiles", name: "装机配置", endpoint: "/api/v1/configs/profile" },
-  { path: "/init-plans", name: "初始化计划", endpoint: "/api/v1/configs/init_plan" },
+  { path: "/system-tuning", name: "系统优化", endpoint: "/api/v1/configs/init_plan" },
   { path: "/boot-network", name: "引导网络", endpoint: "/api/v1/configs/boot_network" },
   { path: "/assets", name: "资产配置", endpoint: "/api/v1/assets" },
   { path: "/boot-menu", name: "引导菜单", endpoint: "/api/v1/configs/boot_menu" },

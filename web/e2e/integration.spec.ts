@@ -73,9 +73,9 @@ test("WebUI 联调 8 步", async ({ page }) => {
   await test.step("2. 上传 iPXE 夹具 → 激活（跳过金丝雀并填写理由）", async () => {
     await page.getByRole("link", { name: "资产配置" }).click();
     const uploads: [string, string][] = [
-      ["iPXE BIOS（undionly.kpxe）", "undionly.kpxe"],
-      ["iPXE UEFI（ipxe.efi）", "snponly.efi"],
-      ["iPXE UEFI（snponly.efi）", "snponly.efi"],
+      ["BIOS 引导固件", "undionly.kpxe"],
+      ["UEFI 通用固件", "snponly.efi"],
+      ["UEFI 精简固件", "snponly.efi"],
     ];
     for (const [title, file] of uploads) {
       const card = page.locator(".ui-card", { hasText: title });
@@ -87,7 +87,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
       await expect(dialog).toBeHidden();
     }
     // Debian netboot 由联调栈预置（无法在浏览器内上传 InRelease/SHA256SUMS 三件套），这里只激活
-    for (const kind of ["iPXE BIOS（undionly.kpxe）", "iPXE UEFI（ipxe.efi）", "iPXE UEFI（snponly.efi）", "Debian 网络引导（amd64）"]) {
+    for (const kind of ["BIOS 引导固件", "UEFI 通用固件", "UEFI 精简固件", "Debian 网络引导"]) {
       await rowAction(page, kind, "激活");
       const confirm = page.getByRole("alertdialog", { name: "激活资产" });
       await expect(confirm.getByRole("button", { name: "激活" })).toBeDisabled();
@@ -145,13 +145,13 @@ test("WebUI 联调 8 步", async ({ page }) => {
     const groups = await packageList(page);
     const fonts = groups.docs_fonts ?? [];
     expect(fonts).toHaveLength(6);
-    await page.getByRole("link", { name: "初始化计划" }).click();
-    await page.getByRole("button", { name: "新建初始化计划" }).first().click();
-    const dialog = page.getByRole("dialog", { name: "新建初始化计划" });
+    await page.getByRole("link", { name: "系统优化" }).click();
+    await page.getByRole("button", { name: "新建系统优化" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "新建系统优化" });
     await dialog.getByRole("textbox", { name: "名称" }).fill("web-init");
     await dialog.getByText("deb13-init-scripts", { exact: true }).click();
     await dialog.getByRole("button", { name: "新建" }).click();
-    await expect(page).toHaveURL(/\/init-plans\/\d+/u);
+    await expect(page).toHaveURL(/\/system-tuning\/\d+/u);
     await page.locator(".module-list").getByRole("button", { name: /软件包/u }).click();
     const count = page.getByTestId("package-count");
     await expect(count).toHaveText(/^\d+$/u);
@@ -172,8 +172,8 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(previewDrawer.locator("[role=tabpanel]:not([hidden])")).not.toContainText(probe);
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
-    await page.getByRole("button", { name: "保存计划", exact: true }).click();
-    const save = page.getByRole("dialog", { name: "保存计划 ·" });
+    await page.getByRole("button", { name: "保存优化", exact: true }).click();
+    const save = page.getByRole("dialog", { name: "保存优化 ·" });
     await save.getByRole("textbox", { name: "变更说明" }).fill("联调：关闭文档字体");
     await save.getByRole("button", { name: "保存" }).click();
     await expect(save).toBeHidden();
@@ -201,7 +201,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await dialog.getByRole("textbox", { name: "MAC" }).fill(MAC);
     await dialog.getByRole("combobox", { name: "装机配置" }).click();
     await page.getByRole("option", { name: "web-lvm" }).click();
-    await dialog.getByRole("combobox", { name: "初始化计划" }).click();
+    await dialog.getByRole("combobox", { name: "系统优化" }).click();
     await page.getByRole("option", { name: "web-init" }).click();
     await dialog.getByRole("button", { name: "登记节点" }).click();
     await expect(dialog).toBeHidden();

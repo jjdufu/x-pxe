@@ -109,7 +109,9 @@ async fn bootnet_observations(
     State(app): State<Arc<App>>,
     _principal: Principal,
 ) -> Outcome<Json<Value>> {
-    Ok(Json(json!(app.store.observations().recent(200)?)))
+    Ok(Json(json!(
+        app.store.observations().recent_balanced(200, 50)?
+    )))
 }
 
 /// `GET /bootnet/leases`：返回当前地址池汇总与租约列表。

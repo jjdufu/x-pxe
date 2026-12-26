@@ -83,10 +83,10 @@ export const routes: RouteObject[] = [
       },
       { path: "profiles/:id", element: <ProfileEditorPage /> },
       {
-        path: "init-plans",
-        element: <ConfigListPage kind="init_plan" title="初始化计划" description="装机完成后执行的初始化模块组合" route="/init-plans" emptyTitle="暂无初始化计划" blank={{ name: "", modules: {} }} />,
+        path: "system-tuning",
+        element: <ConfigListPage kind="init_plan" title="系统优化" description="装机完成后执行的系统调优与基线配置" route="/system-tuning" emptyTitle="暂无系统优化方案" blank={{ name: "", modules: {}, finalize: { reboot: false } }} />,
       },
-      { path: "init-plans/:id", element: <PlanEditorPage /> },
+      { path: "system-tuning/:id", element: <PlanEditorPage /> },
       { path: "boot-network", element: <BootNetworkPage /> },
       { path: "assets", element: <AssetsPage /> },
       { path: "boot-menu", element: <BootMenuPage /> },

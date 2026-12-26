@@ -36,7 +36,7 @@ export const NAV: NavGroup[] = [
     label: "配置",
     items: [
       { path: "/profiles", label: "装机配置", icon: HardDrive, description: "Debian 安装参数版本链。" },
-      { path: "/init-plans", label: "初始化计划", icon: Workflow, description: "装机完成后执行的初始化模块组合。" },
+      { path: "/system-tuning", label: "系统优化", icon: Workflow, description: "装机完成后执行的系统调优与基线配置。" },
       { path: "/boot-network", label: "引导网络", icon: Network, description: "与现网 DHCP 的协作方式；保存后守护进程在下一次轮询生效。" },
       { path: "/assets", label: "资产配置", icon: Boxes, description: "iPXE 与 Debian 网络引导版本、校验与激活，以及网络引导 ISO。" },
       { path: "/boot-menu", label: "引导菜单", icon: Disc3, description: "未武装的机器经 PXE 进入菜单后手动选择 ISO 装机；默认关闭。" },
@@ -61,11 +61,11 @@ export function pageMeta(path: string): PageMeta {
       backTo: "/profiles",
     };
   }
-  if (/^\/init-plans\/[^/]+$/u.test(path)) {
+  if (/^\/system-tuning\/[^/]+$/u.test(path)) {
     return {
-      title: "编辑初始化计划",
-      description: "按执行顺序配置模块，可打开预览查看脚本与整份计划。",
-      backTo: "/init-plans",
+      title: "编辑系统优化",
+      description: "按执行顺序配置模块，可打开预览查看脚本与整份方案。",
+      backTo: "/system-tuning",
     };
   }
   const exact = ALL_PAGES.find((item) => item.path === path);

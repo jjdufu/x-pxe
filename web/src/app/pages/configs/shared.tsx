@@ -203,7 +203,7 @@ export interface SaveBarProps {
 
 /** 顶部保存栏：头版本、未保存徽章、差异对话框、保存对话框（必填说明）、409 冲突处理。 */
 export function SaveBar({ kind, objectId, draft, diffPreview, valid, meta, actions }: SaveBarProps) {
-  const label = kind === "profile" ? "保存配置" : "保存计划";
+  const label = kind === "profile" ? "保存配置" : "保存优化";
   const name = typeof draft.doc?.name === "string" ? draft.doc.name : String(objectId);
   const { canOperate } = useRole();
   const [diffOpen, setDiffOpen] = useState(false);
@@ -357,3 +357,4 @@ export const splitLines = (text: string): string[] =>
     .map((item) => item.trim())
     .filter((item) => item !== "");
 export const splitList = (text: string): string[] => text.split(/[\s,]+/u).filter((item) => item !== "");
+export const splitWords = (text: string): string[] => text.split(/\s+/u).filter((item) => item !== "");

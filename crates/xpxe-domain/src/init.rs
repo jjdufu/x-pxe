@@ -364,7 +364,7 @@ pub struct Finalize {
 
 impl Default for Finalize {
     fn default() -> Self {
-        Self { reboot: Flag::ON }
+        Self { reboot: Flag::OFF }
     }
 }
 

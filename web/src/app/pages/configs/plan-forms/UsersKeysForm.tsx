@@ -2,11 +2,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "../../../../components/ui/button";
-import { Field, Input } from "../../../../components/ui/field";
 import { Select } from "../../../../components/ui/select";
 import { Segmented } from "../../../../components/ui/tabs";
 import { LinesInput, ListInput, TextInput } from "../inputs";
-import { enumLabel } from "../plan-labels";
+import { PasswordHashField } from "../PasswordHashField";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 export interface CryptSecret {
@@ -330,36 +329,25 @@ export function UsersKeysForm({
                         }
                       }}
                       options={[
-                        { value: "locked", label: enumLabel("locked") },
-                        { value: "hash", label: enumLabel("hash") },
+                        { value: "locked", label: "锁定口令" },
+                        { value: "hash", label: "密码登录" },
                       ]}
                     />
 
                     {passwordMode === "hash" && secret !== undefined && (
-                      <div className="page-stack" data-path={`${basePath}/password/hash`}>
-                        <Field
-                          label="口令哈希"
-                          error={hashError}
-                          {...(secret.fingerprint !== "" ? { hint: `指纹 ${secret.fingerprint}` } : {})}
-                        >
-                          <Input
-                            className="mono"
-                            placeholder="$6$... 或 $y$..."
-                            value={secret.hash}
-                            onChange={(event) => {
-                              const nextSecret = makeCryptSecret(event.target.value, secret);
-                              secretCache.current.set(index, nextSecret);
-                              updateUser(index, {
-                                ...user,
-                                password: { type: "hash", hash: nextSecret },
-                              });
-                            }}
-                          />
-                        </Field>
-                        {secret.fingerprint !== "" && hashError !== undefined && (
-                          <span className="mono muted-text">指纹 {secret.fingerprint}</span>
-                        )}
-                      </div>
+                      <PasswordHashField
+                        label="用户密码"
+                        path={`${basePath}/password/hash`}
+                        secret={secret}
+                        error={hashError}
+                        onChange={(nextSecret) => {
+                          secretCache.current.set(index, nextSecret);
+                          updateUser(index, {
+                            ...user,
+                            password: { type: "hash", hash: nextSecret },
+                          });
+                        }}
+                      />
                     )}
                   </div>
 

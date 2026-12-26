@@ -332,11 +332,10 @@ impl Ingest<'_> {
         });
         Ok(VerifiedAsset {
             kind,
-            label: format!(
-                "{} {}",
-                kind.file_name(),
-                format.version.as_deref().unwrap_or("（无版本串）")
-            ),
+            label: match format.version.as_deref() {
+                Some(version) if !version.is_empty() => format!("{} {version}", kind.file_name()),
+                _ => kind.file_name().to_owned(),
+            },
             source: asset_source,
             source_url: Some(fetched.meta.final_url),
             sha256,

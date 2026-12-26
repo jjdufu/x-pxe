@@ -92,17 +92,33 @@ impl<'store> Observations<'store> {
                 conn,
                 "SELECT id, at, mac, arch, user_class, kind, detail FROM bootnet_observations ORDER BY id DESC LIMIT ?1",
                 [limit],
-                |row| {
-                    Ok(Observation {
-                        id: row.get(0)?,
-                        at: parse_ts(&row.get::<_, String>(1)?)?,
-                        mac: row.get(2)?,
-                        arch: row.get(3)?,
-                        user_class: row.get(4)?,
-                        kind: row.get(5)?,
-                        detail: row.get(6)?,
-                    })
-                },
+                parse_observation_row,
+            )
+        })
+    }
+
+    /// 兼顾主机与系统事件的最近观测（新到旧），避免无 MAC 的探测/模式事件冲空真实主机记录。
+    ///
+    /// # Errors
+    ///
+    /// 查询失败时返回错误。
+    pub fn recent_balanced(self, mac_limit: u32, sys_limit: u32) -> StoreResult<Vec<Observation>> {
+        self.store.read(|conn| {
+            query_vec(
+                conn,
+                "SELECT id, at, mac, arch, user_class, kind, detail FROM (
+                    SELECT * FROM (
+                        SELECT id, at, mac, arch, user_class, kind, detail
+                        FROM bootnet_observations WHERE mac != '' ORDER BY id DESC LIMIT ?1
+                    )
+                    UNION ALL
+                    SELECT * FROM (
+                        SELECT id, at, mac, arch, user_class, kind, detail
+                        FROM bootnet_observations WHERE mac = '' ORDER BY id DESC LIMIT ?2
+                    )
+                ) ORDER BY id DESC",
+                rusqlite::params![mac_limit, sys_limit],
+                parse_observation_row,
             )
         })
     }
@@ -128,4 +144,21 @@ impl<'store> Observations<'store> {
             )
         })
     }
+}
+
+/// 解析单条观测记录。
+///
+/// # Errors
+///
+/// 列类型或时间戳格式异常时返回错误。
+fn parse_observation_row(row: &rusqlite::Row<'_>) -> StoreResult<Observation> {
+    Ok(Observation {
+        id: row.get(0)?,
+        at: parse_ts(&row.get::<_, String>(1)?)?,
+        mac: row.get(2)?,
+        arch: row.get(3)?,
+        user_class: row.get(4)?,
+        kind: row.get(5)?,
+        detail: row.get(6)?,
+    })
 }

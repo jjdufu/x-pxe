@@ -9,7 +9,7 @@ use xpxe_domain::{
 };
 use xpxe_test_support::{TestResult, ensure, ensure_eq};
 
-use super::Publisher;
+use super::{Publisher, record_probe};
 use crate::state::Shared;
 
 /// 一条指令的快照。
@@ -94,5 +94,45 @@ fn rejects_unlisted_iface() -> TestResult {
     )?;
     ensure(receiver.borrow().directives.is_empty(), "不应答")?;
     ensure_eq(&shared.health().0, &Health::Degraded, "降级")?;
+    Ok(())
+}
+
+/// 周期探测结果未变化时不重复写入观测队列；手动扫描或结果变化时仍记录，且心跳始终更新。
+///
+/// # Errors
+///
+/// 断言失败。
+#[test]
+fn probe_observation_deduplicates_unchanged_periodic_reports() -> TestResult {
+    let shared = Shared::default();
+    let empty_at = |secs| xpxe_domain::ProbeReport {
+        at: Timestamp::from_unix_seconds(secs),
+        responders: Vec::new(),
+        conflicts: Vec::new(),
+        external: None,
+    };
+    // 首次探测：必须入库
+    record_probe(&shared, empty_at(100), false);
+    ensure_eq(&shared.take_batch().len(), &1, "首次探测写入")?;
+    // 周期重复空结果：不重复入库，但心跳时间更新
+    record_probe(&shared, empty_at(700), false);
+    ensure_eq(&shared.take_batch().len(), &0, "重复空探测跳过入库")?;
+    ensure_eq(
+        &shared.probe().map(|report| report.at),
+        &Some(Timestamp::from_unix_seconds(700)),
+        "心跳探测时间保持最新",
+    )?;
+    // 管理员手动扫描：强制入库
+    record_probe(&shared, empty_at(800), true);
+    ensure_eq(&shared.take_batch().len(), &1, "手动扫描强制入库")?;
+    // 外部应答变化：强制入库
+    let changed = xpxe_domain::ProbeReport {
+        at: Timestamp::from_unix_seconds(900),
+        responders: Vec::new(),
+        conflicts: Vec::new(),
+        external: Some(xpxe_domain::ExternalCheck::Correct),
+    };
+    record_probe(&shared, changed, false);
+    ensure_eq(&shared.take_batch().len(), &1, "结果变化入库")?;
     Ok(())
 }

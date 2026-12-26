@@ -186,7 +186,7 @@ test("空库只批量获取五种资产，筛空不再获取", async ({ page, ex
   expect(external).toEqual([]);
 });
 
-test("窄屏观测翻页播报、保持焦点和可达的行操作", async ({ page, external }) => {
+test("窄屏观测去重聚合、事件流水翻页播报、保持焦点和可达的行操作", async ({ page, external }) => {
   await page.setViewportSize({ width: 390, height: 720 });
   const api = await mockApi(page);
   const rows = Array.from({ length: 45 }, (_, index) => ({
@@ -194,7 +194,13 @@ test("窄屏观测翻页播报、保持焦点和可达的行操作", async ({ pa
   }));
   await page.route("**/api/v1/bootnet/observations", (route) => route.fulfill({ json: rows }));
   await page.goto("/observations");
-  await expect(page.getByText("缺少 MAC")).toBeVisible();
+  // 默认「发现主机」视图按 MAC 去重：44 条同 MAC 聚合成 1 行，隐藏无 MAC 系统事件
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("tbody tr").first()).toContainText("52:54:00:aa:bb:cc");
+  await expect(page.locator("tbody tr").first()).toContainText("44");
+  // 切到「事件流水」并展开系统事件，验证 45 行窄屏翻页与右键菜单
+  await page.getByText("事件流水", { exact: true }).click();
+  await page.getByText(/显示系统事件/u).click();
   const search = await page.getByRole("searchbox").boundingBox();
   const refresh = await page.getByRole("button", { name: "刷新", exact: true }).boundingBox();
   expect(refresh?.y).toEqual(search?.y);

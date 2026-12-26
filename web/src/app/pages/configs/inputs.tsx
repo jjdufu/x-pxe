@@ -1,7 +1,7 @@
 // 列表型输入：保留用户正在输入的原文（如结尾逗号），每次变化都把解析结果交给上层（预览实时更新）。
 import { useState } from "react";
 import { Field, Input, Textarea } from "../../../components/ui/field";
-import { splitLines, splitList } from "./shared";
+import { splitLines, splitList, splitWords } from "./shared";
 
 function useListText(value: readonly string[], split: (text: string) => string[], join: string) {
   const [text, setText] = useState(value.join(join));
@@ -15,16 +15,35 @@ function useListText(value: readonly string[], split: (text: string) => string[]
   return [text, setText] as const;
 }
 
-export function ListInput({ label, value, onChange, path, error, hint }: { label: string; value: readonly string[]; onChange: (value: string[]) => void; path: string; error?: string | undefined; hint?: string }) {
-  const [text, setText] = useListText(value, splitList, ", ");
+export function ListInput({
+  label,
+  value,
+  onChange,
+  path,
+  error,
+  hint,
+  separator = "comma",
+}: {
+  label: string;
+  value: readonly string[];
+  onChange: (value: string[]) => void;
+  path: string;
+  error?: string | undefined;
+  hint?: string;
+  separator?: "comma" | "space";
+}) {
+  const split = separator === "space" ? splitWords : splitList;
+  const join = separator === "space" ? " " : ", ";
+  const defaultHint = separator === "space" ? "多个值用空格分隔" : "多个值用逗号或空格分隔";
+  const [text, setText] = useListText(value, split, join);
   return (
     <div data-path={path}>
-      <Field label={label} error={error} hint={hint ?? "多个值用逗号或空格分隔"}>
+      <Field label={label} error={error} hint={hint ?? defaultHint}>
         <Input
           value={text}
           onChange={(event) => {
             setText(event.target.value);
-            onChange(splitList(event.target.value));
+            onChange(split(event.target.value));
           }}
         />
       </Field>

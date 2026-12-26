@@ -36,6 +36,6 @@
     }
   },
   "finalize": {
-    "reboot": true
+    "reboot": false
   }
 }

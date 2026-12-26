@@ -48,12 +48,17 @@ function retryAfterOf(response: Response): number | null {
   return Number.isNaN(value) ? null : value;
 }
 
+const DEFAULT_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 300_000;
+
 export interface RequestOptions {
   method?: string;
   body?: unknown;
   /** 原始请求体（上传文件），以 application/octet-stream 发送。 */
   raw?: Blob;
   signal?: AbortSignal;
+  /** 超时毫秒数（常规请求默认 30 s，二进制上传默认 300 s）。 */
+  timeoutMs?: number;
 }
 
 /** 发起请求；非 2xx 抛 ApiError（错误码取响应体 error.code，缺省为 HTTP_<status>）。 */
@@ -72,15 +77,38 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     headers.set("Content-Type", "application/json");
     init.body = JSON.stringify(options.body);
   }
-  if (options.signal !== undefined) init.signal = options.signal;
+  const timeoutMs = options.timeoutMs ?? (options.raw !== undefined ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+  const controller = new AbortController();
+  const state = { timedOut: false };
+  const externalSignal = options.signal;
+  const forwardAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  if (externalSignal !== undefined) {
+    if (externalSignal.aborted) controller.abort(externalSignal.reason);
+    else externalSignal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  const timer =
+    timeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          state.timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+  init.signal = controller.signal;
   let response: Response;
+  let text: string;
   try {
     response = await fetch(`/api/v1${path}`, init);
+    if (response.status === 204) return undefined as T;
+    text = await response.text();
   } catch (cause) {
+    if (state.timedOut) throw new ApiError(0, "TIMEOUT", "请求超时，请检查网络连接后重试");
     throw new ApiError(0, "NETWORK", cause instanceof Error ? cause.message : "网络错误");
+  } finally {
+    if (timer !== null) globalThis.clearTimeout(timer);
+    if (externalSignal !== undefined) externalSignal.removeEventListener("abort", forwardAbort);
   }
-  if (response.status === 204) return undefined as T;
-  const text = await response.text();
   let parsed: unknown = null;
   if (text !== "") {
     try {

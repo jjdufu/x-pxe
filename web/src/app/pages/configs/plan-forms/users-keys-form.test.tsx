@@ -93,12 +93,13 @@ describe("UsersKeysForm 交互契约", () => {
     expect(locked).toEqual({ type: "locked" });
     expect("hash" in locked).toBe(false);
 
-    // 切回口令哈希：无损恢复缓存的 CryptSecret
-    await user.click(screen.getByText("口令哈希"));
+    // 切回密码登录：无损恢复缓存的 CryptSecret
+    await user.click(screen.getByText("密码登录"));
     expect(readFirstUser().password).toEqual({ type: "hash", hash: initialSecret });
 
-    // 修改为非法前缀时出现提示并重算指纹
-    const hashInput = screen.getByRole("textbox", { name: "口令哈希" });
+    // 切到粘贴哈希并修改为非法前缀时出现提示并重算指纹
+    await user.click(screen.getByText("粘贴哈希"));
+    const hashInput = screen.getByRole("textbox", { name: "用户密码哈希" });
     await user.clear(hashInput);
     await user.type(hashInput, "abc");
     expect(screen.getByText("仅支持 $6$（sha512crypt）或 $y$（yescrypt）哈希")).toBeTruthy();

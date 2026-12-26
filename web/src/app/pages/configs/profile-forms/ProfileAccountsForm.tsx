@@ -1,11 +1,11 @@
-// 装机配置账户专有表单：root 口令策略 + 可选主用户，整对象替换与 CryptSecret 无损往返。
+// 装机配置用户与密码专有表单：root 密码策略 + 可选主用户，支持本地生成 $6$ 哈希与 CryptSecret 无损往返。
 import { useRef } from "react";
 import { Alert } from "../../../../components/ui/feedback";
-import { Field, Input } from "../../../../components/ui/field";
 import { Segmented } from "../../../../components/ui/tabs";
 import { ListInput, TextInput } from "../inputs";
+import { isValidCryptPrefix, PasswordHashField } from "../PasswordHashField";
 import { PlanSectionCard, SettingList, SettingRow } from "../plan-forms/PlanSection";
-import { makeCryptSecret, type CryptSecret } from "../plan-forms/UsersKeysForm";
+import { type CryptSecret } from "../plan-forms/UsersKeysForm";
 
 function asRecord(raw: unknown): Record<string, unknown> {
   return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -18,10 +18,6 @@ function asCryptSecret(raw: unknown): CryptSecret {
     fingerprint: typeof obj.fingerprint === "string" ? obj.fingerprint : "",
     hash: typeof obj.hash === "string" ? obj.hash : "",
   };
-}
-
-function isValidHashPrefix(raw: string): boolean {
-  return raw === "" || raw.startsWith("$6$") || raw.startsWith("$y$");
 }
 
 interface PrimaryUserState {
@@ -67,13 +63,13 @@ export function ProfileAccountsForm({
   const primaryCache = useRef<PrimaryUserState | null>(primary);
 
   const rootPrefixError =
-    rootSecret !== null && !isValidHashPrefix(rootSecret.hash)
+    rootSecret !== null && !isValidCryptPrefix(rootSecret.hash)
       ? "仅支持 $6$（sha512crypt）或 $y$（yescrypt）哈希"
       : undefined;
   const rootHashError = rootPrefixError ?? errors["/accounts/root/hash"] ?? errors["/accounts/root"];
 
   const primaryPrefixError =
-    primary !== null && !isValidHashPrefix(primary.hash.hash)
+    primary !== null && !isValidCryptPrefix(primary.hash.hash)
       ? "仅支持 $6$（sha512crypt）或 $y$（yescrypt）哈希"
       : undefined;
   const primaryHashError = primaryPrefixError ?? errors["/accounts/primary_user/hash"];
@@ -109,33 +105,22 @@ export function ProfileAccountsForm({
             }}
             options={[
               { value: "disabled", label: "禁用登录" },
-              { value: "hash", label: "启用并设置口令哈希" },
+              { value: "hash", label: "密码登录" },
             ]}
           />
 
           {rootMode === "hash" && rootSecret !== null && (
-            <div className="page-stack" data-path="/accounts/root/hash">
-              <Field
-                label="root 口令哈希"
-                required
-                error={rootHashError}
-                {...(rootSecret.fingerprint !== "" ? { hint: `指纹 ${rootSecret.fingerprint}` } : {})}
-              >
-                <Input
-                  className="mono"
-                  placeholder="$6$... 或 $y$..."
-                  value={rootSecret.hash}
-                  onChange={(event) => {
-                    const nextSecret = makeCryptSecret(event.target.value, rootSecret);
-                    rootCache.current = nextSecret;
-                    onChange({ ...accounts, root: { type: "hash", hash: nextSecret } });
-                  }}
-                />
-              </Field>
-              {rootSecret.fingerprint !== "" && rootHashError !== undefined && (
-                <span className="mono muted-text">指纹 {rootSecret.fingerprint}</span>
-              )}
-            </div>
+            <PasswordHashField
+              label="root 密码"
+              path="/accounts/root/hash"
+              required
+              secret={rootSecret}
+              error={rootHashError}
+              onChange={(nextSecret) => {
+                rootCache.current = nextSecret;
+                onChange({ ...accounts, root: { type: "hash", hash: nextSecret } });
+              }}
+            />
           )}
         </div>
       </PlanSectionCard>
@@ -199,27 +184,16 @@ export function ProfileAccountsForm({
                 />
               </div>
 
-              <div className="page-stack" data-path="/accounts/primary_user/hash">
-                <Field
-                  label="主用户口令哈希"
-                  required
-                  error={primaryHashError}
-                  {...(primary.hash.fingerprint !== "" ? { hint: `指纹 ${primary.hash.fingerprint}` } : {})}
-                >
-                  <Input
-                    className="mono"
-                    placeholder="$6$... 或 $y$..."
-                    value={primary.hash.hash}
-                    onChange={(event) => {
-                      const nextSecret = makeCryptSecret(event.target.value, primary.hash);
-                      commitPrimary({ ...primary, hash: nextSecret });
-                    }}
-                  />
-                </Field>
-                {primary.hash.fingerprint !== "" && primaryHashError !== undefined && (
-                  <span className="mono muted-text">指纹 {primary.hash.fingerprint}</span>
-                )}
-              </div>
+              <PasswordHashField
+                label="主用户密码"
+                path="/accounts/primary_user/hash"
+                required
+                secret={primary.hash}
+                error={primaryHashError}
+                onChange={(nextSecret) => {
+                  commitPrimary({ ...primary, hash: nextSecret });
+                }}
+              />
             </div>
           )}
         </div>

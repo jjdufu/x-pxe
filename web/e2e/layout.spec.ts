@@ -72,7 +72,7 @@ for (const viewport of VIEWPORTS) {
 
     test("PlanEditor 单列阶段导航齐平且 Schema 钩子已生效", async ({ page, external }) => {
       await mockApi(page);
-      await page.goto("/init-plans/2");
+      await page.goto("/system-tuning/2");
       await expect(page.locator(".plan-editor-layout")).toHaveCount(0);
       await expect(page.locator(".plan-nav-card")).toHaveCount(0);
 
@@ -257,8 +257,8 @@ for (const viewport of VIEWPORTS) {
           }
         }
       }
-      // 验证账户与分区专有结构化表单已生效
-      await profileStageNav.getByRole("button", { name: /账户与口令/u }).click();
+      // 验证用户与密码及分区专有结构化表单已生效
+      await profileStageNav.getByRole("button", { name: /用户与密码/u }).click();
       await expect(page.getByTestId("profile-form").getByText("root 账户", { exact: true })).toBeVisible();
       await expect(page.getByTestId("profile-form").getByText("安装期主用户", { exact: true })).toBeVisible();
       await profileStageNav.getByRole("button", { name: /分区方案/u }).click();
@@ -525,13 +525,13 @@ for (const viewport of VIEWPORTS) {
 }
 
 for (const viewport of VIEWPORTS) {
-  test(`全部模块切换与启停不移动保存计划 · ${String(viewport.width)}`, async ({ page, external }) => {
+  test(`全部模块切换与启停不移动保存优化 · ${String(viewport.width)}`, async ({ page, external }) => {
     await page.setViewportSize(viewport);
     const api = await mockApi(page);
-    await page.goto("/init-plans/2");
+    await page.goto("/system-tuning/2");
     const stages = page.locator('[data-testid="plan-stage-nav"] .stage-tab');
     await expect(stages).toHaveCount(5);
-    const save = page.getByRole("button", { name: "保存计划", exact: true });
+    const save = page.getByRole("button", { name: "保存优化", exact: true });
     const form = page.getByTestId("module-form");
     const origin = await save.boundingBox();
     expect(origin).not.toBeNull();

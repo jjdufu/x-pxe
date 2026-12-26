@@ -134,7 +134,7 @@ fn plan_file_shape() -> TestResult {
         &7,
         "minimal 7 个启用",
     )?;
-    ensure(file.finalize.reboot, "reboot")?;
+    ensure(!file.finalize.reboot, "默认不二次重启")?;
     ensure_eq(&file.session.as_str(), &"sess01", "会话")?;
     ensure_eq(&file.final_retry_s, &600, "最终重试")?;
     let parsed: xpxe_domain::init::PlanFile = serde_json::from_str(&rendered.json)?;

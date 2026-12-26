@@ -270,13 +270,20 @@ async fn prober(
     let mut last_run: Option<Instant> = None;
     loop {
         let current = Arc::clone(&snapshot.borrow_and_update());
-        let due = last_run.is_none_or(|at| at.elapsed() >= PROBE_EVERY)
-            || current.probe_nonce != last_nonce;
-        if last_network.as_ref() != Some(&current.network) || due {
+        let network_changed = last_network.as_ref() != Some(&current.network);
+        let manual_scan = current.probe_nonce != last_nonce;
+        let due = last_run.is_none_or(|at| at.elapsed() >= PROBE_EVERY) || manual_scan;
+        if network_changed || due {
             last_network = Some(current.network.clone());
             last_nonce = current.probe_nonce;
             last_run = Some(Instant::now());
-            run_probe(&shared, &current, probe_port).await;
+            run_probe(
+                &shared,
+                &current,
+                probe_port,
+                manual_scan || network_changed,
+            )
+            .await;
         } else {
             reassess(&shared, &current);
         }
@@ -288,7 +295,12 @@ async fn prober(
 }
 
 /// 执行一次探测并更新冲突状态。
-async fn run_probe(shared: &Shared, snapshot: &DirectiveSnapshot, probe_port: u16) {
+async fn run_probe(
+    shared: &Shared,
+    snapshot: &DirectiveSnapshot,
+    probe_port: u16,
+    force_observe: bool,
+) {
     let Some(iface) = snapshot.network.iface() else {
         shared.resume();
         shared.clear_problem("probe");
@@ -321,7 +333,7 @@ async fn run_probe(shared: &Shared, snapshot: &DirectiveSnapshot, probe_port: u1
                 local,
                 &snapshot.acknowledged_conflicts,
             );
-            record_probe(shared, report);
+            record_probe(shared, report, force_observe);
         }
         Err(error) => shared.set_problem("probe", error.to_string()),
     }
@@ -347,20 +359,33 @@ fn reassess(shared: &Shared, snapshot: &DirectiveSnapshot) {
         &snapshot.acknowledged_conflicts,
     );
     if Some(&report.conflicts) != shared.probe().as_ref().map(|old| &old.conflicts) {
-        record_probe(shared, report);
+        record_probe(shared, report, true);
     }
 }
 
-/// 记录探测结论与冲突暂停。
-fn record_probe(shared: &Shared, report: ProbeReport) {
+/// 两次探测的核心结果是否一致（忽略时间戳）。
+fn same_probe_outcome(left: &ProbeReport, right: &ProbeReport) -> bool {
+    left.responders == right.responders
+        && left.conflicts == right.conflicts
+        && left.external == right.external
+}
+
+/// 记录探测结论与冲突暂停；定期重复的相同结果仅更新心跳，不刷屏观测表。
+fn record_probe(shared: &Shared, report: ProbeReport, force_observe: bool) {
     let pause = !report.conflicts.is_empty();
     if pause {
         tracing::warn!(conflicts = ?report.conflicts, "发现冲突的 DHCP 引导服务器，暂停应答");
     }
-    shared.observe(Observation::Probe {
-        at: report.at,
-        report: report.clone(),
-    });
+    let changed = shared
+        .probe()
+        .as_ref()
+        .is_none_or(|previous| !same_probe_outcome(previous, &report));
+    if force_observe || changed {
+        shared.observe(Observation::Probe {
+            at: report.at,
+            report: report.clone(),
+        });
+    }
     let _paused = shared.set_probe(report, pause);
 }
 

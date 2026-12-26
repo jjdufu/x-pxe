@@ -76,9 +76,9 @@ test("Profile 页：修改 NTP 后预览实时变化、出现未保存徽章", a
   expect(external).toHaveLength(0);
 });
 
-test("初始化计划编辑器：模块列表无开关，右侧切换同步状态与计数", async ({ page, external }) => {
+test("系统优化编辑器：模块列表无开关，右侧切换同步状态与计数", async ({ page, external }) => {
   await mockApi(page);
-  await page.goto("/init-plans/2");
+  await page.goto("/system-tuning/2");
   await expect(page.getByTestId("package-count")).toHaveText(/^\d+$/u);
 
   const moduleList = page.locator(".module-list");
@@ -148,5 +148,39 @@ test("引导网络：切换到“复用现有 DHCP”出现片段 Tabs", async (
   await page.goto("/boot-network");
   await page.getByText("复用现有 DHCP", { exact: true }).click();
   await expect(page.getByRole("tablist", { name: "DHCP 片段" })).toBeVisible();
+  expect(external).toHaveLength(0);
+});
+
+test("装机配置控制台保留串口逗号分隔，资产页去噪且观测页识别已登记节点", async ({ page, external }) => {
+  await mockApi(page);
+  const consolesSeen: unknown[] = [];
+  await page.route("**/api/v1/configs/profile/preview", async (route) => {
+    const body = route.request().postDataJSON() as { document?: { console?: { items?: unknown } } };
+    consolesSeen.push(body.document?.console?.items);
+    await route.fallback();
+  });
+  await page.goto("/profiles/1");
+  const consoleInput = page.locator('[data-path="/console/items"] input');
+  await consoleInput.fill("ttyS0,115200n8 tty0");
+  await expect.poll(() => consolesSeen.at(-1)).toEqual(["ttyS0,115200n8", "tty0"]);
+
+  await page.goto("/assets");
+  await expect(page.locator(".asset-kind-card")).toHaveCount(5);
+  await expect(page.getByText(/个候选/u)).toHaveCount(0);
+  await expect(page.getByText(/无版本串/u)).toHaveCount(0);
+
+  await page.route("**/api/v1/bootnet/observations", (route) =>
+    route.fulfill({
+      json: [
+        { id: 3, at: 1795060100, mac: "", arch: "", user_class: "", kind: "probe", detail: '{"responders":[]}' },
+        { id: 2, at: 1795060090, mac: "52:54:00:00:00:01", arch: "x64-uefi", user_class: "", kind: "dhcp_reply", detail: '{"stage":"ack","file":"10.0.0.10"}' },
+        { id: 1, at: 1795060080, mac: "52:54:00:aa:bb:cc", arch: "x64-uefi", user_class: "", kind: "boot_mac", detail: '{"armed":false,"ip":"10.0.0.20"}' },
+      ],
+    }),
+  );
+  await page.goto("/observations");
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "查看节点" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "导入为节点" })).toHaveCount(1);
   expect(external).toHaveLength(0);
 });

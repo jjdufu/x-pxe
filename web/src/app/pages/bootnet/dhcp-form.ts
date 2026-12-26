@@ -276,6 +276,7 @@ export function bootnetModeLabel(mode: string | null | undefined): string {
 export const OBS_KIND_LABELS: Record<string, string> = {
   dhcp_reply: "DHCP 应答",
   dhcp_ignore: "DHCP 忽略",
+  boot_mac: "引导请求",
   tftp: "TFTP 传输",
   mode_changed: "模式变更",
   probe: "探测",
@@ -315,6 +316,11 @@ export function formatObsDetail(kind: string, detail: string): string {
   if (tag === "dhcp_ignore") {
     const reason = typeof parsed.reason === "string" ? parsed.reason : "";
     return IGNORE_REASONS[reason] ?? (reason || "已忽略");
+  }
+  if (tag === "boot_mac") {
+    const ip = typeof parsed.ip === "string" ? parsed.ip : "";
+    const state = parsed.armed === true ? "已武装" : "未武装";
+    return [ip, state].filter((item) => item !== "").join(" · ");
   }
   if (tag === "tftp") {
     const stage = typeof parsed.stage === "string" ? parsed.stage : "";

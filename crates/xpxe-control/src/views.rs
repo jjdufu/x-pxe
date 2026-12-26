@@ -11,9 +11,7 @@ use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
-use xpxe_domain::init::{
-    ModuleId, ModuleSet, SysctlParams, SysctlPreset, TargetPlan,
-};
+use xpxe_domain::init::{ModuleId, ModuleSet, SysctlParams, SysctlPreset, TargetPlan};
 use xpxe_domain::{ConfigKind, NodeState, Profile, Timestamp};
 use xpxe_store::{Role, SESSION_KEY_LEN, UserPatch};
 

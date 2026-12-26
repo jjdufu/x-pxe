@@ -339,9 +339,7 @@ pub(crate) fn aliases_content(profile: &ShellProfile) -> String {
 
 /// deb822 段落。
 fn deb822(uri: &str, suites: &str, comps: &str, keyring: &str) -> String {
-    format!(
-        "Types: deb\nURIs: {uri}\nSuites: {suites}\nComponents: {comps}\nSigned-By: {keyring}"
-    )
+    format!("Types: deb\nURIs: {uri}\nSuites: {suites}\nComponents: {comps}\nSigned-By: {keyring}")
 }
 
 /// 根据引擎返回默认组件列表。

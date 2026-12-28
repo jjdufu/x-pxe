@@ -83,8 +83,8 @@ export async function deleteNode(id: number): Promise<void> {
   await api(`/nodes/${String(id)}`, { method: "DELETE" });
 }
 
-export function archiveConfig(kind: ArchivableConfigKind, id: number): Promise<ConfigObject> {
-  return api<ConfigObject>(`/configs/${kind}/${String(id)}/archive`, { method: "POST" });
+export function deleteConfig(kind: ArchivableConfigKind, id: number): Promise<ConfigObject> {
+  return api<ConfigObject>(`/configs/${kind}/${String(id)}`, { method: "DELETE" });
 }
 
 export function createBmc(input: BmcCreateInput): Promise<BmcCreateResponse> {
@@ -96,7 +96,22 @@ export function updateBmc(id: number, input: BmcUpdateInput): Promise<BmcUpdateR
 }
 
 export function errorText(error: unknown): string {
-  if (error instanceof ApiError) return `${error.code}：${error.message}`;
+  if (error instanceof ApiError) {
+    if (Array.isArray(error.fields)) {
+      const details: string[] = [];
+      for (const item of error.fields) {
+        if (typeof item === "object" && item !== null && "message" in item) {
+          const message = (item as { message?: unknown }).message;
+          if (typeof message === "string") {
+            const trimmed = message.trim();
+            if (trimmed !== "" && !details.includes(trimmed)) details.push(trimmed);
+          }
+        }
+      }
+      if (details.length > 0) return `${error.message}：${details.join("；")}`;
+    }
+    return error.message;
+  }
   return error instanceof Error ? error.message : String(error);
 }
 

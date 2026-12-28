@@ -66,6 +66,8 @@ impl Host for FakeHost {
 pub(crate) struct Recorder {
     /// 已送达事件。
     pub(crate) events: Vec<AgentEvent>,
+    /// 已上报日志块。
+    pub(crate) logs: Vec<String>,
     /// 尝试次数。
     pub(crate) attempts: u32,
     /// 前若干次失败。
@@ -91,6 +93,14 @@ impl Reporter for Recorder {
             return Err("模拟网络故障".to_owned());
         }
         self.events.push(event.clone());
+        Ok(())
+    }
+
+    fn send_log(&mut self, chunk: &str) -> Result<(), String> {
+        if self.down {
+            return Err("模拟网络故障".to_owned());
+        }
+        self.logs.push(chunk.to_owned());
         Ok(())
     }
 }

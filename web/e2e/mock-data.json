@@ -17,7 +17,9 @@
               "security": true,
               "components": []
             },
-            "uncomment_http": true
+            "uncomment_http": true,
+            "use_proxy": false,
+            "proxy_domains": []
           },
           "timeout_s": null
         },
@@ -42,19 +44,37 @@
         "title": "软件包"
       },
       {
+        "default_timeout_s": 900,
+        "defaults": {
+          "continue_on_error": false,
+          "enabled": false,
+          "settings": {
+            "enable_service": true,
+            "use_apt_proxy": false,
+            "use_daemon_proxy": false
+          },
+          "timeout_s": null
+        },
+        "id": "docker",
+        "order": 3,
+        "title": "Docker (root)"
+      },
+      {
         "default_timeout_s": 300,
         "defaults": {
           "continue_on_error": false,
           "enabled": true,
           "settings": {
             "root_authorized_keys": [],
+            "sync_primary_user_keys": true,
+            "primary_user_linger": true,
             "useradd_default_shell": "/bin/bash",
             "users": []
           },
           "timeout_s": null
         },
         "id": "users_keys",
-        "order": 3,
+        "order": 4,
         "title": "用户与公钥"
       },
       {
@@ -69,7 +89,7 @@
           "timeout_s": null
         },
         "id": "timezone",
-        "order": 4,
+        "order": 5,
         "title": "时区"
       },
       {
@@ -89,7 +109,7 @@
           "timeout_s": null
         },
         "id": "time_sync",
-        "order": 5,
+        "order": 6,
         "title": "时间同步"
       },
       {
@@ -109,7 +129,7 @@
           "timeout_s": null
         },
         "id": "locale",
-        "order": 6,
+        "order": 7,
         "title": "语言环境"
       },
       {
@@ -124,7 +144,7 @@
           "timeout_s": null
         },
         "id": "systemd_manager",
-        "order": 7,
+        "order": 8,
         "title": "systemd 启停超时"
       },
       {
@@ -142,7 +162,7 @@
           "timeout_s": null
         },
         "id": "ssh_generator_fix",
-        "order": 8,
+        "order": 9,
         "title": "ssh generator 刷屏修复"
       },
       {
@@ -169,7 +189,7 @@
           "timeout_s": null
         },
         "id": "sshd",
-        "order": 9,
+        "order": 10,
         "title": "SSH 服务配置"
       },
       {
@@ -226,8 +246,32 @@
           "timeout_s": null
         },
         "id": "sudoers",
-        "order": 10,
+        "order": 11,
         "title": "sudoers"
+      },
+      {
+        "default_timeout_s": 300,
+        "defaults": {
+          "continue_on_error": false,
+          "enabled": false,
+          "settings": {
+            "bantime_s": 3600,
+            "dropin_name": "00-xpxe.local",
+            "ensure_installed": true,
+            "findtime_s": 600,
+            "ignore_ips": [
+              "127.0.0.1/8",
+              "::1"
+            ],
+            "maxretry": 5,
+            "backend": "systemd",
+            "sshd_enabled": true
+          },
+          "timeout_s": null
+        },
+        "id": "fail2ban",
+        "order": 12,
+        "title": "Fail2ban 防爆破"
       },
       {
         "default_timeout_s": 300,
@@ -249,7 +293,7 @@
           "timeout_s": null
         },
         "id": "shell_profile",
-        "order": 11,
+        "order": 13,
         "title": "Shell 环境"
       },
       {
@@ -265,7 +309,7 @@
           "timeout_s": null
         },
         "id": "vimrc",
-        "order": 12,
+        "order": 14,
         "title": "vimrc"
       },
       {
@@ -292,7 +336,7 @@
           "timeout_s": null
         },
         "id": "services",
-        "order": 13,
+        "order": 15,
         "title": "系统服务"
       },
       {
@@ -320,7 +364,7 @@
           "timeout_s": null
         },
         "id": "motd",
-        "order": 14,
+        "order": 16,
         "title": "登录提示"
       },
       {
@@ -405,7 +449,7 @@
           "timeout_s": null
         },
         "id": "sysctl",
-        "order": 15,
+        "order": 17,
         "title": "内核参数"
       },
       {
@@ -426,7 +470,7 @@
           "timeout_s": null
         },
         "id": "limits",
-        "order": 16,
+        "order": 18,
         "title": "资源限制"
       },
       {
@@ -444,8 +488,31 @@
           "timeout_s": null
         },
         "id": "history_audit",
-        "order": 17,
+        "order": 19,
         "title": "命令历史审计"
+      },
+      {
+        "default_timeout_s": 300,
+        "defaults": {
+          "continue_on_error": false,
+          "enabled": false,
+          "settings": {
+            "ensure_installed": true,
+            "log_execve": true,
+            "max_log_file_mb": 50,
+            "num_logs": 20,
+            "rule_file": "50-exec.rules",
+            "watch_paths": [
+              "/var/log/.history",
+              "/etc/audit",
+              "/etc/profile.d/history-record.sh"
+            ]
+          },
+          "timeout_s": null
+        },
+        "id": "auditd",
+        "order": 20,
+        "title": "内核审计 (auditd)"
       },
       {
         "default_timeout_s": 300,
@@ -458,7 +525,7 @@
           "timeout_s": null
         },
         "id": "fstrim",
-        "order": 18,
+        "order": 21,
         "title": "fstrim"
       },
       {
@@ -472,7 +539,7 @@
           "timeout_s": null
         },
         "id": "custom_snippet",
-        "order": 19,
+        "order": 22,
         "title": "自定义片段"
       },
       {
@@ -491,7 +558,7 @@
           "timeout_s": null
         },
         "id": "cleanup",
-        "order": 20,
+        "order": 23,
         "title": "清理"
       }
     ],
@@ -1050,9 +1117,14 @@
         "suite": "trixie",
         "kernel_package": "linux-image-amd64",
         "preinstall_packages": [
-          "curl",
           "ca-certificates",
-          "sudo"
+          "curl",
+          "wget",
+          "openssh-server",
+          "openssl",
+          "sudo",
+          "locales",
+          "systemd-timesyncd"
         ],
         "ubuntu": null,
         "locale": "en_US.UTF-8",
@@ -1069,7 +1141,7 @@
         },
         "suites": {
           "updates": true,
-          "backports": false
+          "backports": true
         },
         "components": {
           "items": [
@@ -1128,6 +1200,11 @@
         "firmware_cpio": false,
         "debug": {
           "type": "off"
+        },
+        "hooks": {
+          "pre_partition": "",
+          "post_install": "",
+          "extra_preseed": "d-i grub-installer/with_other_os boolean true\nd-i grub-installer/skip boolean false\nd-i grub-installer/confirm boolean true\nd-i partman-efi/efi_boot boolean true\nd-i grub-installer/force-efi-extra-removable boolean true"
         }
       },
       "debian-12-bookworm": {
@@ -1136,9 +1213,14 @@
         "suite": "bookworm",
         "kernel_package": "linux-image-amd64",
         "preinstall_packages": [
-          "curl",
           "ca-certificates",
-          "sudo"
+          "curl",
+          "wget",
+          "openssh-server",
+          "openssl",
+          "sudo",
+          "locales",
+          "systemd-timesyncd"
         ],
         "ubuntu": null,
         "locale": "en_US.UTF-8",
@@ -1155,7 +1237,7 @@
         },
         "suites": {
           "updates": true,
-          "backports": false
+          "backports": true
         },
         "components": {
           "items": [
@@ -1214,6 +1296,11 @@
         "firmware_cpio": false,
         "debug": {
           "type": "off"
+        },
+        "hooks": {
+          "pre_partition": "",
+          "post_install": "",
+          "extra_preseed": "d-i grub-installer/with_other_os boolean true\nd-i grub-installer/skip boolean false\nd-i grub-installer/confirm boolean true\nd-i partman-efi/efi_boot boolean true\nd-i grub-installer/force-efi-extra-removable boolean true"
         }
       },
       "ubuntu-26.04-resolute": {
@@ -1532,7 +1619,9 @@
               "updates": true,
               "backports": true
             },
-            "uncomment_http": true
+            "uncomment_http": true,
+            "use_proxy": false,
+            "proxy_domains": []
           },
           "timeout_s": null
         },
@@ -1922,9 +2011,65 @@
             ]
           },
           "timeout_s": null
+        },
+        "fail2ban": {
+          "continue_on_error": false,
+          "enabled": false,
+          "settings": {
+            "bantime_s": 3600,
+            "dropin_name": "00-xpxe.local",
+            "ensure_installed": true,
+            "findtime_s": 600,
+            "ignore_ips": [
+              "127.0.0.1/8",
+              "::1"
+            ],
+            "maxretry": 5,
+            "backend": "systemd",
+            "sshd_enabled": true
+          },
+          "timeout_s": null
+        },
+        "auditd": {
+          "continue_on_error": false,
+          "enabled": false,
+          "settings": {
+            "ensure_installed": true,
+            "log_execve": true,
+            "max_log_file_mb": 50,
+            "num_logs": 20,
+            "rule_file": "50-exec.rules",
+            "watch_paths": [
+              "/var/log/.history",
+              "/etc/audit",
+              "/etc/profile.d/history-record.sh"
+            ]
+          },
+          "timeout_s": null
+        },
+        "docker": {
+          "continue_on_error": false,
+          "enabled": false,
+          "settings": {
+            "enable_service": true,
+            "use_apt_proxy": false,
+            "use_daemon_proxy": false
+          },
+          "timeout_s": null
         }
       },
-      "name": "deb13-init-scripts"
+      "name": "deb13-init-scripts",
+      "proxy": {
+        "url": null,
+        "no_proxy": [
+          "127.0.0.1",
+          "localhost",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          ".local"
+        ]
+      }
     },
     "version": {
       "content_sha256": "b560662e7ce3cd98a39cb861d391af724323d1609945be77687bbeca27fbd983",
@@ -1969,8 +2114,16 @@
         "text": "d-i debian-installer/locale string en_US.UTF-8\nd-i keyboard-configuration/xkb-keymap select us\nd-i console-setup/ask_detect boolean false\n\nd-i netcfg/choose_interface select 52:54:00:12:34:56\nd-i netcfg/get_hostname string sample-dhcp\nd-i netcfg/get_domain string \nd-i netcfg/hostname string sample-dhcp\nd-i hw-detect/load_firmware boolean true\n\nd-i mirror/country string manual\nd-i mirror/protocol string http\nd-i mirror/http/hostname string 192.168.2.5:8081\nd-i mirror/http/directory string /repository/debian\nd-i mirror/http/proxy string \nd-i mirror/suite string trixie\nd-i mirror/udeb/suite string trixie\n\nd-i apt-setup/services-select multiselect \nd-i apt-setup/security_host string\nd-i apt-setup/security_path string\nd-i apt-setup/non-free-firmware boolean false\nd-i apt-setup/contrib boolean false\nd-i apt-setup/non-free boolean false\n\nd-i passwd/root-login boolean true\nd-i passwd/root-password-crypted password !\nd-i passwd/make-user boolean false\n\nd-i clock-setup/utc boolean true\nd-i time/zone string Asia/Shanghai\nd-i clock-setup/ntp boolean true\nd-i clock-setup/ntp-server string 192.168.2.2\n\nd-i partman-auto/method string lvm\nd-i partman-lvm/device_remove_lvm boolean true\nd-i partman-md/device_remove_md boolean true\nd-i partman-lvm/confirm boolean true\nd-i partman-lvm/confirm_nooverwrite boolean true\nd-i partman-auto/choose_recipe select atomic\nd-i partman-auto-lvm/guided_size string max\nd-i partman-partitioning/confirm_write_new_label boolean true\nd-i partman/choose_partition select finish\nd-i partman/confirm boolean true\nd-i partman/confirm_nooverwrite boolean true\n\nd-i base-installer/kernel/image string linux-image-amd64\ntasksel tasksel/first multiselect standard, ssh-server\nd-i pkgsel/upgrade select none\npopularity-contest popularity-contest/participate boolean false\n\nd-i grub-installer/only_debian boolean true\nd-i grub-installer/bootdev string default\n\nd-i finish-install/reboot_in_progress note\nd-i debian-installer/exit/poweroff boolean false\n\nd-i preseed/early_command string wget -q -O /dev/null --post-data 'event=installer.started event_id=preview.installer' 'http://127.0.0.1:8080/p/PREVIEW-boot-token/events/installer.started' || true\nd-i partman/early_command string wget -q -O /tmp/xpxe-partman-early.sh 'http://127.0.0.1:8080/p/PREVIEW-boot-token/partman-early.sh' && sh /tmp/xpxe-partman-early.sh\nd-i preseed/late_command string wget -q -O /tmp/xpxe-late.sh 'http://127.0.0.1:8080/p/PREVIEW-boot-token/late.sh' && sh /tmp/xpxe-late.sh\n"
       },
       {
+        "name": "partman-early.sh",
+        "text": "#!/bin/sh\nset -eu\ndisk='/dev/vda'\ndebconf-set partman-auto/disk \"${disk}\"\ndebconf-set grub-installer/bootdev \"${disk}\"\nexit 0\n"
+      },
+      {
         "name": "disk-select.sh",
         "text": "#!/bin/sh\n# x-pxe 确定性选盘：从 ${XPXE_SYSFS:-/sys} 读取，供 d-i busybox 与实验室 /bin/sh 执行。\nset -eu\nSYSFS=\"${XPXE_SYSFS:-/sys}\"\nDEVROOT=\"${XPXE_DEV:-/dev}\"\nBYID=\"${XPXE_BY_ID:-/dev/disk/by-id}\"\nMIN_GIB=16\nMAX_GIB=\nPREFER='unique'\n# 排除型号特征，一行一条\nEXCLUDE=$(cat <<'XPXE_EXCLUDE'\nVirtual\niDRAC\niLO\nAMI\nCypress\nLinux File-Stor\nRMM\nVirtual CDROM\nVirtual Floppy\nXPXE_EXCLUDE\n)\n\nis_skipped_name() {\n    case \"$1\" in\n        loop*|ram*|sr*|fd*|dm-*|md*|zram*) return 0 ;;\n        *) return 1 ;;\n    esac\n}\n\nread_file() {\n    if [ -f \"$1\" ]; then\n        tr -d '\\n' < \"$1\" | tr -s ' '\n    fi\n}\n\ndevice_path() {\n    if [ -L \"$SYSFS/block/$1\" ]; then\n        readlink \"$SYSFS/block/$1\" || true\n    fi\n    if [ -L \"$SYSFS/block/$1/device\" ]; then\n        readlink \"$SYSFS/block/$1/device\" || true\n    fi\n}\n\ntransport_of() {\n    path=$(device_path \"$1\")\n    case \"$path\" in\n        *nvme*) echo nvme ;;\n        *usb*) echo usb ;;\n        *virtio*) echo virtio ;;\n        *sas*|*sata*|*ata*) echo sata ;;\n        *scsi*) echo scsi ;;\n        *) echo unknown ;;\n    esac\n}\n\n# 打印：name|sectors|gib|transport|vendor|model|serial|reason\ninventory_line() {\n    echo \"$1|$2|$3|$4|$5|$6|$7|$8\"\n}\n\nis_excluded_model() {\n    blob=\"$1 $2\"\n    # 不用管道，避免 while 在子 shell 中无法把命中传回函数。\n    printf '%s\\n' \"$EXCLUDE\" > /tmp/xpxe-exclude.$$\n    while IFS= read -r pat; do\n        [ -z \"$pat\" ] && continue\n        case \"$blob\" in\n            *\"$pat\"*)\n                rm -f /tmp/xpxe-exclude.$$\n                return 0\n                ;;\n        esac\n    done < /tmp/xpxe-exclude.$$\n    rm -f /tmp/xpxe-exclude.$$\n    return 1\n}\n\n# include 规则由生成器展开为函数\ninclude_ok() {\n    name=\"$1\"\n    serial=\"$2\"\n    model=\"$3\"\n    transport=\"$4\"\n    return 0\n}\n\ncandidates=\"\"\ninventory=\"\"\n# 遍历块设备\nfor dir in \"$SYSFS\"/block/*; do\n    [ -d \"$dir\" ] || continue\n    name=$(basename \"$dir\")\n    if is_skipped_name \"$name\"; then\n        inventory=\"$inventory\n$(inventory_line \"$name\" 0 0 unknown \"\" \"\" \"\" \"prefix\")\"\n        continue\n    fi\n    rem=$(read_file \"$dir/removable\")\n    ro=$(read_file \"$dir/ro\")\n    sectors=$(read_file \"$dir/size\")\n    sectors=${sectors:-0}\n    vendor=$(read_file \"$dir/device/vendor\")\n    model=$(read_file \"$dir/device/model\")\n    [ -n \"$model\" ] || model=$(read_file \"$dir/model\")\n    serial=$(read_file \"$dir/serial\")\n    [ -n \"$serial\" ] || serial=$(read_file \"$dir/device/serial\")\n    [ -n \"$serial\" ] || serial=$(read_file \"$dir/device/wwid\")\n    transport=$(transport_of \"$name\")\n    path=$(device_path \"$name\")\n    gib=0\n    if [ \"$sectors\" -gt 0 ]; then\n        gib=$((sectors / 2097152))\n    fi\n    reason=\"\"\n    if [ \"${rem:-0}\" = \"1\" ]; then\n        reason=removable\n    elif [ \"${ro:-0}\" = \"1\" ]; then\n        reason=readonly\n    elif [ \"$sectors\" -eq 0 ]; then\n        reason=zero_size\n    elif echo \"$path\" | grep -q '/usb'; then\n        reason=usb\n    elif is_excluded_model \"$vendor\" \"$model\"; then\n        reason=exclude_model\n    elif [ \"$gib\" -lt \"$MIN_GIB\" ]; then\n        reason=too_small\n    elif [ -n \"$MAX_GIB\" ] && [ \"$gib\" -gt \"$MAX_GIB\" ]; then\n        reason=too_large\n    elif ! include_ok \"$name\" \"$serial\" \"$model\" \"$transport\"; then\n        reason=include\n    fi\n    inventory=\"$inventory\n$(inventory_line \"$name\" \"$sectors\" \"$gib\" \"$transport\" \"$vendor\" \"$model\" \"$serial\" \"${reason:-ok}\")\"\n    if [ -z \"$reason\" ]; then\n        candidates=\"$candidates $name:$gib\"\n    fi\ndone\n\ncount=0\nfor _item in $candidates; do\n    count=$((count + 1))\ndone\n\nselected=\"\"\nif [ \"$PREFER\" = \"unique\" ]; then\n    if [ \"$count\" -eq 1 ]; then\n        selected=${candidates# }\n        selected=${selected%%:*}\n    else\n        echo \"ERROR=disk_selection\"\n        echo \"SELECTED=\"\n        echo \"INVENTORY:\"\n        echo \"$inventory\"\n        exit 1\n    fi\nelif [ \"$PREFER\" = \"smallest\" ] || [ \"$PREFER\" = \"largest\" ]; then\n    if [ \"$count\" -lt 1 ]; then\n        echo \"ERROR=disk_selection\"\n        echo \"SELECTED=\"\n        echo \"INVENTORY:\"\n        echo \"$inventory\"\n        exit 1\n    fi\n    best=\"\"\n    best_gib=\"\"\n    for item in $candidates; do\n        nm=${item%%:*}\n        sz=${item##*:}\n        if [ -z \"$best\" ]; then\n            best=$nm\n            best_gib=$sz\n        elif [ \"$PREFER\" = \"smallest\" ] && [ \"$sz\" -lt \"$best_gib\" ]; then\n            best=$nm\n            best_gib=$sz\n        elif [ \"$PREFER\" = \"largest\" ] && [ \"$sz\" -gt \"$best_gib\" ]; then\n            best=$nm\n            best_gib=$sz\n        fi\n    done\n    selected=$best\nelse\n    echo \"ERROR=disk_selection\"\n    echo \"SELECTED=\"\n    echo \"INVENTORY:\"\n    echo \"$inventory\"\n    exit 1\nfi\n\necho \"SELECTED=${DEVROOT}/${selected}\"\necho \"INVENTORY:\"\necho \"$inventory\"\nexit 0"
+      },
+      {
+        "name": "late.sh",
+        "text": "#!/bin/sh\nset -eu\nin-target systemctl enable xpxe-firstboot.service\n"
       }
     ],
     "fields": [],
@@ -1987,6 +2140,10 @@
       {
         "name": "packages",
         "text": "#!/bin/bash\n# x-pxe 初始化模块 packages：软件包\nset -euo pipefail\n\nexport DEBIAN_FRONTEND=noninteractive\napt-get install -y \\\n  'sudo' \\\n  'vim' \\\n  'git' \\\n  'curl' \\\n  'wget' \\\n  'rsync' \\\n  'jq' \\\n  'tree' \\\n  'tmux' \\\n  'btop' \\\n  'bash-completion' \\\n  'man-db' \\\n  'cron' \\\n  'dialog' \\\n  'dos2unix' \\\n  'zip' \\\n  'xz-utils' \\\n  'p7zip-full' \\\n  'psmisc' \\\n  'ncdu' \\\n  'ripgrep' \\\n  'rsyslog' \\\n  'iputils-ping' \\\n  'gpg' \\\n  'expect' \\\n  'dnsutils' \\\n  'net-tools' \\\n  'nload' \\\n  'iftop' \\\n  'tcptraceroute' \\\n  'fping' \\\n  'hping3' \\\n  'socat' \\\n  'sysstat' \\\n  'iotop' \\\n  'nmon' \\\n  'strace' \\\n  'powertop' \\\n  'xfsprogs' \\\n  'parted' \\\n  'nfs-common' \\\n  'rpcbind' \\\n  'ifenslave' \\\n  'libaio1t64' \\\n  'gcc' \\\n  'g++' \\\n  'make' \\\n  'pkg-config' \\\n  'libssl-dev' \\\n  'liblzma-dev' \\\n  'libncurses6' \\\n  'gh' \\\n  'python3-defusedxml' \\\n  'fail2ban' \\\n  'rkhunter' \\\n  'clamav' \\\n  'libpam-pwquality' \\\n  'libnspr4' \\\n  'libnss3' \\\n  'libatk1.0-0t64' \\\n  'libatk-bridge2.0-0t64' \\\n  'libatspi2.0-0t64' \\\n  'libcups2t64' \\\n  'libgbm1' \\\n  'libasound2t64' \\\n  'libxkbcommon0' \\\n  'libcairo2' \\\n  'libpango-1.0-0' \\\n  'libxcomposite1' \\\n  'libxdamage1' \\\n  'libxfixes3' \\\n  'libxrandr2' \\\n  'libvulkan1' \\\n  'xdg-utils' \\\n  'libreoffice-writer-nogui' \\\n  'poppler-utils' \\\n  'fonts-noto-cjk' \\\n  'fonts-wqy-microhei' \\\n  'fonts-liberation' \\\n  'fonts-noto-color-emoji'\n"
+      },
+      {
+        "name": "docker",
+        "text": "#!/bin/bash\n# x-pxe 初始化模块 docker：Docker (root)\nset -euo pipefail\n"
       },
       {
         "name": "users_keys",
@@ -2021,6 +2178,10 @@
         "text": "#!/bin/bash\n# x-pxe 初始化模块 sudoers：sudoers\nset -euo pipefail\n\ncp -a /etc/sudoers /etc/sudoers.ori 2>/dev/null || true\ntmp=\"$(mktemp)\"\ntrap 'rm -f \"${tmp}\"' EXIT\ncat > \"${tmp}\" << 'XPXE_EOF'\n# 环境与审计（模块化；不替换整份 /etc/sudoers）\nDefaults    env_reset\nDefaults    env_keep += \"HOME\"\nDefaults    env_delete = \"HTTP_PROXY HTTPS_PROXY\"\nDefaults    passwd_tries=3\nDefaults    timestamp_timeout=10\nDefaults    secure_path=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\nDefaults    use_pty\nDefaults    logfile=\"/var/log/sudo.log\"\n\n# 常用运维命令免密；完整管理仍走 Debian 默认 %sudo ALL=(ALL:ALL) ALL（需密码）\nCmnd_Alias SYSADMIN = /usr/sbin/service, /usr/bin/systemctl, /usr/bin/apt-get, /usr/bin/apt, /usr/sbin/reboot, /usr/sbin/shutdown\n%sudo   ALL=(ALL:ALL) NOPASSWD: SYSADMIN\njwczjzl ALL=(ALL:ALL) ALL\nXPXE_EOF\nvisudo -cf \"${tmp}\"\ninstall -m 0440 -o root -g root \"${tmp}\" /etc/sudoers.d/jwczjzl\nvisudo -cf /etc/sudoers.d/jwczjzl\nvisudo -cf /etc/sudoers\ncat > /etc/logrotate.d/sudo << 'XPXE_EOF'\n/var/log/sudo.log {\n    weekly\n    rotate 4\n    compress\n    missingok\n    create 640 root root\n}\nXPXE_EOF\n"
       },
       {
+        "name": "fail2ban",
+        "text": "#!/bin/bash\n# fail2ban\nset -euo pipefail\n"
+      },
+      {
         "name": "shell_profile",
         "text": "#!/bin/bash\n# x-pxe 初始化模块 shell_profile：Shell 环境\nset -euo pipefail\n\ncat > /etc/profile.d/zz-aliases.sh << 'XPXE_EOF'\nunset MAILCHECK\n\nif [ -x /usr/bin/dircolors ]; then\n    test -r ~/.dircolors && eval \"$(dircolors -b ~/.dircolors)\" || eval \"$(dircolors -b)\"\n    alias ls='ls --color=auto'\n    alias grep='grep --color=auto'\n    alias fgrep='fgrep --color=auto'\n    alias egrep='egrep --color=auto'\nfi\nalias ll='ls -alF'\nalias la='ls -A'\nalias l='ls -CF'\n\nexport PATH=\"$PATH:/usr/local/sbin\"\nXPXE_EOF\nchmod 644 /etc/profile.d/zz-aliases.sh\ncat > /etc/profile.d/ssh-agent.sh << 'XPXE_EOF'\nif [ -z \"$SSH_AGENT_PID\" ]; then\n    eval \"$(ssh-agent -s)\" > /dev/null\nfi\nssh-add ~/.ssh/id_ed25519 2>/dev/null || true\nXPXE_EOF\nchmod 644 /etc/profile.d/ssh-agent.sh\n"
       },
@@ -2047,6 +2208,10 @@
       {
         "name": "history_audit",
         "text": "#!/bin/bash\n# x-pxe 初始化模块 history_audit：命令历史审计\nset -euo pipefail\n\nmkdir -vp '/var/log/.history'\nchmod 1777 '/var/log/.history'\ncat > /etc/profile.d/history-record.sh << 'XPXE_EOF'\n# 审计：每次登录独立 HISTFILE；HISTSIZE/HISTFILESIZE 统一为大容量\nexport HISTSIZE=100000\nexport HISTFILESIZE=100000\n\nLOGTIME=$(date +%Y%m%d-%H-%M-%S)\nexport HISTFILE=\"/var/log/.history/${USER}.${LOGTIME}.history\"\nif [ ! -f \"${HISTFILE}\" ]; then\n  touch \"${HISTFILE}\"\nfi\nchmod 600 \"${HISTFILE}\"\nchattr +a \"${HISTFILE}\" 2>/dev/null || true\n\nHISTTIMEFORMAT=\"%F_%T $(whoami)#$(who -u am i 2>/dev/null| awk '{print $NF}'|sed -e 's/[()]//g'):\"\nexport HISTTIMEFORMAT\nXPXE_EOF\nchmod 644 /etc/profile.d/history-record.sh\n"
+      },
+      {
+        "name": "auditd",
+        "text": "#!/bin/bash\n# auditd\nset -euo pipefail\n"
       },
       {
         "name": "fstrim",

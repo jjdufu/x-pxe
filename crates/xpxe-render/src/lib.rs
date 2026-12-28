@@ -87,6 +87,7 @@ pub fn render(request: &RenderRequest) -> Result<RenderedInstall, RenderError> {
                 cmdline,
                 preseed,
                 preseed_md5,
+                early: disks.early,
                 disk_select: disks.disk_select,
                 partman_early: disks.partman_early,
                 late: disks.late,

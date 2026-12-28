@@ -48,6 +48,41 @@ export function Tabs({
   );
 }
 
+export interface TabStripItem {
+  value: string;
+  label: string;
+}
+
+/** 独立下划线 Tab 条（与 Tabs 样式一致），用于与工具栏搜索/操作并排同行。 */
+export function TabStrip({
+  items,
+  value,
+  onChange,
+  label,
+}: {
+  items: readonly TabStripItem[];
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  return (
+    <ArkTabs.Root
+      value={value}
+      onValueChange={(details) => {
+        onChange(details.value);
+      }}
+    >
+      <ArkTabs.List className="tabs-bar tabs-underline" data-variant="underline" aria-label={label}>
+        {items.map((item) => (
+          <ArkTabs.Trigger key={item.value} value={item.value} className="tab-btn">
+            {item.label}
+          </ArkTabs.Trigger>
+        ))}
+      </ArkTabs.List>
+    </ArkTabs.Root>
+  );
+}
+
 export function Segmented({
   options,
   value,

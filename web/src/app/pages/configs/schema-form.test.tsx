@@ -98,7 +98,7 @@ describe("SchemaForm 安全渲染规则", () => {
     expect((readState().params as Record<string, unknown>).congestion).toBe("bbr");
     unmount();
 
-    render(
+    const { unmount: unmountPeriod } = render(
       <SchemaHarness
         initial={{ period: "weekly", rotate: 4 }}
         sample={{ period: "weekly", rotate: 4 }}
@@ -109,6 +109,19 @@ describe("SchemaForm 安全渲染规则", () => {
     await user.click(periodTrigger);
     await user.click(screen.getByRole("option", { name: "每天" }));
     expect(readState().period).toBe("daily");
+    unmountPeriod();
+
+    render(
+      <SchemaHarness
+        initial={{ backend: "systemd" }}
+        sample={{ backend: "systemd" }}
+        path="/modules/fail2ban/settings"
+      />,
+    );
+    const backendTrigger = screen.getByRole("combobox", { name: "监控后端" });
+    await user.click(backendTrigger);
+    await user.click(screen.getByRole("option", { name: "pyinotify" }));
+    expect(readState().backend).toBe("pyinotify");
   });
 
   it("JsonValue 兜底文本框按内容动态扩展 rows 防裁切", () => {
@@ -203,6 +216,22 @@ describe("SchemaForm 安全渲染规则", () => {
     expect(numGrid?.querySelector('[data-path="/modules/history_audit/settings/append_only"]')).toBeNull();
     expect(settingList?.querySelector('[data-path="/modules/history_audit/settings/append_only"]')).not.toBeNull();
     expect(settingList?.querySelector('[data-path="/modules/history_audit/settings/timeformat_with_source_ip"]')).not.toBeNull();
+  });
+
+  it("systemd_manager 可空 nofile 上限支持 0 写 null", async () => {
+    const user = userEvent.setup();
+    render(
+      <SchemaHarness
+        initial={{ default_limit_nofile_soft: 65535, default_limit_nofile_hard: null }}
+        sample={{ default_limit_nofile_soft: null, default_limit_nofile_hard: null }}
+        path="/modules/systemd_manager/settings"
+      />,
+    );
+    const soft = screen.getByLabelText("默认 nofile 软限制");
+    await user.clear(soft);
+    await user.type(soft, "0");
+    await user.tab();
+    expect(readState().default_limit_nofile_soft).toBeNull();
   });
 });
 

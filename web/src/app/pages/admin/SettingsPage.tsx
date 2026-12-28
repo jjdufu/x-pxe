@@ -9,7 +9,6 @@ import { DataTable } from "../../../components/ui/data-table";
 import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
-import { InfoHint } from "../../../components/ui/info-hint";
 import { Card, CardLabel } from "../../../components/ui/layout";
 import { Select } from "../../../components/ui/select";
 import { Tabs } from "../../../components/ui/tabs";
@@ -102,7 +101,7 @@ function Tokens() {
   );
   return (
     <>
-      <Card className="settings-table-wrap">
+      <Card>
         <div className="page-stack">
           <div className="bootnet-card-head">
             <CardLabel>API 令牌</CardLabel>
@@ -322,7 +321,7 @@ function Users() {
 }
 
 const TIMEOUTS = [
-  { key: "arm_secs", label: "等待引导", state: "已武装", fallback: 7200 },
+  { key: "arm_secs", label: "等待引导", state: "待装机", fallback: 7200 },
   { key: "install_secs", label: "系统安装", state: "安装中", fallback: 5400 },
   { key: "firstboot_secs", label: "首次启动", state: "已安装", fallback: 1800 },
   { key: "configure_secs", label: "环境初始化", state: "初始化中", fallback: 3600 },
@@ -336,10 +335,7 @@ function Timeouts() {
     <Card className="settings-card">
       <div className="page-stack">
         <div className="row-between">
-          <div className="row-gap">
-            <CardLabel>装机超时</CardLabel>
-            <InfoHint text="各装机阶段允许的最长耗时，超时后节点自动转入失败状态。" label="装机超时说明" />
-          </div>
+          <CardLabel>装机超时</CardLabel>
           {canOperate && <SingletonSave kind="timeouts" state={state} fallback={doc} />}
         </div>
         <div className="page-stack">
@@ -401,10 +397,7 @@ function RuntimeInfo({ info }: { info: SystemInfo | null }) {
   return (
     <Card className="settings-card">
       <div className="page-stack">
-        <div className="row-gap">
-          <CardLabel>运行环境（只读）</CardLabel>
-          <InfoHint text="环境变量配置需重启 xpxe-control 后生效。" label="运行环境说明" />
-        </div>
+        <CardLabel>运行环境</CardLabel>
         {info === null ? (
           <p className="muted-text">—</p>
         ) : (
@@ -480,7 +473,7 @@ function SettingsContent({ me }: { me: Me }) {
       content: (
         <div className="page-stack">
           <Tokens />
-          <Card className="settings-table-wrap">
+          <Card>
             <div className="page-stack">
               <CardLabel>活动会话</CardLabel>
               <Sessions />
@@ -494,11 +487,7 @@ function SettingsContent({ me }: { me: Me }) {
           {
             value: "users",
             label: "用户管理",
-            content: (
-              <Card className="settings-table-wrap">
-                <Users />
-              </Card>
-            ),
+            content: <Users />,
           },
         ]
       : []),

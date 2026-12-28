@@ -39,6 +39,15 @@
 .ui-drawer-body:focus-visible {
   box-shadow: none;
 }
+:is(.stepper, .tag-input, .input-group) input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+:is(.stepper, .input-group) button:focus-visible,
+.tag-input .tag-chip-remove:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -83,6 +92,7 @@
   .ui-card,
   .stat-card,
   .login-card,
+  .editor-header,
   .save-bar,
   .ui-dialog,
   .ui-drawer,

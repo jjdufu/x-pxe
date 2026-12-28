@@ -255,6 +255,39 @@ impl<'store> Configs<'store> {
         self.store.read(|conn| object_info(conn, object_id))
     }
 
+    /// 彻底删除一个配置对象及其历史版本（若为 `bmc`，同步删除关联密文）。
+    ///
+    /// 调用方须先确认未被存活节点或活动装机会话引用。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在、种类不符或写入失败时返回错误。
+    pub fn delete(self, kind: xpxe_domain::ConfigKind, object_id: i64) -> StoreResult<ObjectInfo> {
+        self.store.write(|tx| {
+            let existing = object_info(tx, object_id)?;
+            if existing.kind != kind.as_str() {
+                return Err(StoreError::Invalid(format!(
+                    "对象种类为 {}，不是 {kind}",
+                    existing.kind
+                )));
+            }
+            if kind == xpxe_domain::ConfigKind::Bmc {
+                exec(
+                    tx,
+                    "DELETE FROM bmc_secrets WHERE bmc_object_id = ?1",
+                    [object_id],
+                )?;
+            }
+            exec(
+                tx,
+                "DELETE FROM config_versions WHERE object_id = ?1",
+                [object_id],
+            )?;
+            exec(tx, "DELETE FROM config_objects WHERE id = ?1", [object_id])?;
+            Ok(existing)
+        })
+    }
+
     /// 软归档一个配置对象（幂等；已归档时保留原归档时间）。
     ///
     /// # Errors

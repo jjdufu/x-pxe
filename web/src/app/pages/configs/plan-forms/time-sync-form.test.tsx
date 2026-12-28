@@ -40,6 +40,7 @@ describe("TimeSyncForm 整对象替换", () => {
       ensure_installed: false,
     });
     expect(document.querySelector('[data-path="/modules/time_sync/settings/mode/servers"]')).not.toBeNull();
+    expect(document.querySelector('[data-path="/modules/time_sync/settings/mode/fallback_servers"]')).not.toBeNull();
 
     // 切到 chrony：绝不残留 servers 或 ensure_installed
     await user.click(screen.getByText("chrony"));
@@ -70,6 +71,7 @@ describe("TimeSyncForm 整对象替换", () => {
     expect(backTimesyncd).toEqual({
       type: "timesyncd",
       servers: ["ntp.aliyun.com", "ntp.tencent.com"],
+      fallback_servers: [],
       ensure_installed: false,
     });
     expect("pools" in backTimesyncd).toBe(false);

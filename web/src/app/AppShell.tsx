@@ -4,7 +4,6 @@ import { ArrowLeft, ChevronDown, ChevronsLeft, ChevronsRight, Menu as MenuIcon, 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Badge } from "../components/ui/feedback";
-import { InfoHint } from "../components/ui/info-hint";
 import { Menu, type MenuEntry } from "../components/ui/menu";
 import { Popover, Tooltip } from "../components/ui/overlay";
 import { api } from "../lib/api";
@@ -62,7 +61,6 @@ function BootnetPopover({ authed }: { authed: boolean }) {
   const beat = bootnet.data?.heartbeat?.heartbeat ?? null;
   const statusLabel = unhealthy ? "异常" : healthy === true ? "健康" : "未知";
   const dotClass = cx("status-dot", unhealthy ? "is-danger bad" : healthy === true ? "is-success" : "is-muted");
-  const revText = bootnet.data !== undefined && bootnet.data !== null ? `rev ${String(bootnet.data.rev)}` : "—";
 
   return (
     <Popover
@@ -78,14 +76,6 @@ function BootnetPopover({ authed }: { authed: boolean }) {
             </dd>
             <dt>模式</dt>
             <dd>{bootnetModeLabel(beat?.mode)}</dd>
-            <dt>指令版本</dt>
-            <dd className="mono tabular">{revText}</dd>
-            {beat !== null && beat.version !== "" && (
-              <>
-                <dt>守护版本</dt>
-                <dd className="mono tabular">{beat.version}</dd>
-              </>
-            )}
           </dl>
           <Link to="/boot-network" className="ui-btn ui-btn-secondary ui-btn-sm">
             查看详情
@@ -249,11 +239,9 @@ export function AppShell() {
             <h1 key={meta.title} className="topbar-title ui-title-enter">
               {meta.title}
             </h1>
-            {meta.description !== undefined && <InfoHint text={meta.description} />}
-            {authed && stream !== "open" && (
+            {authed && stream === "closed" && (
               <Badge tone="warn" dot>
-                <span className="hide-sm">实时推送</span>
-                <span className="stream-label">{stream === "connecting" ? "连接中" : "已断开"}</span>
+                <span className="stream-label">连接已断开</span>
               </Badge>
             )}
           </div>

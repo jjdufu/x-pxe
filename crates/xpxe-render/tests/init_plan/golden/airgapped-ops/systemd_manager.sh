@@ -7,4 +7,5 @@ cat > /etc/systemd/system.conf.d/timeout.conf << 'XPXE_EOF'
 [Manager]
 DefaultTimeoutStartSec=30s
 DefaultTimeoutStopSec=30s
+DefaultLimitNOFILE=65535:655350
 XPXE_EOF

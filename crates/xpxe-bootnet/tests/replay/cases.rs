@@ -67,6 +67,7 @@ fn snapshot(macs: &[MacAddr]) -> TestResult<DirectiveSnapshot> {
         directives,
         acknowledged_conflicts: Vec::new(),
         probe_nonce: 0,
+        leases_rev: 0,
     })
 }
 

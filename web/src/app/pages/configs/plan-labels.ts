@@ -30,8 +30,9 @@ export const ENUM_LABELS: Record<string, string> = {
   "/bin/sh": "/bin/sh",
   "/usr/sbin/nologin": "/usr/sbin/nologin",
   // UserPassword
-  locked: "锁定口令",
-  hash: "口令哈希",
+  keep: "保持原密码",
+  locked: "禁止密码登录",
+  hash: "重置密码",
   // TimeSyncMode
   timesyncd: "systemd-timesyncd",
   chrony: "chrony",
@@ -39,6 +40,14 @@ export const ENUM_LABELS: Record<string, string> = {
   no: "禁止",
   prohibit_password: "仅公钥",
   yes: "允许",
+  // AddressFamily
+  any: "默认",
+  inet: "仅 IPv4",
+  inet6: "仅 IPv6",
+  // Fail2banBackend
+  systemd: "systemd",
+  auto: "自动",
+  pyinotify: "pyinotify",
   // RotatePeriod
   daily: "每天",
   weekly: "每周",
@@ -76,6 +85,12 @@ const FIELD_PATH_LABELS: Record<string, string> = {
   "/modules/sudoers/settings/nopasswd_alias/name": "别名名称",
   "/modules/custom_snippet/settings/snippets/*/name": "片段名称",
   "/modules/users_keys/settings/users/*/name": "用户名",
+  // ensure_installed（3 处）
+  "/modules/time_sync/settings/mode/ensure_installed": "确保已安装服务",
+  "/modules/fail2ban/settings/ensure_installed": "自动安装 fail2ban",
+  "/modules/auditd/settings/ensure_installed": "自动安装 auditd",
+  // dropin_name（3 处）
+  "/modules/fail2ban/settings/dropin_name": "配置文件名",
 };
 
 export const FIELD_LABELS: Record<string, string> = {
@@ -84,7 +99,8 @@ export const FIELD_LABELS: Record<string, string> = {
   uncomment_http: "恢复 HTTP 源",
   fallback: "兜底源策略",
   autoclean_before_update: "更新前清理缓存",
-  suites: "发行套件",
+  disable_http_pipelining: "禁用 HTTP 管线",
+  suites: "系统版本",
   components: "仓库组件",
   // packages
   exclude: "排除软件包",
@@ -97,13 +113,24 @@ export const FIELD_LABELS: Record<string, string> = {
   build: "构建开发",
   headless: "无头浏览",
   docs_fonts: "文档与字体",
+  // docker
+  proxy: "代理地址",
+  url: "代理地址",
+  no_proxy: "不走代理",
+  use_proxy: "使用计划代理",
+  proxy_domains: "作用域名",
+  use_apt_proxy: "安装源走代理",
+  use_daemon_proxy: "守护进程走代理",
+  enable_service: "启动 Docker 服务",
   // users_keys
-  useradd_default_shell: "默认创建 Shell",
+  useradd_default_shell: "默认 Shell",
   root_authorized_keys: "root 公钥",
-  users: "受管用户",
+  sync_primary_user_keys: "同步 root 公钥到装机主用户",
+  primary_user_linger: "装机主用户保持后台会话",
+  users: "附加用户",
   shell: "登录 Shell",
   password: "口令策略",
-  authorized_keys: "用户公钥",
+  authorized_keys: "额外公钥",
   copy_root_keys: "复制 root 公钥",
   linger: "保持后台会话",
   hash: "口令哈希",
@@ -113,6 +140,7 @@ export const FIELD_LABELS: Record<string, string> = {
   // time_sync
   mode: "同步方式",
   servers: "NTP 服务器",
+  fallback_servers: "备用 NTP 服务器",
   ensure_installed: "确保已安装服务",
   pools: "NTP Pool",
   host: "主机地址",
@@ -126,13 +154,17 @@ export const FIELD_LABELS: Record<string, string> = {
   // systemd_manager
   default_timeout_start_s: "默认启动超时（秒）",
   default_timeout_stop_s: "默认停止超时（秒）",
+  default_limit_nofile_soft: "默认 nofile 软限制",
+  default_limit_nofile_hard: "默认 nofile 硬限制",
   // ssh_generator_fix
   mask_generator: "屏蔽 ssh-generator",
   mask_sockets: "屏蔽 Socket 单元",
   // sshd
   dropin_name: "Drop-in 文件名",
+  address_family: "地址族",
   permit_root_login: "允许 root 登录",
   password_authentication: "密码认证",
+  kbd_interactive_authentication: "键盘交互认证",
   x11_forwarding: "X11 转发",
   x11_use_localhost: "X11 仅限本地",
   allow_tcp_forwarding: "TCP 转发",
@@ -162,6 +194,13 @@ export const FIELD_LABELS: Record<string, string> = {
   period: "轮转周期",
   rotate: "保留份数",
   compress: "压缩归档",
+  // fail2ban
+  backend: "监控后端",
+  ignore_ips: "放行白名单",
+  sshd_enabled: "启用 SSH 防护",
+  maxretry: "最大失败次数",
+  findtime_s: "统计窗口（秒）",
+  bantime_s: "封禁时长（秒）",
   // shell_profile
   color_aliases: "彩色别名",
   short_aliases: "简写别名",
@@ -236,6 +275,7 @@ export const FIELD_LABELS: Record<string, string> = {
   watch: "文件监控",
   fanotify_max_queued_events: "fanotify 队列上限",
   inotify_max_user_watches: "inotify 监控上限",
+  inotify_max_user_instances: "inotify 实例上限",
   accept_redirects: "接受 ICMP 重定向",
   secure_redirects: "仅接受安全重定向",
   rp_filter: "反向路径过滤",
@@ -244,12 +284,20 @@ export const FIELD_LABELS: Record<string, string> = {
   nofile: "打开文件数（nofile）",
   nproc: "进程数上限（nproc）",
   core: "Core 转储上限",
+  include_root: "显式写入 root 行",
   // history_audit
   dir: "历史记录目录",
   dir_mode: "目录权限",
   histsize: "历史条数上限",
   append_only: "仅允许追加",
   timeformat_with_source_ip: "记录来源 IP",
+  hardened_mode: "强化防篡改模式",
+  // auditd
+  rule_file: "规则文件名",
+  log_execve: "记录执行调用（execve）",
+  watch_paths: "监控路径",
+  max_log_file_mb: "单份日志上限（MiB）",
+  num_logs: "轮转保留份数",
   // fstrim
   enable_timer: "启用定时 TRIM",
   // custom_snippet

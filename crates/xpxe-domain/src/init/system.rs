@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{Flag, Ranged, UnitName};
+use super::types::{Flag, NoProxyEntry, ProxyDomain, ProxyUrl, Ranged, UnitName};
 use crate::provision::{CryptSecret, NtpServer, UnixGroup};
 use crate::value::{Locale, PackageName, SafeText, SshPublicKey, SuiteName, TimeZone, UnixUser};
 
@@ -67,6 +67,12 @@ pub struct AptSources {
     pub fallback: AptFallback,
     /// `apt-get update` 前先 `autoclean`。
     pub autoclean_before_update: Flag,
+    /// 写入 `Acquire::http::Pipeline-Depth "0";`（适配部分内网 HTTP 代理）。
+    pub disable_http_pipelining: Flag,
+    /// 使用计划级网络代理写入 `/etc/apt/apt.conf.d/95xpxe-proxy`。
+    pub use_proxy: Flag,
+    /// 仅对列表内域名走代理；留空时作用于全部 HTTP/HTTPS 源。
+    pub proxy_domains: Vec<ProxyDomain>,
 }
 
 impl Default for AptSources {
@@ -76,6 +82,9 @@ impl Default for AptSources {
             uncomment_http: Flag::ON,
             fallback: AptFallback::default(),
             autoclean_before_update: Flag::ON,
+            disable_http_pipelining: Flag::OFF,
+            use_proxy: Flag::OFF,
+            proxy_domains: Vec::new(),
         }
     }
 }
@@ -98,6 +107,57 @@ impl Default for Packages {
             items: Vec::new(),
             install_recommends: Flag::ON,
             zram_tools: Flag::OFF,
+        }
+    }
+}
+
+/// 计划级网络代理配置（独立定义，供 APT、Docker 等模块按需勾选复用，不写入全局环境变量）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlanProxy {
+    /// 代理地址（支持 `http` / `https` / `socks5` / `socks5h`，可带 `user:pass@`；留空表示未配置）。
+    pub url: Option<ProxyUrl>,
+    /// 不走代理的地址列表（写入 Docker 守护进程 `no-proxy` 等）。
+    pub no_proxy: Vec<NoProxyEntry>,
+}
+
+impl Default for PlanProxy {
+    fn default() -> Self {
+        Self {
+            url: None,
+            no_proxy: [
+                "127.0.0.1",
+                "localhost",
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                ".local",
+            ]
+            .into_iter()
+            .map(NoProxyEntry::from_static)
+            .collect(),
+        }
+    }
+}
+
+/// 模块 3：安装 Docker（root）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Docker {
+    /// 安装源（GPG 公钥与 `download.docker.com` APT 仓库）使用计划代理。
+    pub use_apt_proxy: Flag,
+    /// Docker 守护进程（`/etc/docker/daemon.json`）使用计划代理。
+    pub use_daemon_proxy: Flag,
+    /// 安装完成后启用并启动 `docker.service`。
+    pub enable_service: Flag,
+}
+
+impl Default for Docker {
+    fn default() -> Self {
+        Self {
+            use_apt_proxy: Flag::OFF,
+            use_daemon_proxy: Flag::OFF,
+            enable_service: Flag::ON,
         }
     }
 }
@@ -156,8 +216,10 @@ impl UserShell {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum UserPassword {
-    /// 锁定口令（只能用公钥登录）。
+    /// 保持原密码（已有用户不改动密码，新创建用户由 useradd 默认锁定）。
     #[default]
+    Keep,
+    /// 锁定口令（只能用公钥登录）。
     Locked,
     /// 给定 crypt 哈希。
     Hash {
@@ -211,15 +273,31 @@ impl ManagedUser {
 }
 
 /// 模块 3：用户与公钥。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UsersKeys {
     /// `/etc/default/useradd` 的 `SHELL`。
     pub useradd_default_shell: DefaultShell,
     /// root 的公钥。
     pub root_authorized_keys: Vec<SshPublicKey>,
-    /// 受管用户。
+    /// 将 root 公钥同步到装机主用户。
+    pub sync_primary_user_keys: Flag,
+    /// 为装机主用户启用 `loginctl enable-linger`。
+    pub primary_user_linger: Flag,
+    /// 附加用户。
     pub users: Vec<ManagedUser>,
+}
+
+impl Default for UsersKeys {
+    fn default() -> Self {
+        Self {
+            useradd_default_shell: DefaultShell::default(),
+            root_authorized_keys: Vec::new(),
+            sync_primary_user_keys: Flag::ON,
+            primary_user_linger: Flag::ON,
+            users: Vec::new(),
+        }
+    }
 }
 
 /// 模块 4：时区。
@@ -268,6 +346,9 @@ pub enum TimeSyncMode {
     Timesyncd {
         /// NTP 服务器。
         servers: Vec<NtpServer>,
+        /// 备用 NTP 服务器（`FallbackNTP=`）。
+        #[serde(default)]
+        fallback_servers: Vec<NtpServer>,
         /// 确保已安装 `systemd-timesyncd`。
         #[serde(default = "flag_on")]
         ensure_installed: Flag,
@@ -283,6 +364,7 @@ impl Default for TimeSyncMode {
     fn default() -> Self {
         Self::Timesyncd {
             servers: parsed(&["ntp.aliyun.com"]),
+            fallback_servers: Vec::new(),
             ensure_installed: Flag::ON,
         }
     }
@@ -324,7 +406,7 @@ impl Default for LocaleSettings {
     }
 }
 
-/// 模块 7：systemd 启停超时。
+/// 模块 7：systemd 全局启停超时与默认文件句柄上限。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SystemdManager {
@@ -332,6 +414,12 @@ pub struct SystemdManager {
     pub default_timeout_start_s: Ranged<5, 600>,
     /// `DefaultTimeoutStopSec`。
     pub default_timeout_stop_s: Ranged<5, 600>,
+    /// `DefaultLimitNOFILE` 软限制。
+    #[serde(rename = "default_limit_nofile_soft")]
+    pub limit_nofile_soft: Option<Ranged<1024, 1_048_576>>,
+    /// `DefaultLimitNOFILE` 硬限制。
+    #[serde(rename = "default_limit_nofile_hard")]
+    pub limit_nofile_hard: Option<Ranged<1024, 1_048_576>>,
 }
 
 impl Default for SystemdManager {
@@ -339,6 +427,8 @@ impl Default for SystemdManager {
         Self {
             default_timeout_start_s: Ranged::clamped(30),
             default_timeout_stop_s: Ranged::clamped(30),
+            limit_nofile_soft: None,
+            limit_nofile_hard: None,
         }
     }
 }

@@ -68,6 +68,14 @@ export const POPULATED: Record<string, unknown> = {
   "/api/v1/nodes": NODES,
   "/api/v1/nodes/3/timeline": EVENTS,
   "/api/v1/nodes/3/spec": { version: { object_id: 12, version: 1, content_sha256: "e".repeat(64) } },
+  "/api/v1/nodes/3/logs": {
+    session_id: "sess-3",
+    offset: 0,
+    next_offset: 78,
+    size: 78,
+    truncated: false,
+    text: "Dec 28 03:30:00 main-menu[362]: INFO: Menu item 'partman-base' selected\n",
+  },
   "/api/v1/nodes/3/sessions/sess-3": {
     id: "sess-3",
     channel: "lan",
@@ -159,13 +167,31 @@ const EMPTY: Record<string, unknown> = {
   "/api/v1/me": null,
 };
 
-/** 预览：回显上下文与 NTP，便于断言“改动 → 预览更新”。 */
+/** 预览：回显上下文、NTP 与装机钩子，便于断言“改动 → 预览更新”。 */
 function previewOf(kind: string, body: unknown): unknown {
   if (kind === "init_plan") return DATA.plan_preview;
-  const request = (body ?? {}) as { document?: { ntp?: string[] }; context?: string };
+  const request = (body ?? {}) as {
+    document?: { ntp?: string[]; hooks?: { pre_partition?: string; post_install?: string; extra_preseed?: string } };
+    context?: string;
+  };
   const ntp = (request.document?.ntp ?? []).join(" ");
-  const echo = `# context=${request.context ?? "dhcp"}\nd-i clock-setup/ntp-server string ${ntp}\n`;
-  return { ok: true, fields: [], artifacts: DATA.profile_preview.artifacts.map((item) => (item.name === "preseed.cfg" ? { ...item, text: echo + item.text } : item)), changes: [], rendered_diff: [] };
+  const hooks = request.document?.hooks ?? {};
+  const extra = hooks.extra_preseed?.trim() ? `${hooks.extra_preseed.trim()}\n` : "";
+  const preHook = hooks.pre_partition?.trim() ? `${hooks.pre_partition.trim()}\n` : "";
+  const postHook = hooks.post_install?.trim() ? `${hooks.post_install.trim()}\n` : "";
+  const echo = `# context=${request.context ?? "dhcp"}\nd-i clock-setup/ntp-server string ${ntp}\n${extra}`;
+  return {
+    ok: true,
+    fields: [],
+    artifacts: DATA.profile_preview.artifacts.map((item) => {
+      if (item.name === "preseed.cfg") return { ...item, text: echo + item.text };
+      if (item.name === "partman-early.sh" && preHook !== "") return { ...item, text: item.text.replace("exit 0", `${preHook}exit 0`) };
+      if (item.name === "late.sh" && postHook !== "") return { ...item, text: `${item.text}${postHook}` };
+      return item;
+    }),
+    changes: [],
+    rendered_diff: [],
+  };
 }
 
 /** 手动引导菜单预览：按条目顺序回显标签，便于断言“排序 → 预览更新”。 */

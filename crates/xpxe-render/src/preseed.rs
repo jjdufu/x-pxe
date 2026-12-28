@@ -15,7 +15,7 @@ use crate::request::RenderRequest;
 ///
 /// 静态掩码转换失败时返回错误。
 pub(crate) fn render_preseed(request: &RenderRequest) -> Result<String, RenderError> {
-    let sections = [
+    let mut sections = vec![
         locale_section(request),
         network_section(request)?,
         mirror_section(request),
@@ -26,8 +26,11 @@ pub(crate) fn render_preseed(request: &RenderRequest) -> Result<String, RenderEr
         software_section(request),
         bootloader_section(),
         finish_section(),
-        hooks_section(request),
     ];
+    if let Some(extra) = crate::disk::normalize_hook(&request.profile().hooks().extra_preseed) {
+        sections.push(extra);
+    }
+    sections.push(hooks_section(request));
     let mut body = sections.join("\n\n");
     body.push('\n');
     Ok(body)
@@ -168,9 +171,18 @@ fn push_security(lines: &mut Vec<String>, security: &SecuritySource) {
             host_port,
             directory,
         } => {
+            // Debian d-i 91security 忽略 security_path 并固定拼接 /debian-security；
+            // 目录带前缀时将前缀并入 security_host，使 d-i 访问正确的镜像地址。
+            let trimmed = directory.as_str().trim_end_matches('/');
+            let security_host = trimmed
+                .strip_suffix("/debian-security")
+                .filter(|prefix| !prefix.is_empty())
+                .map_or_else(
+                    || host_port.as_str().to_owned(),
+                    |prefix| format!("{}{prefix}", host_port.as_str()),
+                );
             lines.push(format!(
-                "d-i apt-setup/security_host string {}",
-                host_port.as_str()
+                "d-i apt-setup/security_host string {security_host}"
             ));
             lines.push(format!(
                 "d-i apt-setup/security_path string {}",
@@ -204,7 +216,8 @@ fn push_components(lines: &mut Vec<String>, components: &ComponentSet) {
 /// 额外仓库与公钥 URL。
 fn push_extra_repos(lines: &mut Vec<String>, request: &RenderRequest) {
     for (index, repo) in request.profile().extra_repos().iter().enumerate() {
-        let number = index.saturating_add(1);
+        // Debian d-i 60local 从 local0 起顺序探测，缺 local0 会直接跳过后续仓库。
+        let number = index;
         let comps: Vec<&str> = repo
             .components
             .unique()
@@ -411,7 +424,7 @@ d-i debian-installer/exit/poweroff boolean false"
 /// 钩子：early / partman / late。
 fn hooks_section(request: &RenderRequest) -> String {
     let early = format!(
-        "wget -q -O /dev/null --post-data {payload} {url} || true",
+        "wget -q -O /dev/null --post-data {payload} {url} || true; wget -q -O /tmp/xpxe-early.sh {early_url} && sh /tmp/xpxe-early.sh || true",
         payload = sh_quote(&format!(
             "event=installer.started event_id={}",
             request.event_id().as_str()
@@ -419,7 +432,8 @@ fn hooks_section(request: &RenderRequest) -> String {
         url = sh_quote(&format!(
             "{}/events/installer.started",
             request.session_base()
-        ))
+        )),
+        early_url = sh_quote(&format!("{}/early.sh", request.session_base()))
     );
     let partman = format!(
         "wget -q -O /tmp/xpxe-partman-early.sh {url} && sh /tmp/xpxe-partman-early.sh",

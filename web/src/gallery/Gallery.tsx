@@ -135,7 +135,7 @@ export function Gallery() {
           value={mode}
           onChange={setMode}
           options={[
-            { value: "uefi", title: "ProxyDHCP", sub: "与现网 DHCP 并存" },
+            { value: "uefi", title: "ProxyDHCP", sub: "与现有 DHCP 并存" },
             { value: "bios", title: "复用 DHCP", sub: "next-server 指向本机" },
             { value: "off", title: "关闭", sub: "只用 Redfish" },
           ]}
@@ -162,8 +162,8 @@ export function Gallery() {
               </Button>
             }
             entries={[
-              { kind: "item", value: "arm", label: "武装" },
-              { kind: "item", value: "disarm", label: "取消武装" },
+              { kind: "item", value: "arm", label: "开始装机" },
+              { kind: "item", value: "disarm", label: "取消装机" },
               { kind: "divider", value: "d1" },
               { kind: "item", value: "delete", label: "删除", danger: true },
             ]}
@@ -218,7 +218,7 @@ export function Gallery() {
           className="context-zone"
           entries={[
             { kind: "item", value: "copy", label: "复制 MAC" },
-            { kind: "item", value: "arm", label: "武装" },
+            { kind: "item", value: "arm", label: "开始装机" },
           ]}
           onSelect={(value) => {
             setLastAction(`右键 ${value}`);
@@ -249,7 +249,7 @@ export function Gallery() {
             { value: "net", title: "网络", content: <p className="muted-text">静态或 DHCP。</p> },
           ]}
         />
-        <Steps labels={["获取", "校验", "金丝雀", "激活"]} current={2} />
+        <Steps labels={["获取", "校验", "验证", "激活"]} current={2} />
         <Pagination count={95} pageSize={10} page={page} onPageChange={setPage} />
       </Section>
 
@@ -281,7 +281,7 @@ export function Gallery() {
           <EmptyState title="还没有节点" description="登记第一台目标机后，它会出现在这里。" onReset={() => undefined} action={<Button variant="primary" size="sm">登记节点</Button>} />
           <DefaultSkeleton />
         </Grid>
-        <ErrorState error={new Error("控制面不可达")} onRetry={() => undefined} />
+        <ErrorState error={new Error("服务不可达")} onRetry={() => undefined} />
         <Grid cols={2}>
           <Alert tone="info" title="信息">后台出现新版本。</Alert>
           <Alert tone="success" title="成功">配置已同步。</Alert>

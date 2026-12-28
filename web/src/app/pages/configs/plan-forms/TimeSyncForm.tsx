@@ -4,12 +4,13 @@ import { useRef } from "react";
 import { Button } from "../../../../components/ui/button";
 import { NumberField } from "../../../../components/ui/controls";
 import { Segmented } from "../../../../components/ui/tabs";
-import { LinesInput, TextInput } from "../inputs";
+import { TagInput, TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 interface TimesyncdState {
   servers: string[];
+  fallback_servers: string[];
   ensure_installed: boolean;
 }
 
@@ -21,6 +22,7 @@ interface ChronyPool {
 
 const DEFAULT_TIMESYNCD: TimesyncdState = {
   servers: ["ntp.aliyun.com"],
+  fallback_servers: [],
   ensure_installed: true,
 };
 
@@ -35,8 +37,9 @@ function readTimesyncd(raw: unknown): TimesyncdState | null {
   const obj = raw as Record<string, unknown>;
   if (obj.type !== "timesyncd") return null;
   const servers = Array.isArray(obj.servers) ? obj.servers.map(String) : [...DEFAULT_TIMESYNCD.servers];
+  const fallback_servers = Array.isArray(obj.fallback_servers) ? obj.fallback_servers.map(String) : [];
   const ensure_installed = obj.ensure_installed !== false;
-  return { servers, ensure_installed };
+  return { servers, fallback_servers, ensure_installed };
 }
 
 function clampMaxSources(raw: unknown): number {
@@ -70,6 +73,7 @@ function buildTimesyncdMode(state: TimesyncdState): Record<string, unknown> {
   return {
     type: "timesyncd",
     servers: [...state.servers],
+    fallback_servers: [...state.fallback_servers],
     ensure_installed: state.ensure_installed,
   };
 }
@@ -99,14 +103,28 @@ export function TimeSyncForm({
   const currentTimesyncd = readTimesyncd(mode);
   const currentPools = readChronyPools(mode);
 
-  const timesyncdCache = useRef<TimesyncdState>(currentTimesyncd ?? { ...DEFAULT_TIMESYNCD, servers: [...DEFAULT_TIMESYNCD.servers] });
+  const timesyncdCache = useRef<TimesyncdState>(
+    currentTimesyncd ?? {
+      ...DEFAULT_TIMESYNCD,
+      servers: [...DEFAULT_TIMESYNCD.servers],
+      fallback_servers: [...DEFAULT_TIMESYNCD.fallback_servers],
+    },
+  );
   const chronyCache = useRef<ChronyPool[]>(currentPools ?? [{ ...DEFAULT_POOL }]);
 
-  const activeTimesyncd: TimesyncdState = currentTimesyncd ?? { ...DEFAULT_TIMESYNCD, servers: [...DEFAULT_TIMESYNCD.servers] };
+  const activeTimesyncd: TimesyncdState = currentTimesyncd ?? {
+    ...DEFAULT_TIMESYNCD,
+    servers: [...DEFAULT_TIMESYNCD.servers],
+    fallback_servers: [...DEFAULT_TIMESYNCD.fallback_servers],
+  };
   const activePools: ChronyPool[] = currentPools ?? [{ ...DEFAULT_POOL }];
 
   const commitTimesyncd = (next: TimesyncdState) => {
-    timesyncdCache.current = { servers: [...next.servers], ensure_installed: next.ensure_installed };
+    timesyncdCache.current = {
+      servers: [...next.servers],
+      fallback_servers: [...next.fallback_servers],
+      ensure_installed: next.ensure_installed,
+    };
     onChange({ ...settings, mode: buildTimesyncdMode(next) });
   };
 
@@ -118,7 +136,11 @@ export function TimeSyncForm({
   const handleModeSwitch = (nextMode: string) => {
     if (nextMode === "chrony") {
       if (currentTimesyncd !== null) {
-        timesyncdCache.current = { servers: [...currentTimesyncd.servers], ensure_installed: currentTimesyncd.ensure_installed };
+        timesyncdCache.current = {
+          servers: [...currentTimesyncd.servers],
+          fallback_servers: [...currentTimesyncd.fallback_servers],
+          ensure_installed: currentTimesyncd.ensure_installed,
+        };
       }
       onChange({ ...settings, mode: buildChronyMode(chronyCache.current) });
     } else {
@@ -177,17 +199,30 @@ export function TimeSyncForm({
 
           {modeType === "timesyncd" ? (
             <div className="plan-section-sep page-stack">
-              <LinesInput
-                label="NTP 服务器"
-                path="/modules/time_sync/settings/mode/servers"
-                mono
-                hint="每行一台服务器"
-                value={activeTimesyncd.servers}
-                onChange={(servers) => {
-                  commitTimesyncd({ ...activeTimesyncd, servers });
-                }}
-                error={errors["/modules/time_sync/settings/mode/servers"]}
-              />
+              <div className="field-grid">
+                <TagInput
+                  label="NTP 服务器"
+                  path="/modules/time_sync/settings/mode/servers"
+                  mono
+                  placeholder="ntp.aliyun.com"
+                  value={activeTimesyncd.servers}
+                  onChange={(servers) => {
+                    commitTimesyncd({ ...activeTimesyncd, servers });
+                  }}
+                  error={errors["/modules/time_sync/settings/mode/servers"]}
+                />
+                <TagInput
+                  label="备用 NTP 服务器"
+                  path="/modules/time_sync/settings/mode/fallback_servers"
+                  mono
+                  placeholder="0.debian.pool.ntp.org"
+                  value={activeTimesyncd.fallback_servers}
+                  onChange={(fallback_servers) => {
+                    commitTimesyncd({ ...activeTimesyncd, fallback_servers });
+                  }}
+                  error={errors["/modules/time_sync/settings/mode/fallback_servers"]}
+                />
+              </div>
               <div className="plan-section-sep">
                 <SettingList>
                   <SettingRow

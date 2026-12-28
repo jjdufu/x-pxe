@@ -41,6 +41,17 @@ if [[ "$has_net_src" -eq 0 ]]; then
 XPXE_EOF
 fi
 {% endif %}
+{% if disable_http_pipelining %}
+cat > /etc/apt/apt.conf.d/99nopipelining << 'XPXE_EOF'
+Acquire::http::Pipeline-Depth "0";
+XPXE_EOF
+{% endif %}
+{% if proxy_conf %}
+cat > /etc/apt/apt.conf.d/95xpxe-proxy << 'XPXE_EOF'
+{{ proxy_conf }}
+XPXE_EOF
+chmod 644 /etc/apt/apt.conf.d/95xpxe-proxy
+{% endif %}
 {% if autoclean %}
 apt-get autoclean -y || true
 {% endif %}

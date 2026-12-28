@@ -11,6 +11,25 @@ grep -qxF {{ key | sh_quote }} /root/.ssh/authorized_keys || echo {{ key | sh_qu
 {% endfor %}
 chmod 600 /root/.ssh/authorized_keys
 {% endif %}
+{% if primary_user %}
+
+# ---- 装机主用户：{{ primary_user.name }} ----
+if id -u {{ primary_user.name | sh_quote }} &>/dev/null; then
+{% if primary_user.sync_keys %}
+  home="$(getent passwd {{ primary_user.name | sh_quote }} | cut -d: -f6)"
+  install -d -m 700 "${home}/.ssh"
+  touch "${home}/.ssh/authorized_keys"
+{% for key in root_keys %}
+  grep -qxF {{ key | sh_quote }} "${home}/.ssh/authorized_keys" || echo {{ key | sh_quote }} >> "${home}/.ssh/authorized_keys"
+{% endfor %}
+  chmod 600 "${home}/.ssh/authorized_keys"
+  chown -R {{ primary_user.name | sh_quote }}: "${home}/.ssh"
+{% endif %}
+{% if primary_user.linger %}
+  loginctl enable-linger {{ primary_user.name | sh_quote }}
+{% endif %}
+fi
+{% endif %}
 {% for user in users %}
 
 # ---- {{ user.name }} ----
@@ -18,9 +37,9 @@ if ! id -u {{ user.name | sh_quote }} &>/dev/null; then
   useradd -m -s {{ user.shell | sh_quote }} {{ user.name | sh_quote }}
 fi
 usermod -s {{ user.shell | sh_quote }} {{ user.name | sh_quote }}
-{% if user.hash %}
+{% if user.password_mode == "hash" and user.hash %}
 usermod -p {{ user.hash | sh_quote }} {{ user.name | sh_quote }}
-{% else %}
+{% elif user.password_mode == "locked" %}
 passwd -l {{ user.name | sh_quote }} >/dev/null
 {% endif %}
 {% if user.groups %}
@@ -28,17 +47,12 @@ usermod -aG {{ user.groups | sh_quote }} {{ user.name | sh_quote }}
 {% endif %}
 home="$(getent passwd {{ user.name | sh_quote }} | cut -d: -f6)"
 install -d -m 700 "${home}/.ssh"
-if [[ ! -f "${home}/.ssh/authorized_keys" ]]; then
-{% if user.copy_root_keys %}
-  if [[ -f /root/.ssh/authorized_keys ]]; then
-    cp /root/.ssh/authorized_keys "${home}/.ssh/authorized_keys"
-  else
-    touch "${home}/.ssh/authorized_keys"
-  fi
-{% else %}
-  touch "${home}/.ssh/authorized_keys"
+touch "${home}/.ssh/authorized_keys"
+{% if user.copy_root_keys and root_keys %}
+{% for key in root_keys %}
+grep -qxF {{ key | sh_quote }} "${home}/.ssh/authorized_keys" || echo {{ key | sh_quote }} >> "${home}/.ssh/authorized_keys"
+{% endfor %}
 {% endif %}
-fi
 {% for key in user.keys %}
 grep -qxF {{ key | sh_quote }} "${home}/.ssh/authorized_keys" || echo {{ key | sh_quote }} >> "${home}/.ssh/authorized_keys"
 {% endfor %}

@@ -4,9 +4,14 @@
   "suite": "trixie",
   "kernel_package": "linux-image-amd64",
   "preinstall_packages": [
-    "curl",
     "ca-certificates",
-    "sudo"
+    "curl",
+    "wget",
+    "openssh-server",
+    "openssl",
+    "sudo",
+    "locales",
+    "systemd-timesyncd"
   ],
   "ubuntu": null,
   "locale": "en_US.UTF-8",
@@ -82,5 +87,10 @@
   "firmware_cpio": false,
   "debug": {
     "type": "off"
+  },
+  "hooks": {
+    "pre_partition": "",
+    "post_install": "",
+    "extra_preseed": "d-i grub-installer/with_other_os boolean true\nd-i grub-installer/skip boolean false\nd-i grub-installer/confirm boolean true\nd-i partman-efi/efi_boot boolean true\nd-i grub-installer/force-efi-extra-removable boolean true"
   }
 }

@@ -232,14 +232,24 @@ impl Supervisor {
 
     /// 跟随快照中的模式开关监听，直到快照发送端关闭。
     pub async fn run(mut self, mut snapshot: watch::Receiver<Arc<DirectiveSnapshot>>) {
+        let mut last_leases_rev = 0_u64;
         loop {
-            let network = snapshot.borrow_and_update().network.clone();
+            let (network, leases_rev) = {
+                let current = snapshot.borrow_and_update();
+                (current.network.clone(), current.leases_rev)
+            };
             let unchanged = self
                 .active
                 .as_ref()
                 .is_some_and(|active| active.network == network);
             if !unchanged {
+                last_leases_rev = leases_rev;
                 self.switch(&network, &snapshot).await;
+            } else if leases_rev != last_leases_rev && network.dhcp_server().is_some() {
+                last_leases_rev = leases_rev;
+                self.hydrate_leases().await;
+            } else {
+                last_leases_rev = leases_rev;
             }
             if snapshot.changed().await.is_err() {
                 self.stop().await;

@@ -30,7 +30,7 @@ is_skipped_name() {
 
 read_file() {
     if [ -f "$1" ]; then
-        tr -d '\n' < "$1" | tr -s ' '
+        tr -d '\n' < "$1" 2>/dev/null | tr -s ' ' || true
     fi
 }
 

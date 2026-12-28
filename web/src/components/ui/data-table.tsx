@@ -38,6 +38,12 @@ export interface DataTableProps<Row> {
   columns: readonly Column<Row>[];
   searchLabel?: string;
   rowAction?: (row: Row) => ReactNode;
+  /** 行内快捷操作：渲染在操作菜单按钮左侧。 */
+  rowQuickAction?: (row: Row) => ReactNode;
+  /** 工具栏最左侧内容（如页面级下划线 TabStrip），与搜索/按钮同行。 */
+  toolbarLeading?: ReactNode;
+  /** 为 true 时将已选数量与批量操作内联渲染到工具栏右侧，不另起一行。 */
+  inlineBulk?: boolean;
   searchText?: (row: Row) => string;
   filter?: TableFilter<Row>;
   loading?: boolean;
@@ -117,6 +123,9 @@ export function DataTable<Row>({
   columns,
   searchLabel,
   rowAction,
+  rowQuickAction,
+  toolbarLeading,
+  inlineBulk = false,
   searchText,
   filter,
   loading = false,
@@ -304,11 +313,15 @@ export function DataTable<Row>({
 
   const contextRow = contextKey === null ? undefined : visible.find((row) => rowKey(row) === contextKey);
   const hasMenu = rowMenu !== undefined;
+  const hasActionCol = hasMenu || rowAction !== undefined;
   const canSelect = selectable ?? bulkActions !== undefined;
 
   return (
     <div className="data-table" data-table={id}>
       <div className="table-toolbar row-between">
+        {toolbarLeading !== undefined && (
+          <div className="table-toolbar-leading">{toolbarLeading}</div>
+        )}
         <div className="table-toolbar-left row-gap">
           {searchText !== undefined && (
             <div className="table-search">
@@ -316,8 +329,8 @@ export function DataTable<Row>({
               <input
                 className="ui-input table-search-input"
                 type="search"
-                aria-label={searchLabel ?? `搜索${label}`}
-                placeholder={searchLabel ?? `搜索${label}`}
+                aria-label={searchLabel ?? (/^[A-Za-z0-9]/u.test(label) ? `搜索 ${label}` : `搜索${label}`)}
+                placeholder={searchLabel ?? (/^[A-Za-z0-9]/u.test(label) ? `搜索 ${label}` : `搜索${label}`)}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
@@ -356,10 +369,16 @@ export function DataTable<Row>({
           ))}
         </div>
         <div className="table-toolbar-right row-gap">
+          {inlineBulk && canSelect && actionable.length > 0 && (
+            <div className="table-toolbar-inline-bulk">
+              <span className="muted-text tabular" aria-live="polite">已选 {actionable.length} 项</span>
+              {bulkActions?.(actionable)}
+            </div>
+          )}
           {primaryAction}
         </div>
       </div>
-      {canSelect && actionable.length > 0 && (
+      {!inlineBulk && canSelect && actionable.length > 0 && (
         <div className="row-gap table-bulk">
           <span className="muted-text tabular" aria-live="polite">筛选结果中已选 {actionable.length} 行</span>
           {bulkActions?.(actionable)}
@@ -417,7 +436,7 @@ export function DataTable<Row>({
                   </th>
                 );
               })}
-              {hasMenu && <th className="col-menu">操作</th>}
+              {hasActionCol && <th className="col-menu">操作</th>}
             </tr>
           </thead>
           <tbody
@@ -446,7 +465,7 @@ export function DataTable<Row>({
                         <Skeleton width="70%" />
                       </td>
                     ))}
-                    {hasMenu && <td className="col-menu" />}
+                    {hasActionCol && <td className="col-menu" />}
                   </tr>
                 ))
               : pageRows.map((row) => {
@@ -473,17 +492,22 @@ export function DataTable<Row>({
                           {column.cell(row)}
                         </td>
                       ))}
-                      {rowMenu !== undefined && (
+                      {hasActionCol && (
                         <td className="col-menu">
-                          {rowAction !== undefined ? rowAction(row) : <Menu
-                            trigger={
-                              <button type="button" className="icon-btn row-menu-btn" aria-label={`操作 ${key}`}>
-                                <MoreHorizontal size={15} aria-hidden="true" />
-                              </button>
-                            }
-                            entries={rowMenu(row)}
-                            onSelect={(value) => onRowMenu?.(row, value)}
-                          />}
+                          {rowAction !== undefined ? rowAction(row) : (
+                            <div className="row-actions-cell">
+                              {rowQuickAction?.(row)}
+                              <Menu
+                                trigger={
+                                  <button type="button" className="icon-btn row-menu-btn" aria-label={`操作 ${key}`}>
+                                    <MoreHorizontal size={15} aria-hidden="true" />
+                                  </button>
+                                }
+                                entries={rowMenu ? rowMenu(row) : []}
+                                onSelect={(value) => onRowMenu?.(row, value)}
+                              />
+                            </div>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -491,7 +515,7 @@ export function DataTable<Row>({
                 })}
             {!loading && visible.length === 0 && (
               <tr>
-                <td colSpan={shown.length + (canSelect ? 1 : 0) + (hasMenu ? 1 : 0)} className="table-empty">
+                <td colSpan={shown.length + (canSelect ? 1 : 0) + (hasActionCol ? 1 : 0)} className="table-empty">
                   <span className="muted-text">没有匹配的行</span>{" "}
                   <Button variant="ghost" size="sm" onClick={resetFilters}>
                     重置筛选

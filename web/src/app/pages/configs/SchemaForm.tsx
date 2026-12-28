@@ -5,7 +5,7 @@ import { Badge } from "../../../components/ui/feedback";
 import { Field, Textarea } from "../../../components/ui/field";
 import { Select } from "../../../components/ui/select";
 import { Segmented } from "../../../components/ui/tabs";
-import { LinesInput, TextInput } from "./inputs";
+import { TagInput, TextInput } from "./inputs";
 import { PlanSectionCard, SettingList, SettingRow } from "./plan-forms/PlanSection";
 import { enumLabel, fieldLabel } from "./plan-labels";
 
@@ -14,6 +14,11 @@ type Value = unknown;
 const NULLABLE_STRING_PATHS = new Set([
   "/modules/locale/settings/lc_all",
   "/modules/services/settings/default_editor",
+]);
+
+const NULLABLE_NUMBER_PATHS = new Set([
+  "/modules/systemd_manager/settings/default_limit_nofile_soft",
+  "/modules/systemd_manager/settings/default_limit_nofile_hard",
 ]);
 
 const COMPACT_STRING_PATHS = new Set([
@@ -32,6 +37,7 @@ const ENUM_SELECT_PATHS: Record<string, readonly string[]> = {
   "/modules/sysctl/settings/preset": ["deb13_init_scripts", "web_server", "minimal"],
   "/modules/sysctl/settings/params/congestion": ["system_default", "bbr", "cubic"],
   "/modules/sudoers/settings/logrotate/period": ["daily", "weekly", "monthly"],
+  "/modules/fail2ban/settings/backend": ["systemd", "auto", "pyinotify"],
 };
 
 const LIMIT_VALUE_PATHS = new Set([
@@ -80,10 +86,12 @@ function JsonValue({
 }
 
 function LimitValueField({ label, value, onChange, path }: { label: string; value: Value; onChange: (value: Value) => void; path: string }) {
+  const allowZero = path.endsWith("/core");
+  const minValue = allowZero ? 0 : 1;
   const isObj = typeof value === "object" && value !== null && !Array.isArray(value);
   const record = isObj ? (value as Record<string, unknown>) : {};
   const mode = record.type === "count" ? "count" : "unlimited";
-  const currentCount = typeof record.value === "number" && Number.isFinite(record.value) && record.value >= 1 ? record.value : undefined;
+  const currentCount = typeof record.value === "number" && Number.isFinite(record.value) && record.value >= minValue ? record.value : undefined;
   const [cachedCount, setCachedCount] = useState<number>(() => currentCount ?? 65535);
   const activeCount = currentCount ?? cachedCount;
 
@@ -108,7 +116,7 @@ function LimitValueField({ label, value, onChange, path }: { label: string; valu
         <div className="plan-limit-count">
           <NumberField
             label={`${label}数值`}
-            min={1}
+            min={minValue}
             max={2_147_483_647}
             value={activeCount}
             onChange={(next) => {
@@ -159,6 +167,7 @@ export function SchemaForm({
     const hint = shape[key] ?? current;
     if (isTriple || COMPACT_STRING_PATHS.has(child)) return "triple";
     if (LIMIT_VALUE_PATHS.has(child)) return "limit";
+    if (NULLABLE_NUMBER_PATHS.has(child)) return "number";
     if (NULLABLE_STRING_PATHS.has(child)) return "scalar";
     if (ENUM_SELECT_PATHS[child] !== undefined && typeof current === "string" && ENUM_SELECT_PATHS[child].includes(current)) {
       return "scalar";
@@ -182,6 +191,23 @@ export function SchemaForm({
 
     if (LIMIT_VALUE_PATHS.has(child)) {
       return <LimitValueField key={key} label={label} value={current} onChange={set} path={child} />;
+    }
+
+    if (NULLABLE_NUMBER_PATHS.has(child)) {
+      return (
+        <div key={key} data-path={child}>
+          <NumberField
+            label={label}
+            hint="0 表示沿用系统默认"
+            min={0}
+            max={1_048_576}
+            value={typeof current === "number" ? current : 0}
+            onChange={(next) => {
+              set(next === 0 ? null : next);
+            }}
+          />
+        </div>
+      );
     }
 
     if (NULLABLE_STRING_PATHS.has(child)) {
@@ -247,7 +273,7 @@ export function SchemaForm({
     }
 
     if (isStringArray(hint) && (current === undefined || isStringArray(current))) {
-      return <LinesInput key={key} label={label} path={child} mono value={current ?? []} onChange={set} error={errors[child]} />;
+      return <TagInput key={key} label={label} path={child} mono value={current ?? []} onChange={set} error={errors[child]} />;
     }
 
     if (isRecord(hint) && isRecord(current) && typeof current.type !== "string" && depth < 3) {

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { CustomSnippetForm } from "./CustomSnippetForm";
+import { DockerForm } from "./DockerForm";
+import { maskProxyUrl, PlanProxyDialog } from "./PlanProxyDialog";
 import { ServicesForm } from "./ServicesForm";
 import { SudoersForm } from "./SudoersForm";
 import { SysctlForm, sysctlPresetParams } from "./SysctlForm";
@@ -104,5 +106,60 @@ describe("新增专有模块表单", () => {
     await user.click(screen.getByRole("combobox", { name: "轮转周期" }));
     await user.click(screen.getByRole("option", { name: "每月" }));
     expect((readState().logrotate as Record<string, unknown>).period).toBe("monthly");
+  });
+
+  it("DockerForm 按需勾选安装源与守护进程代理并触发配置弹窗", async () => {
+    const user = userEvent.setup();
+    let opened = 0;
+    render(
+      <Harness
+        initial={{ use_apt_proxy: false, use_daemon_proxy: false, enable_service: true }}
+        renderForm={(s, set) => (
+          <DockerForm
+            settings={s}
+            onChange={set}
+            errors={{}}
+            proxyUrl={null}
+            onOpenProxy={() => {
+              opened += 1;
+            }}
+          />
+        )}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "配置代理" }));
+    expect(opened).toBe(1);
+    await user.click(screen.getByText("安装源走代理"));
+    await user.click(screen.getByText("守护进程走代理"));
+    await user.click(screen.getByText("启动 Docker 服务"));
+    expect(readState()).toEqual({
+      use_apt_proxy: true,
+      use_daemon_proxy: true,
+      enable_service: false,
+    });
+  });
+
+  it("maskProxyUrl 遮蔽认证凭据并保留协议与主机端口", () => {
+    expect(maskProxyUrl("socks5h://user:pass@192.168.1.1:7890")).toBe("socks5h://***@192.168.1.1:7890");
+    expect(maskProxyUrl("socks5://192.168.1.1:7890")).toBe("socks5://192.168.1.1:7890");
+  });
+
+  it("PlanProxyDialog 支持更新代理地址与不走代理列表", async () => {
+    const user = userEvent.setup();
+    const updates: { url: string; noProxy: string[] }[] = [];
+    render(
+      <PlanProxyDialog
+        open
+        onOpenChange={() => undefined}
+        url="socks5h://user:pass@192.168.1.1:7890"
+        noProxy={["127.0.0.1"]}
+        errors={{}}
+        onChange={(next) => {
+          updates.push(next);
+        }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "清空代理" }));
+    expect(updates.at(-1)).toEqual({ url: "", noProxy: ["127.0.0.1"] });
   });
 });

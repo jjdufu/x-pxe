@@ -7,6 +7,94 @@ use super::{
     ProfileParts, RootAccount, SizeSpec,
 };
 
+/// Debian 13/12 预设关闭装机期 `backports`、启用 `updates`，并包含基础装机包与 GRUB/UEFI `extra_preseed`。
+///
+/// # Errors
+///
+/// 预设内容与预期不符时返回错误。
+#[test]
+fn debian_presets_include_grub_uefi_and_base_pkgs() -> TestResult {
+    for name in ["debian-13-trixie", "debian-12-bookworm"] {
+        let preset = Profile::load_preset(name)?;
+        ensure(
+            !preset.suites().backports,
+            "Debian 装机期预设应关闭 backports",
+        )?;
+        ensure(preset.suites().updates, "Debian 装机期预设应启用 updates")?;
+        ensure_eq(
+            &preset.preinstall_packages().len(),
+            &8,
+            "Debian 预设应含 8 个装机期基础包",
+        )?;
+        for line in [
+            "d-i grub-installer/with_other_os boolean true",
+            "d-i grub-installer/skip boolean false",
+            "d-i grub-installer/confirm boolean true",
+            "d-i partman-efi/efi_boot boolean true",
+            "d-i grub-installer/force-efi-extra-removable boolean true",
+        ] {
+            ensure(
+                preset.hooks().extra_preseed.contains(line),
+                &format!("{name} 缺少指令 {line}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// 装机钩子默认为空、向后兼容旧 JSON，并拒绝 NUL 字节与超长输入。
+///
+/// # Errors
+///
+/// 校验行为与预期不符时返回错误。
+#[test]
+fn install_hooks_validation_and_default() -> TestResult {
+    let profile = Profile::load_preset("debian-13-trixie")?;
+    let ubuntu = Profile::load_preset("ubuntu-24.04-noble")?;
+    ensure(!ubuntu.hooks().has_any(), "Ubuntu 默认钩子应为空")?;
+
+    let mut raw = serde_json::to_value(profile.parts())?;
+    if let Some(obj) = raw.as_object_mut() {
+        let _removed = obj.remove("hooks");
+    }
+    let legacy: ProfileParts = serde_json::from_value(raw)?;
+    ensure(!legacy.hooks.has_any(), "缺少 hooks 字段的旧文档应兼容")?;
+
+    let mut valid_parts = profile.parts().clone();
+    valid_parts.hooks = super::InstallHooks {
+        pre_partition: "wipefs -a \"$disk\"\n".to_owned(),
+        post_install: "in-target touch /etc/xpxe-done".to_owned(),
+        extra_preseed: "d-i base-installer/install-recommends boolean false".to_owned(),
+    };
+    let valid = Profile::new(valid_parts).map_err(|errors| format!("{errors:?}"))?;
+    ensure(valid.hooks().has_any(), "非空钩子 has_any 应为真")?;
+
+    let mut nul_parts = profile.parts().clone();
+    nul_parts.hooks.pre_partition = "echo hi\0".to_owned();
+    match Profile::new(nul_parts) {
+        Err(errors) => ensure(
+            errors
+                .iter()
+                .any(|error| error.path == "/hooks/pre_partition" && error.code == "nul_byte"),
+            "NUL 字节应报 nul_byte",
+        )?,
+        Ok(_) => return Err("含 NUL 的钩子应被拒绝".into()),
+    }
+
+    let mut long_parts = profile.parts().clone();
+    long_parts.hooks.post_install = "x".repeat(super::MAX_HOOK_LEN + 1);
+    match Profile::new(long_parts) {
+        Err(errors) => ensure(
+            errors
+                .iter()
+                .any(|error| error.path == "/hooks/post_install" && error.code == "too_long"),
+            "超长脚本应报 too_long",
+        )?,
+        Ok(_) => return Err("超长钩子应被拒绝".into()),
+    }
+    Ok(())
+}
+
 /// Ubuntu 引擎要求主用户，且四个预置模板均通过校验。
 ///
 /// # Errors

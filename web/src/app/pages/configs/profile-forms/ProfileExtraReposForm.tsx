@@ -92,7 +92,7 @@ export function ProfileExtraReposForm({
                     </Field>
                   </div>
                   <div data-path={`${basePath}/suite`}>
-                    <Field label="发行套件" required error={errors[`${basePath}/suite`]}>
+                    <Field label="系统版本" required error={errors[`${basePath}/suite`]}>
                       <Input
                         placeholder="trixie"
                         value={suite}
@@ -124,7 +124,7 @@ export function ProfileExtraReposForm({
                 </div>
 
                 <div data-path={`${basePath}/key`}>
-                  <Field label="OpenPGP 公钥" required hint="ASCII-armored PGP 公钥块" error={errors[`${basePath}/key`]}>
+                  <Field label="OpenPGP 公钥" required hint="GPG 公钥" error={errors[`${basePath}/key`]}>
                     <Textarea
                       className="mono"
                       rows={4}

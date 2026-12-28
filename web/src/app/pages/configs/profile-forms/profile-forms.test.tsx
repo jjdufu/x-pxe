@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ProfileAccountsForm } from "./ProfileAccountsForm";
 import { ProfileExtraReposForm } from "./ProfileExtraReposForm";
+import { ProfileHooksForm } from "./ProfileHooksForm";
 import { DEFAULT_EXCLUDE_MODELS, ProfileDiskForm, ProfilePartitioningForm } from "./ProfileStorageForms";
 
 function AccountsHarness({ initial }: { initial: Record<string, unknown> }) {
@@ -41,6 +42,16 @@ function ExtraReposHarness() {
     <div>
       <ProfileExtraReposForm repos={repos} errors={{}} onChange={setRepos} />
       <pre data-testid="repos">{JSON.stringify(repos)}</pre>
+    </div>
+  );
+}
+
+function HooksHarness({ isUbuntu }: { isUbuntu: boolean }) {
+  const [hooks, setHooks] = useState<Record<string, unknown>>({});
+  return (
+    <div>
+      <ProfileHooksForm hooks={hooks} isUbuntu={isUbuntu} errors={{}} onChange={setHooks} />
+      <pre data-testid="hooks">{JSON.stringify(hooks)}</pre>
     </div>
   );
 }
@@ -130,5 +141,28 @@ describe("Profile 专有结构化表单", () => {
 
     await user.click(screen.getByRole("button", { name: "移除仓库 1" }));
     expect(JSON.parse(screen.getByTestId("repos").textContent)).toEqual([]);
+  });
+
+  it("ProfileHooksForm：Debian 显示三项钩子并回传完整对象，Ubuntu 隐藏 extra_preseed", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<HooksHarness isUbuntu={false} />);
+    expect(screen.getByLabelText("分区前脚本")).toBeTruthy();
+    expect(screen.getByLabelText("装机后脚本")).toBeTruthy();
+    expect(screen.getByLabelText("附加 preseed 指令")).toBeTruthy();
+
+    await user.type(screen.getByLabelText("分区前脚本"), "echo pre");
+    await user.type(screen.getByLabelText("装机后脚本"), "echo post");
+    await user.type(screen.getByLabelText("附加 preseed 指令"), "d-i test boolean true");
+    expect(JSON.parse(screen.getByTestId("hooks").textContent)).toEqual({
+      pre_partition: "echo pre",
+      post_install: "echo post",
+      extra_preseed: "d-i test boolean true",
+    });
+
+    unmount();
+    render(<HooksHarness isUbuntu />);
+    expect(screen.getByLabelText("分区前脚本")).toBeTruthy();
+    expect(screen.getByLabelText("装机后脚本")).toBeTruthy();
+    expect(screen.queryByLabelText("附加 preseed 指令")).toBeNull();
   });
 });

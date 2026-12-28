@@ -36,7 +36,7 @@ export function shortSha(sha: string): string {
 /** 节点状态显示名。 */
 export const STATE_LABEL: Record<string, string> = {
   idle: "空闲",
-  armed: "已武装",
+  armed: "待装机",
   installing: "安装中",
   installed: "已安装",
   configuring: "初始化中",

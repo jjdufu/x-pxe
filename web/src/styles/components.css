@@ -36,6 +36,7 @@ a { color: inherit; text-decoration: none; }
 .muted-text { color: var(--text-muted); font-size: 12.5px; margin: 0; }
 .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .row-gap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inline-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* 外框架：氛围渐变底板 */
 .app-shell {
@@ -568,8 +569,92 @@ a { color: inherit; text-decoration: none; }
 }
 .ui-input:not(textarea),
 .ui-select-native { height: 32px; padding: 0 10px; }
+.ui-input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.ui-input[type="number"]::-webkit-inner-spin-button,
+.ui-input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
 .ui-input:hover, .ui-select-native:hover, .ui-textarea:hover { border-color: var(--border-strong); }
-.ui-input.has-error, .ui-select-trigger.has-error { border-color: var(--danger); }
+.ui-input.has-error, .ui-select-trigger.has-error, .tag-input.has-error { border-color: var(--danger); }
+
+/* TagInput（回车/失焦成块，支持批量粘贴与整体删除） */
+.tag-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: 32px;
+  padding: 3px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-input);
+  background: var(--control-bg);
+  cursor: text;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.tag-input:hover { border-color: var(--border-strong); }
+.tag-input:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 4px 1px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+}
+.tag-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.tag-chip-remove:hover {
+  background: var(--border);
+  color: var(--text);
+}
+.tag-chip-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.tag-input-field {
+  flex: 1 1 120px;
+  min-width: 96px;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 24px;
+  outline: none;
+}
+.tag-input-field::placeholder { color: var(--text-muted); }
 
 .input-group {
   display: flex;
@@ -581,7 +666,7 @@ a { color: inherit; text-decoration: none; }
   overflow: hidden;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.input-group:focus-within { box-shadow: var(--ring); }
+.input-group:focus-within { border-color: var(--accent); box-shadow: var(--ring); }
 .input-group input {
   flex: 1;
   border: none;
@@ -614,6 +699,28 @@ a { color: inherit; text-decoration: none; }
   align-items: center;
 }
 .input-action-btn:hover { color: var(--text); }
+
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+.ui-input:-webkit-autofill,
+.ui-input:-webkit-autofill:hover,
+.ui-input:-webkit-autofill:focus,
+.input-group input:-webkit-autofill,
+.input-group input:-webkit-autofill:hover,
+.input-group input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--control-bg) inset;
+  box-shadow: 0 0 0 1000px var(--control-bg) inset;
+  transition: background-color 9999s ease-out 0s;
+}
+.row-actions-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 
 /* Checkbox & Radio */
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; user-select: none; }

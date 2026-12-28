@@ -57,7 +57,7 @@ function MacList({ doc, disabled, onAsk }: { doc: BootMenuDoc; disabled: boolean
   );
   const candidate = extra.trim().toLowerCase().replaceAll("-", ":");
   const ask = (macs: string[]) => {
-    onAsk({ title: "修改 MAC 白名单", description: `白名单内的机器在未武装时会看到引导菜单（共 ${String(macs.length)} 个）。`, next: { ...doc, allow_macs: macs } });
+    onAsk({ title: "修改 MAC 白名单", description: `白名单内的机器在未开启装机时会看到引导菜单（共 ${String(macs.length)} 个）。`, next: { ...doc, allow_macs: macs } });
   };
   return (
     <div className="page-stack">
@@ -115,29 +115,31 @@ function Editor({
   const enabledEntries = doc.entries.filter((entry) => entry.enabled);
   return (
     <>
-      <div className="save-bar" data-testid="bootmenu-save-bar">
-        <div className="document-status">
-          <strong>菜单草稿</strong>
-          <Badge tone={doc.enabled ? "success" : "neutral"} dot>
-            {doc.enabled ? "已启用" : "已关闭"}
-          </Badge>
-          <span className="save-bar-sep" aria-hidden="true" />
-          <span className="muted-text tabular">
-            启用条目 {enabledEntries.length} / {doc.entries.length}
-          </span>
-          {doc.show_unknown && <Badge tone="warn">未知机器可见</Badge>}
-        </div>
-        <div className="document-actions">
-          <Button
-            variant="outline"
-            data-testid="bootmenu-preview-btn"
-            onClick={() => {
-              setPreviewOpen(true);
-            }}
-          >
-            预览脚本
-          </Button>
-          {admin && <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />}
+      <div className="editor-header">
+        <div className="save-bar" data-testid="bootmenu-save-bar">
+          <div className="document-status">
+            <strong>菜单草稿</strong>
+            <Badge tone={doc.enabled ? "success" : "neutral"} dot>
+              {doc.enabled ? "已启用" : "已关闭"}
+            </Badge>
+            <span className="save-bar-sep" aria-hidden="true" />
+            <span className="muted-text tabular">
+              启用条目 {enabledEntries.length} / {doc.entries.length}
+            </span>
+            {doc.show_unknown && <Badge tone="warn">未知机器可见</Badge>}
+          </div>
+          <div className="document-actions">
+            <Button
+              variant="outline"
+              data-testid="bootmenu-preview-btn"
+              onClick={() => {
+                setPreviewOpen(true);
+              }}
+            >
+              预览脚本
+            </Button>
+            {admin && <SingletonSave kind="boot_menu" state={state} fallback={EMPTY_MENU as unknown as Record<string, unknown>} />}
+          </div>
         </div>
       </div>
 
@@ -152,7 +154,7 @@ function Editor({
               checked={doc.enabled}
               disabled={!admin}
               onChange={(enabled) => {
-                if (enabled) setPending({ title: "启用引导菜单", description: "未武装且命中白名单的机器将看到菜单并可手动装机。", next: { ...doc, enabled } });
+                if (enabled) setPending({ title: "启用引导菜单", description: "未开启装机且命中白名单的机器将看到菜单并可手动装机。", next: { ...doc, enabled } });
                 else setDoc({ ...doc, enabled });
               }}
             />
@@ -278,7 +280,7 @@ export function BootMenuPage() {
             <div className="empty-state-compact">
               <EmptyState
                 title="尚未配置引导菜单"
-                description="添加条目并开启后，白名单内未武装的机器 PXE 启动会看到菜单。"
+                description="添加条目并开启后，白名单内未开启装机的机器 PXE 启动会看到菜单。"
                 {...(admin
                   ? {
                       action: (

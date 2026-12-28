@@ -11,8 +11,10 @@ const COUNT_MAX: u64 = 2_147_483_647;
 
 /// 缓冲区大小。
 pub type BufSize = Ranged<4096, BUF_MAX>;
-/// 计数。
+/// 计数（>= 1）。
 pub type Count = Ranged<1, COUNT_MAX>;
+/// 非负计数（>= 0，用于 `core = 0` 等）。
+pub type ZeroOrCount = Ranged<0, COUNT_MAX>;
 
 /// 三档预设（Web 用来一键填充参数；保存的是参数本身）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -191,6 +193,9 @@ pub struct WatchParams {
     pub fanotify_max_queued_events: Count,
     /// `fs.inotify.max_user_watches`。
     pub inotify_max_user_watches: Count,
+    /// `fs.inotify.max_user_instances`（可选）。
+    #[serde(default)]
+    pub inotify_max_user_instances: Option<Count>,
 }
 
 /// 安全。
@@ -281,6 +286,7 @@ impl SysctlParams {
             watch: WatchParams {
                 fanotify_max_queued_events: Ranged::clamped(65_536),
                 inotify_max_user_watches: Ranged::clamped(524_288),
+                inotify_max_user_instances: None,
             },
             security: SecurityParams {
                 accept_redirects: Flag::OFF,
@@ -362,8 +368,8 @@ pub enum LimitValue {
     /// `unlimited`。
     #[default]
     Unlimited,
-    /// 具体数值。
-    Count(Count),
+    /// 具体数值（`core` 允许 `0`）。
+    Count(ZeroOrCount),
 }
 
 /// 模块 16：limits。
@@ -378,6 +384,8 @@ pub struct Limits {
     pub nproc: LimitValue,
     /// core。
     pub core: LimitValue,
+    /// 是否显式写入 `root soft/hard nofile`（PAM 中 `*` 不匹配 `root`）。
+    pub include_root: Flag,
 }
 
 impl Default for Limits {
@@ -387,6 +395,7 @@ impl Default for Limits {
             nofile: Ranged::clamped(655_350),
             nproc: LimitValue::Unlimited,
             core: LimitValue::Unlimited,
+            include_root: Flag::OFF,
         }
     }
 }

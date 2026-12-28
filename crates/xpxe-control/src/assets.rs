@@ -249,11 +249,17 @@ pub(crate) async fn activate(
 ) -> Outcome<Json<Value>> {
     let kind = kind_of(&body.kind)?;
     let actor = catalog_actor(&principal);
+    let reason = body
+        .skip_canary_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .or(Some("手动激活"));
     let version = Catalog::new(&app.store, &app.settings.assets_dir())
         .activate(
             kind,
             body.asset_id,
-            body.skip_canary_reason.as_deref(),
+            reason,
             Operation {
                 actor: &actor,
                 now: app.now(),

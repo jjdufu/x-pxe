@@ -6,30 +6,34 @@
 mod access;
 mod catalog;
 mod kernel;
+mod security;
 mod shell;
 mod system;
 mod types;
 mod wire;
 
-pub use access::{RootLogin, RotatePeriod, Sshd, SudoAlias, SudoDefaults, SudoLogrotate, Sudoers};
+pub use access::{
+    AddressFamily, RootLogin, RotatePeriod, Sshd, SudoAlias, SudoDefaults, SudoLogrotate, Sudoers,
+};
 pub use catalog::{PackageCatalog, PackageGroup, PackageGroups};
 pub use kernel::{
     BufSize, BufTriple, BufferParams, Congestion, ConnTableParams, Count, ForwardParams,
     KeepaliveParams, LimitValue, Limits, MemoryParams, PortRange, QueueParams, SecurityParams,
-    Sysctl, SysctlExtra, SysctlParams, SysctlPreset, TcpParams, WatchParams,
+    Sysctl, SysctlExtra, SysctlParams, SysctlPreset, TcpParams, WatchParams, ZeroOrCount,
 };
+pub use security::{Auditd, Fail2ban, Fail2banBackend};
 pub use shell::{
     Cleanup, CustomSnippet, Fstrim, HistoryAudit, Motd, MotdHeader, Services, ShellProfile,
     Snippet, SshAgentProfile, Vimrc,
 };
 pub use system::{
-    AptFallback, AptSources, ChronyPool, DefaultShell, LocaleSettings, ManagedUser, Packages,
-    SshGeneratorFix, SystemdManager, TimeSync, TimeSyncMode, Timezone, UserPassword, UserShell,
-    UsersKeys,
+    AptFallback, AptSources, ChronyPool, DefaultShell, Docker, LocaleSettings, ManagedUser,
+    Packages, PlanProxy, SshGeneratorFix, SystemdManager, TimeSync, TimeSyncMode, Timezone,
+    UserPassword, UserShell, UsersKeys,
 };
 pub use types::{
-    EnvName, FileMode, Flag, PlainPath, Ranged, RelPath, SafeFileName, ShellText, SysctlKey,
-    SysctlValue, UnitName,
+    EnvName, FileMode, Flag, NoProxyEntry, PlainPath, ProxyDomain, ProxyUrl, Ranged, RelPath,
+    SafeFileName, ShellText, SysctlKey, SysctlValue, UnitName,
 };
 pub use wire::{PLAN_FILE_SCHEMA, PlanEntry, PlanFile, PlanFinalize};
 
@@ -43,6 +47,10 @@ use crate::versioning::{
     migrate_current,
 };
 
+/// 内置预设 `debian-13-ops`。
+const PRESET_DEBIAN_13_OPS: &str = include_str!("../data/init-presets/debian-13-ops.json");
+/// 内置预设 `debian-12-ops`。
+const PRESET_DEBIAN_12_OPS: &str = include_str!("../data/init-presets/debian-12-ops.json");
 /// 内置预设 `common-ops`。
 const PRESET_COMMON_OPS: &str = include_str!("../data/init-presets/common-ops.json");
 /// 内置预设 `airgapped-ops`。
@@ -61,6 +69,8 @@ pub enum ModuleId {
     AptSources,
     /// 软件包。
     Packages,
+    /// Docker (root)。
+    Docker,
     /// 用户与公钥。
     UsersKeys,
     /// 时区。
@@ -77,6 +87,8 @@ pub enum ModuleId {
     Sshd,
     /// sudoers。
     Sudoers,
+    /// Fail2ban 防爆破。
+    Fail2ban,
     /// shell profile。
     ShellProfile,
     /// vimrc。
@@ -91,6 +103,8 @@ pub enum ModuleId {
     Limits,
     /// 命令历史审计。
     HistoryAudit,
+    /// 内核审计（auditd）。
+    Auditd,
     /// fstrim。
     Fstrim,
     /// 自定义片段。
@@ -101,9 +115,10 @@ pub enum ModuleId {
 
 impl ModuleId {
     /// 固定执行顺序。
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 23] = [
         Self::AptSources,
         Self::Packages,
+        Self::Docker,
         Self::UsersKeys,
         Self::Timezone,
         Self::TimeSync,
@@ -112,6 +127,7 @@ impl ModuleId {
         Self::SshGeneratorFix,
         Self::Sshd,
         Self::Sudoers,
+        Self::Fail2ban,
         Self::ShellProfile,
         Self::Vimrc,
         Self::Services,
@@ -119,6 +135,7 @@ impl ModuleId {
         Self::Sysctl,
         Self::Limits,
         Self::HistoryAudit,
+        Self::Auditd,
         Self::Fstrim,
         Self::CustomSnippet,
         Self::Cleanup,
@@ -130,6 +147,7 @@ impl ModuleId {
         match self {
             Self::AptSources => "apt_sources",
             Self::Packages => "packages",
+            Self::Docker => "docker",
             Self::UsersKeys => "users_keys",
             Self::Timezone => "timezone",
             Self::TimeSync => "time_sync",
@@ -138,6 +156,7 @@ impl ModuleId {
             Self::SshGeneratorFix => "ssh_generator_fix",
             Self::Sshd => "sshd",
             Self::Sudoers => "sudoers",
+            Self::Fail2ban => "fail2ban",
             Self::ShellProfile => "shell_profile",
             Self::Vimrc => "vimrc",
             Self::Services => "services",
@@ -145,6 +164,7 @@ impl ModuleId {
             Self::Sysctl => "sysctl",
             Self::Limits => "limits",
             Self::HistoryAudit => "history_audit",
+            Self::Auditd => "auditd",
             Self::Fstrim => "fstrim",
             Self::CustomSnippet => "custom_snippet",
             Self::Cleanup => "cleanup",
@@ -157,6 +177,7 @@ impl ModuleId {
         match self {
             Self::AptSources => "APT 源整理",
             Self::Packages => "软件包",
+            Self::Docker => "Docker (root)",
             Self::UsersKeys => "用户与公钥",
             Self::Timezone => "时区",
             Self::TimeSync => "时间同步",
@@ -165,6 +186,7 @@ impl ModuleId {
             Self::SshGeneratorFix => "ssh generator 刷屏修复",
             Self::Sshd => "SSH 服务配置",
             Self::Sudoers => "sudoers",
+            Self::Fail2ban => "Fail2ban 防爆破",
             Self::ShellProfile => "Shell 环境",
             Self::Vimrc => "vimrc",
             Self::Services => "系统服务",
@@ -172,6 +194,7 @@ impl ModuleId {
             Self::Sysctl => "内核参数",
             Self::Limits => "资源限制",
             Self::HistoryAudit => "命令历史审计",
+            Self::Auditd => "内核审计 (auditd)",
             Self::Fstrim => "fstrim",
             Self::CustomSnippet => "自定义片段",
             Self::Cleanup => "清理",
@@ -183,7 +206,7 @@ impl ModuleId {
     pub const fn default_timeout_s(self) -> u64 {
         match self {
             Self::Packages => 3600,
-            Self::AptSources | Self::CustomSnippet | Self::Cleanup => 900,
+            Self::AptSources | Self::Docker | Self::CustomSnippet | Self::Cleanup => 900,
             Self::UsersKeys
             | Self::Timezone
             | Self::TimeSync
@@ -192,6 +215,7 @@ impl ModuleId {
             | Self::SshGeneratorFix
             | Self::Sshd
             | Self::Sudoers
+            | Self::Fail2ban
             | Self::ShellProfile
             | Self::Vimrc
             | Self::Services
@@ -199,6 +223,7 @@ impl ModuleId {
             | Self::Sysctl
             | Self::Limits
             | Self::HistoryAudit
+            | Self::Auditd
             | Self::Fstrim => 300,
         }
     }
@@ -254,7 +279,7 @@ pub struct SlotView {
     pub continue_on_error: Flag,
 }
 
-/// 20 个模块。
+/// 23 个模块。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModuleSet {
@@ -262,7 +287,9 @@ pub struct ModuleSet {
     pub apt_sources: Slot<AptSources>,
     /// 2 软件包。
     pub packages: Slot<Packages>,
-    /// 3 用户与公钥。
+    /// 3 Docker (root)（默认关闭）。
+    pub docker: Slot<Docker>,
+    /// 4 用户与公钥。
     pub users_keys: Slot<UsersKeys>,
     /// 4 时区。
     pub timezone: Slot<Timezone>,
@@ -270,7 +297,7 @@ pub struct ModuleSet {
     pub time_sync: Slot<TimeSync>,
     /// 6 locale。
     pub locale: Slot<LocaleSettings>,
-    /// 7 systemd 启停超时。
+    /// 7 systemd 启停超时与默认句柄上限。
     pub systemd_manager: Slot<SystemdManager>,
     /// 8 ssh generator 修复。
     pub ssh_generator_fix: Slot<SshGeneratorFix>,
@@ -278,25 +305,29 @@ pub struct ModuleSet {
     pub sshd: Slot<Sshd>,
     /// 10 sudoers。
     pub sudoers: Slot<Sudoers>,
-    /// 11 shell profile。
+    /// 11 Fail2ban 防爆破（默认关闭以保持旧计划兼容）。
+    pub fail2ban: Slot<Fail2ban>,
+    /// 12 shell profile。
     pub shell_profile: Slot<ShellProfile>,
-    /// 12 vimrc。
+    /// 13 vimrc。
     pub vimrc: Slot<Vimrc>,
-    /// 13 服务。
+    /// 14 服务。
     pub services: Slot<Services>,
-    /// 14 MOTD。
+    /// 15 MOTD。
     pub motd: Slot<Motd>,
-    /// 15 sysctl。
+    /// 16 sysctl。
     pub sysctl: Slot<Sysctl>,
-    /// 16 limits。
+    /// 17 limits。
     pub limits: Slot<Limits>,
-    /// 17 命令历史审计。
+    /// 18 命令历史审计。
     pub history_audit: Slot<HistoryAudit>,
-    /// 18 fstrim。
+    /// 19 内核审计（默认关闭以保持旧计划兼容）。
+    pub auditd: Slot<Auditd>,
+    /// 20 fstrim。
     pub fstrim: Slot<Fstrim>,
-    /// 19 自定义片段（默认关闭）。
+    /// 21 自定义片段（默认关闭）。
     pub custom_snippet: Slot<CustomSnippet>,
-    /// 20 清理。
+    /// 22 清理。
     pub cleanup: Slot<Cleanup>,
 }
 
@@ -305,6 +336,10 @@ impl Default for ModuleSet {
         Self {
             apt_sources: Slot::default(),
             packages: Slot::default(),
+            docker: Slot {
+                enabled: Flag::OFF,
+                ..Slot::default()
+            },
             users_keys: Slot::default(),
             timezone: Slot::default(),
             time_sync: Slot::default(),
@@ -313,6 +348,10 @@ impl Default for ModuleSet {
             ssh_generator_fix: Slot::default(),
             sshd: Slot::default(),
             sudoers: Slot::default(),
+            fail2ban: Slot {
+                enabled: Flag::OFF,
+                ..Slot::default()
+            },
             shell_profile: Slot::default(),
             vimrc: Slot::default(),
             services: Slot::default(),
@@ -320,6 +359,10 @@ impl Default for ModuleSet {
             sysctl: Slot::default(),
             limits: Slot::default(),
             history_audit: Slot::default(),
+            auditd: Slot {
+                enabled: Flag::OFF,
+                ..Slot::default()
+            },
             fstrim: Slot::default(),
             custom_snippet: Slot {
                 enabled: Flag::OFF,
@@ -337,6 +380,7 @@ impl ModuleSet {
         match id {
             ModuleId::AptSources => self.apt_sources.view(id),
             ModuleId::Packages => self.packages.view(id),
+            ModuleId::Docker => self.docker.view(id),
             ModuleId::UsersKeys => self.users_keys.view(id),
             ModuleId::Timezone => self.timezone.view(id),
             ModuleId::TimeSync => self.time_sync.view(id),
@@ -345,6 +389,7 @@ impl ModuleSet {
             ModuleId::SshGeneratorFix => self.ssh_generator_fix.view(id),
             ModuleId::Sshd => self.sshd.view(id),
             ModuleId::Sudoers => self.sudoers.view(id),
+            ModuleId::Fail2ban => self.fail2ban.view(id),
             ModuleId::ShellProfile => self.shell_profile.view(id),
             ModuleId::Vimrc => self.vimrc.view(id),
             ModuleId::Services => self.services.view(id),
@@ -352,6 +397,7 @@ impl ModuleSet {
             ModuleId::Sysctl => self.sysctl.view(id),
             ModuleId::Limits => self.limits.view(id),
             ModuleId::HistoryAudit => self.history_audit.view(id),
+            ModuleId::Auditd => self.auditd.view(id),
             ModuleId::Fstrim => self.fstrim.view(id),
             ModuleId::CustomSnippet => self.custom_snippet.view(id),
             ModuleId::Cleanup => self.cleanup.view(id),
@@ -379,6 +425,9 @@ impl Default for Finalize {
 pub struct TargetPlan {
     /// 显示名称。
     pub name: SafeText,
+    /// 计划级网络代理（独立配置，供各模块按需勾选复用）。
+    #[serde(default)]
+    pub proxy: PlanProxy,
     /// 模块。
     #[serde(default)]
     pub modules: ModuleSet,
@@ -389,7 +438,13 @@ pub struct TargetPlan {
 
 impl TargetPlan {
     /// 内置预设名。
-    pub const PRESETS: [&'static str; 3] = ["common-ops", "airgapped-ops", "minimal"];
+    pub const PRESETS: [&'static str; 5] = [
+        "debian-13-ops",
+        "debian-12-ops",
+        "common-ops",
+        "airgapped-ops",
+        "minimal",
+    ];
 
     /// 加载内置预设并校验。
     ///
@@ -398,6 +453,8 @@ impl TargetPlan {
     /// 未知预设、JSON 损坏或校验失败时返回错误。
     pub fn load_preset(name: &str) -> Result<Self, ConfigError> {
         let raw = match name {
+            "debian-13-ops" => PRESET_DEBIAN_13_OPS,
+            "debian-12-ops" => PRESET_DEBIAN_12_OPS,
             "common-ops" => PRESET_COMMON_OPS,
             "airgapped-ops" => PRESET_AIRGAPPED_OPS,
             "minimal" => PRESET_MINIMAL,
@@ -431,6 +488,7 @@ impl TargetPlan {
         {
             migrate_fallback_object(fallback);
         }
+        migrate_docker_proxy(&mut value);
         Ok(value)
     }
 
@@ -440,13 +498,25 @@ impl TargetPlan {
     ///
     /// 返回全部违反项。
     pub fn check_with(&self, primary: Option<&PrimaryUser>) -> Result<(), Vec<FieldError>> {
+        self.check_internal(PrimaryCheck::Bound(primary))
+    }
+
+    /// 内部跨模块校验，区分独立保存与绑定装机配置。
+    ///
+    /// # Errors
+    ///
+    /// 返回全部违反项。
+    fn check_internal(&self, primary: PrimaryCheck<'_>) -> Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();
-        check_login_path(&self.modules, &mut errors);
+        check_login_path(&self.modules, primary, &mut errors);
         check_user_refs(&self.modules, primary, &mut errors);
         check_users(&self.modules.users_keys.settings, &mut errors);
         check_locale(&self.modules.locale.settings, &mut errors);
         check_sysctl(&self.modules.sysctl.settings.params, &mut errors);
         check_apt_fallback(&self.modules.apt_sources.settings.fallback, &mut errors);
+        check_fail2ban(&self.modules.fail2ban.settings, &mut errors);
+        check_systemd_manager(&self.modules.systemd_manager.settings, &mut errors);
+        check_limits(&self.modules.limits.settings, &mut errors);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -473,13 +543,13 @@ impl TargetPlan {
             .any(|pkg| pkg.as_str() == "fail2ban");
         if modules.services.enabled.is_on()
             && masks_nft
-            && modules.packages.enabled.is_on()
-            && installs_fail2ban
+            && (modules.fail2ban.enabled.is_on()
+                || (modules.packages.enabled.is_on() && installs_fail2ban))
         {
             out.push(field_error(
                 "/modules/services/settings/mask",
                 "fail2ban_without_firewall",
-                "nftables 被 mask 而软件包清单包含 fail2ban：fail2ban 将没有防火墙后端",
+                "nftables 被 mask 而已启用 fail2ban：fail2ban 将没有防火墙后端",
             ));
         }
         if modules.sysctl.enabled.is_on()
@@ -491,21 +561,56 @@ impl TargetPlan {
                 "禁用 IPv6 前请确认没有双栈依赖",
             ));
         }
+        self.proxy_warnings(&mut out);
         out
+    }
+
+    /// 勾选模块代理但未设置计划级代理地址时发出提醒。
+    fn proxy_warnings(&self, out: &mut Vec<FieldError>) {
+        if self.proxy.url.is_some() {
+            return;
+        }
+        let modules = &self.modules;
+        if modules.apt_sources.enabled.is_on() && modules.apt_sources.settings.use_proxy.is_on() {
+            out.push(field_error(
+                "/modules/apt_sources/settings/use_proxy",
+                "proxy_not_configured",
+                "APT 已勾选使用代理，但计划级网络代理地址为空",
+            ));
+        }
+        if !modules.docker.enabled.is_on() {
+            return;
+        }
+        let docker = &modules.docker.settings;
+        if docker.use_apt_proxy.is_on() {
+            out.push(field_error(
+                "/modules/docker/settings/use_apt_proxy",
+                "proxy_not_configured",
+                "Docker 安装源已勾选使用代理，但计划级网络代理地址为空",
+            ));
+            return;
+        }
+        if docker.use_daemon_proxy.is_on() {
+            out.push(field_error(
+                "/modules/docker/settings/use_daemon_proxy",
+                "proxy_not_configured",
+                "Docker 守护进程已勾选使用代理，但计划级网络代理地址为空",
+            ));
+        }
     }
 }
 
 impl ConfigDocument for TargetPlan {
     const KIND: ConfigKind = ConfigKind::InitPlan;
-    const SCHEMA: u32 = 2;
+    const SCHEMA: u32 = 3;
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
-        self.check_with(None)
+        self.check_internal(PrimaryCheck::Unbound)
     }
 
     fn migrate(from_schema: u32, value: Value) -> Result<Self, ConfigError> {
         match from_schema {
-            1 => {
+            1 | 2 => {
                 let migrated = Self::migrate_json(value)?;
                 migrate_current(Self::SCHEMA, migrated)
             }
@@ -519,8 +624,49 @@ impl ConfigDocument for TargetPlan {
     }
 }
 
-/// 禁 root 且禁口令登录时，至少一个非 root 用户同时具备 `sudo` 组与公钥。
-fn check_login_path(modules: &ModuleSet, errors: &mut Vec<FieldError>) {
+/// 将旧 `v2` 的 `modules.docker.settings.proxy` 提升为计划级 `proxy.url`。
+fn migrate_docker_proxy(value: &mut Value) {
+    let legacy_url = value
+        .pointer_mut("/modules/docker/settings")
+        .and_then(Value::as_object_mut)
+        .and_then(|docker| {
+            let raw = docker.remove("proxy")?;
+            let url = raw
+                .as_str()
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(str::to_owned)?;
+            if !docker.contains_key("use_apt_proxy") {
+                let _old = docker.insert("use_apt_proxy".to_owned(), Value::Bool(true));
+            }
+            Some(url)
+        });
+    let Some(url) = legacy_url else {
+        return;
+    };
+    if let Some(root) = value.as_object_mut() {
+        let proxy = root
+            .entry("proxy".to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Some(proxy_obj) = proxy.as_object_mut()
+            && proxy_obj.get("url").is_none_or(Value::is_null)
+        {
+            let _old = proxy_obj.insert("url".to_owned(), Value::String(url));
+        }
+    }
+}
+
+/// 校验时是否已绑定具体装机配置。
+#[derive(Clone, Copy)]
+enum PrimaryCheck<'a> {
+    /// 独立保存系统优化（尚未绑定 Profile）。
+    Unbound,
+    /// 绑定具体 Profile 的主用户状态。
+    Bound(Option<&'a PrimaryUser>),
+}
+
+/// 禁 root 且禁口令登录时，至少存在一条可用的公钥登录路径。
+fn check_login_path(modules: &ModuleSet, primary: PrimaryCheck<'_>, errors: &mut Vec<FieldError>) {
     let sshd = &modules.sshd.settings;
     if !modules.sshd.enabled.is_on()
         || sshd.permit_root_login != RootLogin::No
@@ -530,27 +676,34 @@ fn check_login_path(modules: &ModuleSet, errors: &mut Vec<FieldError>) {
     }
     let users = &modules.users_keys.settings;
     let root_keys = !users.root_authorized_keys.is_empty();
-    let reachable = modules.users_keys.enabled.is_on()
+    let users_enabled = modules.users_keys.enabled.is_on();
+    let managed_reachable = users_enabled
         && users.users.iter().any(|user| {
             user.has_sudo()
                 && user.shell != UserShell::Nologin
                 && (!user.authorized_keys.is_empty() || (user.copy_root_keys.is_on() && root_keys))
         });
-    if !reachable {
+    let primary_reachable = users_enabled
+        && users.sync_primary_user_keys.is_on()
+        && root_keys
+        && match primary {
+            PrimaryCheck::Unbound => true,
+            PrimaryCheck::Bound(user) => user.is_some_and(PrimaryUser::has_sudo),
+        };
+    if !managed_reachable && !primary_reachable {
         errors.push(field_error(
             "/modules/users_keys/settings/users",
             "no_login_path",
-            "禁止 root 登录且禁用口令认证时，至少一个非 root 用户必须同时属于 sudo 组并带 SSH 公钥",
+            "禁止 root 登录且禁用口令认证时，需开启主用户公钥同步并填写 root 公钥，或配置带 sudo 组与公钥的附加用户",
         ));
     }
 }
 
 /// `vimrc.targets` 与 `sudoers.full_sudo_users` 必须是已知用户。
-fn check_user_refs(
-    modules: &ModuleSet,
-    primary: Option<&PrimaryUser>,
-    errors: &mut Vec<FieldError>,
-) {
+fn check_user_refs(modules: &ModuleSet, primary: PrimaryCheck<'_>, errors: &mut Vec<FieldError>) {
+    let PrimaryCheck::Bound(primary_user) = primary else {
+        return;
+    };
     let known = |name: &UnixUser| {
         modules
             .users_keys
@@ -558,14 +711,14 @@ fn check_user_refs(
             .users
             .iter()
             .any(|user| &user.name == name)
-            || primary.is_some_and(|user| &user.name == name)
+            || primary_user.is_some_and(|user| &user.name == name)
     };
     for (index, name) in modules.vimrc.settings.targets.iter().enumerate() {
         if name.as_str() != "root" && !known(name) {
             errors.push(field_error(
                 &format!("/modules/vimrc/settings/targets/{index}"),
                 "unknown_user",
-                "vimrc 目标用户不在受管用户或主用户中",
+                "vimrc 目标用户不在附加用户或主用户中",
             ));
         }
     }
@@ -574,7 +727,7 @@ fn check_user_refs(
             errors.push(field_error(
                 &format!("/modules/sudoers/settings/full_sudo_users/{index}"),
                 "unknown_user",
-                "sudo 用户不在受管用户或主用户中",
+                "sudo 用户不在附加用户或主用户中",
             ));
         }
     }
@@ -679,6 +832,49 @@ fn check_apt_fallback(fallback: &AptFallback, errors: &mut Vec<FieldError>) {
                 "组件名仅允许小写字母、数字与连字符（1–32 字符）",
             ));
         }
+    }
+}
+
+/// 校验 Fail2ban `ignore_ips` 格式（IP/CIDR 安全字符集）。
+fn check_fail2ban(fail2ban: &Fail2ban, errors: &mut Vec<FieldError>) {
+    for (index, item) in fail2ban.ignore_ips.iter().enumerate() {
+        let raw = item.as_str();
+        let valid = !raw.is_empty()
+            && raw.len() <= 128
+            && raw
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b".:/_-".contains(&byte));
+        if !valid {
+            errors.push(field_error(
+                &format!("/modules/fail2ban/settings/ignore_ips/{index}"),
+                "bad_ignore_ip",
+                "白名单仅允许 IP 或 CIDR 字符（字母、数字与 . : / _ -）",
+            ));
+        }
+    }
+}
+
+/// 校验 systemd 默认句柄软硬限制大小关系。
+fn check_systemd_manager(mgr: &SystemdManager, errors: &mut Vec<FieldError>) {
+    if let (Some(soft), Some(hard)) = (mgr.limit_nofile_soft, mgr.limit_nofile_hard)
+        && soft > hard
+    {
+        errors.push(field_error(
+            "/modules/systemd_manager/settings/default_limit_nofile_soft",
+            "out_of_order",
+            "默认 nofile 软限制不能大于硬限制",
+        ));
+    }
+}
+
+/// 校验 limits：`nproc` 不允许设为 `0`。
+fn check_limits(limits: &Limits, errors: &mut Vec<FieldError>) {
+    if matches!(limits.nproc, LimitValue::Count(count) if count.get() == 0) {
+        errors.push(field_error(
+            "/modules/limits/settings/nproc",
+            "out_of_range",
+            "nproc 固定值必须大于 0",
+        ));
     }
 }
 

@@ -13,6 +13,7 @@ use xpxe_domain::{EventEnvelope, EventId, EventSource, NodeEvent, SessionId};
 use xpxe_store::{EventRecord, TokenKind};
 
 use crate::app::App;
+use crate::artifacts;
 use crate::auth::{Actor, ClientIp};
 use crate::transition::{Incoming, deliver};
 use crate::{Failure, Outcome, internal};
@@ -99,6 +100,7 @@ fn classify(kind: &str) -> Outcome<Route> {
             Some(NodeEvent::InstallerFailed),
             EventSource::Installer,
         ),
+        "installer.stage" => (TokenKind::Boot, None, EventSource::Installer),
         "agent.started" => (
             TokenKind::Agent,
             Some(NodeEvent::AgentStarted),
@@ -138,40 +140,48 @@ fn event_id(reported: &Reported) -> Outcome<EventId> {
     EventId::parse(&raw).map_err(|error| Failure::bad_request("BAD_EVENT_ID", error.to_string()))
 }
 
-/// 只记进度（`module.*`）：状态与截止时间不变。
+/// 进度事件上下文。
+struct ProgressEvent<'a> {
+    /// 节点 ID。
+    node_id: i64,
+    /// 会话 ID。
+    session: &'a SessionId,
+    /// 幂等事件 ID。
+    id: EventId,
+    /// 来源。
+    source: EventSource,
+    /// 上报正文。
+    reported: &'a Reported,
+}
+
+/// 只记进度（`installer.stage` / `module.*`）：状态与截止时间不变。
 ///
 /// # Errors
 ///
 /// 写入失败时返回错误。
-fn record_progress(
-    app: &App,
-    node_id: i64,
-    session: &SessionId,
-    id: EventId,
-    reported: &Reported,
-) -> Outcome<Value> {
-    let row = app.store.nodes().get(node_id)?;
-    if row.active_session_id.as_ref() != Some(session) {
+fn record_progress(app: &App, event: ProgressEvent<'_>) -> Outcome<Value> {
+    let row = app.store.nodes().get(event.node_id)?;
+    if row.active_session_id.as_ref() != Some(event.session) {
         return Err(Failure::from(xpxe_domain::TransitionError::StaleSession));
     }
     let _inserted = app.store.nodes().record(
-        node_id,
+        event.node_id,
         &EventRecord {
-            event_id: id,
-            session_id: Some(session.clone()),
+            event_id: event.id,
+            session_id: Some(event.session.clone()),
             at: app.now(),
-            source: "agent".to_owned(),
-            kind: reported.kind.clone(),
+            source: format!("{:?}", event.source).to_lowercase(),
+            kind: event.reported.kind.clone(),
             from_state: row.state,
             to_state: row.state,
             deadline_at: row.deadline_at,
             active_session_id: row.active_session_id.clone(),
-            payload: reported.payload.clone(),
+            payload: event.reported.payload.clone(),
         },
     )?;
     app.push(
         "node.event",
-        json!({ "node_id": node_id, "kind": reported.kind, "payload": reported.payload }),
+        json!({ "node_id": event.node_id, "kind": event.reported.kind, "payload": event.reported.payload }),
     );
     Ok(json!({ "state": row.state }))
 }
@@ -201,7 +211,16 @@ fn handle(app: &App, token: &str, ip: String, reported: &Reported) -> Outcome<Va
     let node_id = app.store.tokens().get(&session)?.node_id;
     let id = event_id(reported)?;
     let Some(event) = transition else {
-        return record_progress(app, node_id, &session, id, reported);
+        return record_progress(
+            app,
+            ProgressEvent {
+                node_id,
+                session: &session,
+                id,
+                source,
+                reported,
+            },
+        );
     };
     let delivered = deliver(
         app,
@@ -256,6 +275,52 @@ pub(crate) async fn post_kind(
     let reported = parse_body(&body, Some(&kind))?;
     let worker = Arc::clone(&app);
     tokio::task::spawn_blocking(move || handle(&worker, &token, ip, &reported))
+        .await
+        .map_err(internal)?
+        .map(Json)
+}
+
+/// 追加会话实时日志（接受引导令牌与代理令牌）。
+///
+/// # Errors
+///
+/// 令牌无效、会话已结束或写盘失败时返回错误。
+fn append_session_log(app: &App, token: &str, chunk: &[u8]) -> Outcome<Value> {
+    let Some((session, _kind)) = app.store.tokens().resolve(token, app.now())? else {
+        let stale = app.store.tokens().stale_session(token, app.now())?;
+        return Err(stale.map_or_else(
+            || Failure::forbidden("TOKEN_REJECTED", "令牌无效"),
+            |old| {
+                Failure::conflict(
+                    "STALE_SESSION",
+                    format!("会话 {} 已结束，迟到的日志被拒绝", old.as_str()),
+                )
+            },
+        ));
+    };
+    let node_id = app.store.tokens().get(&session)?.node_id;
+    let size = artifacts::append_log(&app.settings, session.as_str(), chunk)?;
+    if !chunk.is_empty() {
+        app.push(
+            "node.log",
+            json!({ "node_id": node_id, "session_id": session.as_str(), "size": size }),
+        );
+    }
+    Ok(json!({ "size": size }))
+}
+
+/// `POST /p/{token}/logs`：安装器与代理增量上报原始日志文本。
+///
+/// # Errors
+///
+/// 见 [`append_session_log`]。
+pub(crate) async fn post_logs(
+    State(app): State<Arc<App>>,
+    Path(token): Path<String>,
+    body: Bytes,
+) -> Outcome<Json<Value>> {
+    let worker = Arc::clone(&app);
+    tokio::task::spawn_blocking(move || append_session_log(&worker, &token, &body))
         .await
         .map_err(internal)?
         .map(Json)

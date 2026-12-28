@@ -196,6 +196,51 @@ fn observations_expose_id_and_skip_empty_mac() -> TestResult {
     Ok(())
 }
 
+/// 按 ID、按 MAC 与清空全部观测记录。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn observations_delete_variants() -> TestResult {
+    let dir = TempDataDir::new()?;
+    let store = open(dir.path())?;
+    let observations = store.observations();
+    for (secs, mac) in [
+        (10, "52:54:00:00:00:01"),
+        (20, "52:54:00:00:00:01"),
+        (30, "52:54:00:00:00:02"),
+        (40, "52:54:00:00:00:03"),
+    ] {
+        observations.record(&Observation {
+            id: 0,
+            at: at(secs),
+            mac: mac.to_owned(),
+            arch: "x64-uefi".to_owned(),
+            user_class: String::new(),
+            kind: "dhcp_ignore".to_owned(),
+            detail: "{}".to_owned(),
+        })?;
+    }
+    let all = observations.recent(10)?;
+    let target_id = all
+        .iter()
+        .find(|row| row.mac == "52:54:00:00:00:02")
+        .map(|row| row.id)
+        .ok_or("缺少待删记录")?;
+    ensure_eq(
+        &observations.remove_ids(&[target_id])?,
+        &1,
+        "按 ID 删除一条",
+    )?;
+    let mac1 = xpxe_domain::MacAddr::parse("52:54:00:00:00:01")?;
+    ensure_eq(&observations.remove_macs(&[mac1])?, &2, "按 MAC 删除两条")?;
+    ensure_eq(&observations.recent(10)?.len(), &1, "仅剩 MAC 03")?;
+    ensure_eq(&observations.clear()?, &1, "清空全部")?;
+    ensure_eq(&observations.recent(10)?.len(), &0, "已清空")?;
+    Ok(())
+}
+
 /// 构造待删节点测试用的状态事件记录。
 ///
 /// # Errors

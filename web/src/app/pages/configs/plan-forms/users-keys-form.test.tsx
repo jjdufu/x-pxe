@@ -84,47 +84,52 @@ describe("UsersKeysForm 交互契约", () => {
       />,
     );
 
-    expect(screen.getByText("指纹 11223344")).toBeTruthy();
+    expect(screen.getByText("已设置密码")).toBeTruthy();
+    expect(screen.queryByText(/指纹/u)).toBeNull();
+    expect(screen.queryByText("粘贴哈希")).toBeNull();
     expect(readFirstUser().password).toEqual({ type: "hash", hash: initialSecret });
 
-    // 切到锁定口令：绝不残留 hash 键
-    await user.click(screen.getByText("锁定口令"));
+    // 切到禁止密码登录：绝不残留 hash 键
+    await user.click(screen.getByText("禁止密码登录"));
     const locked = readFirstUser().password as Record<string, unknown>;
     expect(locked).toEqual({ type: "locked" });
     expect("hash" in locked).toBe(false);
 
-    // 切回密码登录：无损恢复缓存的 CryptSecret
-    await user.click(screen.getByText("密码登录"));
+    // 切到保持原密码：绝不残留 hash 键
+    await user.click(screen.getByText("保持原密码"));
+    const kept = readFirstUser().password as Record<string, unknown>;
+    expect(kept).toEqual({ type: "keep" });
+    expect("hash" in kept).toBe(false);
+
+    // 切回重置密码：无损恢复缓存的 CryptSecret
+    await user.click(screen.getByText("重置密码"));
     expect(readFirstUser().password).toEqual({ type: "hash", hash: initialSecret });
 
-    // 切到粘贴哈希并修改为非法前缀时出现提示并重算指纹
-    await user.click(screen.getByText("粘贴哈希"));
-    const hashInput = screen.getByRole("textbox", { name: "用户密码哈希" });
-    await user.clear(hashInput);
-    await user.type(hashInput, "abc");
-    expect(screen.getByText("仅支持 $6$（sha512crypt）或 $y$（yescrypt）哈希")).toBeTruthy();
-    expect(readFirstUser().password).toEqual({
-      type: "hash",
-      hash: {
-        secret_ref: "ops_secret",
-        fingerprint: "ba7816bf",
-        hash: "abc",
-      },
-    });
+    // 通过明文修改密码并验证本地生成加密哈希
+    await user.click(screen.getByRole("button", { name: "修改密码" }));
+    await user.type(screen.getByLabelText(/新密码/u), "NewPass!2026");
+    await user.type(screen.getByLabelText(/确认密码/u), "NewPass!2026");
+    await user.click(screen.getByRole("button", { name: "应用密码" }));
+    const updated = readFirstUser().password as { type: string; hash: { hash: string; secret_ref: string } };
+    expect(updated.type).toBe("hash");
+    expect(updated.hash.secret_ref).toBe("ops_secret");
+    expect(updated.hash.hash).toMatch(/^\$6\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$/u);
   });
 
-  it("附加组去空去重，新增用户使用唯一合法名", async () => {
+  it("附加组去空去重，新增用户使用唯一合法名且默认 keep，额外公钥按需展开", async () => {
     const user = userEvent.setup();
     render(
       <Harness
         initial={{
           useradd_default_shell: "/bin/bash",
           root_authorized_keys: [],
+          sync_primary_user_keys: true,
+          primary_user_linger: true,
           users: [
             {
               name: "ops",
               shell: "/bin/bash",
-              password: { type: "locked" },
+              password: { type: "keep" },
               groups: ["sudo"],
               authorized_keys: [],
               copy_root_keys: true,
@@ -135,15 +140,24 @@ describe("UsersKeysForm 交互契约", () => {
       />,
     );
 
+    expect(screen.queryByLabelText("额外公钥")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "额外公钥" }));
+    expect(screen.getByLabelText("额外公钥")).toBeTruthy();
+
+    await user.click(screen.getByRole("checkbox", { name: "同步 root 公钥到装机主用户" }));
+    await user.click(screen.getByRole("checkbox", { name: "装机主用户保持后台会话" }));
+    expect(readState().sync_primary_user_keys).toBe(false);
+    expect(readState().primary_user_linger).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "移除 sudo" }));
     const groupsInput = screen.getByLabelText("附加组");
-    await user.clear(groupsInput);
-    await user.type(groupsInput, "sudo, , docker, sudo, adm ,");
+    await user.type(groupsInput, "sudo, , docker, sudo, adm ,{Enter}");
     expect(readFirstUser().groups).toEqual(["sudo", "docker", "adm"]);
 
     await user.click(screen.getByRole("button", { name: "添加用户" }));
     const users = readState().users as Record<string, unknown>[];
     expect(users).toHaveLength(2);
     expect(users[1]?.name).toBe("ops2");
-    expect(users[1]?.password).toEqual({ type: "locked" });
+    expect(users[1]?.password).toEqual({ type: "keep" });
   });
 });

@@ -192,3 +192,39 @@ fn ubuntu_static_custom_and_extra_repo() -> TestResult {
     )?;
     Ok(())
 }
+
+/// 验证 Ubuntu 钩子注入到 `ubuntu-early.sh` 与 `late.sh` 收尾前。
+///
+/// # Errors
+///
+/// 钩子缺失或顺序错误时返回错误。
+#[test]
+fn ubuntu_install_hooks_injected() -> TestResult {
+    let mut parts = Profile::load_preset("ubuntu-24.04-noble")?.parts().clone();
+    parts.hooks.pre_partition = "echo ubu-pre \"$disk\"\r\n".to_owned();
+    parts.hooks.post_install =
+        "curtin in-target --target=/target -- touch /etc/xpxe-ubu".to_owned();
+    let profile = Profile::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let rendered = render(&request(profile, node(false)?)?)?;
+    let early = rendered.ubuntu_early();
+    ensure(!early.contains('\r'), "ubuntu-early 不得含 CR")?;
+    ensure(
+        early.contains("s/^SELECTED=//p") && !early.contains("s/^DISK=//p"),
+        "ubuntu-early 须解析 SELECTED= 而非 DISK=",
+    )?;
+    let py_end = early.find("XPXE_PY\n").ok_or("缺少 XPXE_PY")?;
+    let pre_pos = early
+        .find("echo ubu-pre \"$disk\"")
+        .ok_or("缺少 ubuntu pre_partition")?;
+    ensure(pre_pos > py_end, "ubuntu pre_partition 须位于 XPXE_PY 之后")?;
+
+    let late = rendered.late();
+    let post_pos = late
+        .find("touch /etc/xpxe-ubu")
+        .ok_or("缺少 ubuntu post_install")?;
+    let fin_pos = late
+        .find("events/installer.finished")
+        .ok_or("缺少 finished 上报")?;
+    ensure(post_pos < fin_pos, "post_install 须位于 finished 上报之前")?;
+    Ok(())
+}

@@ -57,6 +57,7 @@ fn resolves_paths() -> TestResult {
         }],
         acknowledged_conflicts: Vec::new(),
         probe_nonce: 0,
+        leases_rev: 0,
     };
     ensure_eq(
         &resolve(&snap, "undionly.kpxe"),

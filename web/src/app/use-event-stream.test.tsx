@@ -69,7 +69,7 @@ describe("useEventStream", () => {
     vi.restoreAllMocks();
   });
 
-  it("订阅全部 12 类 SSE 事件并按契约失效对应 QueryKey", () => {
+  it("订阅全部 13 类 SSE 事件并按契约失效对应 QueryKey", () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
 
@@ -83,7 +83,7 @@ describe("useEventStream", () => {
     const source = FakeEventSource.instances[0];
     if (source === undefined) throw new Error("未创建 EventSource");
     expect(source.url).toBe("/api/v1/events/stream");
-    expect(EVENT_KINDS).toHaveLength(12);
+    expect(EVENT_KINDS).toHaveLength(13);
     expect([...source.listeners.keys()].sort()).toEqual([...EVENT_KINDS].sort());
 
     act(() => {
@@ -95,6 +95,7 @@ describe("useEventStream", () => {
       "node.state": [["nodes"], ["overview"]],
       "node.event": [["nodes"], ["overview"]],
       "node.alert": [["nodes"]],
+      "node.log": [],
       "task.progress": [["nodes"], ["assets"], ["overview"]],
       "config.version": [["configs"], ["assets"], ["history"], ["overview"], ["bootnet"], ["boot-menu"], ["nodes"]],
       "bootnet.health": [["bootnet"], ["overview"]],
@@ -116,6 +117,12 @@ describe("useEventStream", () => {
       const actualKeys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
       expect(actualKeys).toEqual(expected[kind]);
     }
+
+    invalidate.mockClear();
+    act(() => {
+      source.emit("node.log", { node_id: 7, session_id: "sess-7", size: 128 });
+    });
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([["nodes", 7, "logs"]]);
   });
 
   it("enabled 为 false 时不建立 EventSource 也不触发定时轮询，关闭后释放连接", () => {

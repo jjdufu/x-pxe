@@ -45,6 +45,7 @@ fn snapshot(network: BootNetwork, expires: u64) -> TestResult<DirectiveSnapshot>
         }],
         acknowledged_conflicts: Vec::new(),
         probe_nonce: 0,
+        leases_rev: 0,
     })
 }
 

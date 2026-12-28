@@ -317,6 +317,9 @@ pub struct DirectiveSnapshot {
     /// 管理员请求的现网探测序号：变化时 bootnet 立即重新探测。
     #[serde(default)]
     pub probe_nonce: u64,
+    /// 管理员清除租约后的单调序号：变化时 bootnet 从控制面重新加载持久化租约。
+    #[serde(default)]
+    pub leases_rev: u64,
 }
 
 impl DirectiveSnapshot {
@@ -332,6 +335,7 @@ impl DirectiveSnapshot {
             directives: Vec::new(),
             acknowledged_conflicts: Vec::new(),
             probe_nonce: 0,
+            leases_rev: 0,
         }
     }
 

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use xpxe_domain::Timestamp;
+use xpxe_domain::{MacAddr, Timestamp};
 
 use crate::sqlval::{exec, parse_ts, query_vec, ts};
 use crate::{Store, StoreResult};
@@ -121,6 +121,51 @@ impl<'store> Observations<'store> {
                 parse_observation_row,
             )
         })
+    }
+
+    /// 批量删除指定 ID 的观测记录，返回实际删除条数。
+    ///
+    /// # Errors
+    ///
+    /// 事务失败时返回错误。
+    pub fn remove_ids(self, ids: &[i64]) -> StoreResult<usize> {
+        self.store.write(|tx| {
+            let mut total = 0_usize;
+            for id in ids {
+                let removed = tx.execute("DELETE FROM bootnet_observations WHERE id = ?1", [id])?;
+                total = total.saturating_add(removed);
+            }
+            Ok(total)
+        })
+    }
+
+    /// 批量删除指定 MAC 的全部观测记录，返回实际删除条数。
+    ///
+    /// # Errors
+    ///
+    /// 事务失败时返回错误。
+    pub fn remove_macs(self, macs: &[MacAddr]) -> StoreResult<usize> {
+        self.store.write(|tx| {
+            let mut total = 0_usize;
+            for mac in macs {
+                let removed = tx.execute(
+                    "DELETE FROM bootnet_observations WHERE mac = ?1",
+                    [mac.to_colon()],
+                )?;
+                total = total.saturating_add(removed);
+            }
+            Ok(total)
+        })
+    }
+
+    /// 清空全部观测记录，返回实际删除条数。
+    ///
+    /// # Errors
+    ///
+    /// 删除失败时返回错误。
+    pub fn clear(self) -> StoreResult<usize> {
+        self.store
+            .write(|tx| Ok(tx.execute("DELETE FROM bootnet_observations", [])?))
     }
 
     /// 观测到但未登记为节点的 MAC（去重，按最近出现排序）。

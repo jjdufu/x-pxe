@@ -37,9 +37,6 @@ test("引导菜单：键盘 ↑/↓ 排序更新预览并保存", async ({ page,
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await page.getByRole("button", { name: "保存菜单", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "保存菜单" });
-  await dialog.getByLabel("变更说明").fill("调整顺序");
-  await dialog.getByRole("button", { name: "保存" }).click();
   await expect.poll(() => api.writes()).toContain("PUT /api/v1/configs/boot_menu/7");
   expect(external).toHaveLength(0);
 });
@@ -53,7 +50,7 @@ test("引导菜单：开启需 AlertDialog 确认；cmdline 白名单校验", as
   await expect(toggle).not.toBeChecked();
   await page.getByText("启用引导菜单").click();
   const confirm = page.getByRole("alertdialog");
-  await expect(confirm).toContainText("未武装且命中白名单");
+  await expect(confirm).toContainText("未开启装机且命中白名单");
   await confirm.getByRole("button", { name: "确认" }).click();
   await expect(toggle).toBeChecked();
   await page.getByRole("button", { name: "编辑 Proxmox VE 9.2" }).click();

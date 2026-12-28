@@ -404,3 +404,45 @@ fn http_reporter_posts_json() -> TestResult {
     )?;
     Ok(())
 }
+
+/// 实时日志推送：`run()` 经 `send_log` 上报输出，`HttpReporter::send_log` POST 到 `/logs`。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn streams_logs_via_reporter_and_http() -> TestResult {
+    let ws = Workspace::new(vec![entry("m1", "echo hello-live-log\n", 10)], false)?;
+    let mut host = FakeHost::root();
+    let mut recorder = Recorder::default();
+    let outcome = run(&ws.config, &mut host, &mut recorder)?;
+    ensure_eq(
+        &outcome,
+        &RunOutcome::Finished { rebooted: false },
+        "应成功完成",
+    )?;
+    let joined = recorder.logs.join("");
+    ensure(
+        joined.contains("[m1] hello-live-log"),
+        "实时日志包含模块输出",
+    )?;
+    ensure(
+        joined.contains("[xpxe-agent] 初始化完成"),
+        "实时日志包含结束标记",
+    )?;
+
+    let (url, server) = one_shot("200 OK")?;
+    let mut reporter = HttpReporter::new(&url)?;
+    reporter.send_log("[m1] streamed\n")?;
+    let request = server.join().map_err(|_panic| "服务线程异常")?;
+    ensure(
+        request.starts_with("POST /p/agent001/logs HTTP/1.1\r\n"),
+        "POST /logs 路径",
+    )?;
+    ensure(
+        request.contains("Content-Type: text/plain; charset=utf-8"),
+        "text/plain 头",
+    )?;
+    ensure(request.ends_with("[m1] streamed\n"), "日志正文一致")?;
+    Ok(())
+}

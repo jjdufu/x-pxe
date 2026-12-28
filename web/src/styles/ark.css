@@ -183,8 +183,8 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
 /* NumberField */
 .stepper button { display: inline-grid; place-items: center; color: var(--text); }
 .stepper-input {
-  min-width: 68px;
-  width: 82px;
+  min-width: 72px;
+  width: 88px;
   border: none;
   background: transparent;
   text-align: center;
@@ -192,7 +192,7 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
   font-weight: 600;
   padding: 0 4px;
 }
-.stepper:focus-within { box-shadow: var(--ring); }
+.stepper:focus-within { border-color: var(--accent); box-shadow: var(--ring); }
 
 /* Slider */
 .ui-slider { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
@@ -289,7 +289,7 @@ input.ui-checkbox:focus-visible { box-shadow: var(--ring); outline: none; }
   overflow: hidden;
   background: var(--card-bg);
 }
-.ui-card:not(.login-card):not(.stat-card):not(.asset-kind-card) > * + * { margin-top: 10px; }
+.ui-card:not(.login-card):not(.stat-card) > * + * { margin-top: 10px; }
 .steps-bar, .timeline-list { list-style: none; margin: 0; }
 .steps-bar { padding: 0; }
 .step-item { display: flex; align-items: center; gap: 8px; cursor: default; font-size: 12.5px; }
@@ -305,5 +305,8 @@ fieldset:disabled .checkbox-row { cursor: not-allowed; }
 fieldset:disabled .ui-switch { opacity: 0.5; filter: grayscale(1); cursor: not-allowed; }
 fieldset:disabled .ui-switch[data-state="checked"] { background: var(--switch-track-off); border-color: var(--border-input); }
 fieldset:disabled .ui-checkbox { opacity: 0.5; filter: grayscale(1); }
-fieldset:disabled :is(.ui-input, .ui-textarea, .ui-select-trigger, .stepper) { background: var(--surface-2); color: var(--text-muted); border-color: var(--border); cursor: not-allowed; }
+fieldset:disabled :is(.ui-input, .ui-textarea, .ui-select-trigger, .stepper, .tag-input) { background: var(--surface-2); color: var(--text-muted); border-color: var(--border); cursor: not-allowed; }
+fieldset:disabled .tag-chip { opacity: 0.72; }
+fieldset:disabled .tag-input-field { cursor: not-allowed; color: var(--text-muted); }
+fieldset:disabled .tag-chip-remove { cursor: not-allowed; pointer-events: none; opacity: 0.45; }
 fieldset:disabled .ui-label { color: var(--text-muted); }

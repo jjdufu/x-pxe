@@ -18,7 +18,7 @@ async function hasRing(page: Page): Promise<boolean> {
     if (element === null) return false;
     const own = getComputedStyle(element).boxShadow;
     // Ark 把焦点状态标在控件上（data-focus-visible），检查自身或最近的可视控件
-    const control = element.closest("[data-focus-visible], .ui-switch, .radio-card, .stepper");
+    const control = element.closest("[data-focus-visible], .ui-switch, .radio-card, .stepper, .tag-input, .input-group");
     const other = control === null ? "none" : getComputedStyle(control).boxShadow;
     return own !== "none" || other !== "none";
   });
@@ -171,5 +171,44 @@ test("每个可聚焦元素都有可见的 :focus-visible 环", async ({ page, e
     if (name !== "" && !(await hasRing(page))) missing.push(name);
   }
   expect(missing).toEqual([]);
+  expect(external).toHaveLength(0);
+});
+
+test("复合输入框聚焦不出现双层焦点环", async ({ page, external }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(page);
+  await page.goto("/system-tuning/2");
+
+  await page.locator('[data-testid="plan-stage-nav"] .stage-tab[data-stage="access"]').click();
+  await page.locator(".module-list .module-pick", { hasText: "systemd 启停超时" }).click();
+  const stepperInput = page.locator('[data-path="/modules/systemd_manager/settings/default_timeout_start_s"] .stepper-input');
+  await stepperInput.click();
+  const stepperCheck = await stepperInput.evaluate((el) => ({
+    inner: getComputedStyle(el).boxShadow,
+    outer: getComputedStyle(el.closest(".stepper") as Element).boxShadow,
+  }));
+  expect(stepperCheck.inner).toBe("none");
+  expect(stepperCheck.outer).not.toBe("none");
+
+  await page.locator('[data-testid="plan-stage-nav"] .stage-tab[data-stage="ops"]').click();
+  await page.locator(".module-list .module-pick", { hasText: "vimrc" }).click();
+  const tagInput = page.locator('[data-path="/modules/vimrc/settings/targets"] .tag-input-field');
+  await tagInput.click();
+  const tagCheck = await tagInput.evaluate((el) => ({
+    inner: getComputedStyle(el).boxShadow,
+    outer: getComputedStyle(el.closest(".tag-input") as Element).boxShadow,
+  }));
+  expect(tagCheck.inner).toBe("none");
+  expect(tagCheck.outer).not.toBe("none");
+
+  await page.goto("/login");
+  const pwInput = page.locator(".input-group input").first();
+  await pwInput.click();
+  const groupCheck = await pwInput.evaluate((el) => ({
+    inner: getComputedStyle(el).boxShadow,
+    outer: getComputedStyle(el.closest(".input-group") as Element).boxShadow,
+  }));
+  expect(groupCheck.inner).toBe("none");
+  expect(groupCheck.outer).not.toBe("none");
   expect(external).toHaveLength(0);
 });

@@ -50,6 +50,15 @@ pub trait Reporter {
     ///
     /// 网络错误或非 2xx 时返回说明。
     fn send(&mut self, event: &AgentEvent) -> Result<(), String>;
+
+    /// 增量上报一块原始日志文本（默认忽略，便于既有测试实现保持兼容）。
+    ///
+    /// # Errors
+    ///
+    /// 网络错误或非 2xx 时返回说明。
+    fn send_log(&mut self, _chunk: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// 重试策略。
@@ -154,6 +163,59 @@ impl HttpReporter {
             format!("{}:80", self.authority)
         }
     }
+
+    /// 根据事件端点推导同会话的日志端点（`.../events` → `.../logs`）。
+    fn logs_path(&self) -> String {
+        self.path.strip_suffix("/events").map_or_else(
+            || format!("{}/logs", self.path.trim_end_matches('/')),
+            |prefix| format!("{prefix}/logs"),
+        )
+    }
+
+    /// 发送一次 HTTP POST 请求（`application/json` 或 `text/plain`）。
+    ///
+    /// # Errors
+    ///
+    /// 解析地址、连接、读写或返回非 2xx 时返回说明。
+    fn post_raw(
+        &self,
+        path: &str,
+        content_type: &str,
+        body: &[u8],
+        timeout: Duration,
+    ) -> Result<(), String> {
+        let addr = self
+            .address()
+            .to_socket_addrs()
+            .map_err(|error| format!("解析 {}：{error}", self.authority))?
+            .next()
+            .ok_or_else(|| format!("{} 没有地址", self.authority))?;
+        let mut stream =
+            TcpStream::connect_timeout(&addr, timeout).map_err(|error| error.to_string())?;
+        stream
+            .set_read_timeout(Some(timeout))
+            .map_err(|error| error.to_string())?;
+        stream
+            .set_write_timeout(Some(timeout))
+            .map_err(|error| error.to_string())?;
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nUser-Agent: xpxe-agent\r\n\r\n",
+            self.authority,
+            body.len()
+        );
+        stream
+            .write_all(head.as_bytes())
+            .map_err(|error| error.to_string())?;
+        stream.write_all(body).map_err(|error| error.to_string())?;
+        let reply = read_status_line(&mut stream)?;
+        let status_line = String::from_utf8_lossy(&reply);
+        let code = status_line.split_whitespace().nth(1).unwrap_or("");
+        if code.starts_with('2') {
+            Ok(())
+        } else {
+            Err(format!("HTTP 状态 {code:?}"))
+        }
+    }
 }
 
 /// 读到第一行（状态行）为止，不等对端关闭连接。
@@ -180,37 +242,19 @@ fn read_status_line(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
 impl Reporter for HttpReporter {
     fn send(&mut self, event: &AgentEvent) -> Result<(), String> {
         let body = serde_json::to_vec(event).map_err(|error| error.to_string())?;
-        let addr = self
-            .address()
-            .to_socket_addrs()
-            .map_err(|error| format!("解析 {}：{error}", self.authority))?
-            .next()
-            .ok_or_else(|| format!("{} 没有地址", self.authority))?;
-        let mut stream =
-            TcpStream::connect_timeout(&addr, self.timeout).map_err(|error| error.to_string())?;
-        stream
-            .set_read_timeout(Some(self.timeout))
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_write_timeout(Some(self.timeout))
-            .map_err(|error| error.to_string())?;
-        let head = format!(
-            "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nUser-Agent: xpxe-agent\r\n\r\n",
-            self.path,
-            self.authority,
-            body.len()
-        );
-        stream
-            .write_all(head.as_bytes())
-            .map_err(|error| error.to_string())?;
-        stream.write_all(&body).map_err(|error| error.to_string())?;
-        let reply = read_status_line(&mut stream)?;
-        let status_line = String::from_utf8_lossy(&reply);
-        let code = status_line.split_whitespace().nth(1).unwrap_or("");
-        if code.starts_with('2') {
-            Ok(())
-        } else {
-            Err(format!("HTTP 状态 {code:?}"))
+        self.post_raw(&self.path, "application/json", &body, self.timeout)
+    }
+
+    fn send_log(&mut self, chunk: &str) -> Result<(), String> {
+        if chunk.is_empty() {
+            return Ok(());
         }
+        let path = self.logs_path();
+        self.post_raw(
+            &path,
+            "text/plain; charset=utf-8",
+            chunk.as_bytes(),
+            Duration::from_secs(5),
+        )
     }
 }

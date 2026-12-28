@@ -6,6 +6,7 @@
 mod accounts;
 mod apt;
 mod engine;
+mod hooks;
 mod host;
 mod layout;
 mod recipe;
@@ -17,6 +18,7 @@ pub use accounts::{
 };
 pub use apt::{AptComponent, AptRepo, ArmoredKey, ComponentSet, SecuritySource, SuiteSet};
 pub use engine::{ProfileEngine, UbuntuComponent, UbuntuOptions};
+pub use hooks::{InstallHooks, MAX_HOOK_LEN};
 pub use host::{ConsoleSet, ConsoleSpec, HostPort, Mirror, MirrorScheme, NtpServer, UnixAbsPath};
 pub use layout::Keymap;
 pub use recipe::{FsType, MountPoint, PartitionScheme, PartitionSpec, SizeSpec};
@@ -111,6 +113,9 @@ pub struct ProfileParts {
     /// 安装器调试级别。
     #[serde(default)]
     pub debug: InstallerDebug,
+    /// 装机期自定义钩子片段。
+    #[serde(default)]
+    pub hooks: InstallHooks,
 }
 
 /// 已通过跨字段校验的装机 Profile。
@@ -164,6 +169,7 @@ impl Profile {
         self.parts.partitioning.collect_errors(&mut errors);
         collect_disk_errors(&self.parts.disk, &mut errors);
         collect_debug_errors(self.parts.debug, &mut errors);
+        self.parts.hooks.collect_errors(&mut errors);
         if self.parts.engine == ProfileEngine::UbuntuAutoinstall {
             if self.parts.accounts.primary_user.is_none() {
                 errors.push(field_error(
@@ -337,6 +343,12 @@ impl Profile {
     #[must_use]
     pub const fn debug(&self) -> InstallerDebug {
         self.parts.debug
+    }
+
+    /// 装机期自定义钩子。
+    #[must_use]
+    pub const fn hooks(&self) -> &InstallHooks {
+        &self.parts.hooks
     }
 }
 

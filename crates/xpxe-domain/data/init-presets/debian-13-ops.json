@@ -1,0 +1,298 @@
+{
+  "name": "debian-13-ops",
+  "modules": {
+    "apt_sources": {
+      "settings": {
+        "disable_cdrom": true,
+        "uncomment_http": true,
+        "autoclean_before_update": true,
+        "disable_http_pipelining": false,
+        "fallback": {
+          "type": "official",
+          "suite": null,
+          "updates": true,
+          "backports": true,
+          "security": true,
+          "components": []
+        }
+      }
+    },
+    "packages": {
+      "settings": {
+        "items": [
+          "pkg-config",
+          "xfsprogs",
+          "gpg",
+          "strace",
+          "libssl-dev",
+          "ncdu",
+          "gcc",
+          "powertop",
+          "ripgrep",
+          "bind9-dnsutils",
+          "zip",
+          "g++",
+          "rkhunter",
+          "make",
+          "rsyslog",
+          "curl",
+          "sudo",
+          "parted",
+          "xz-utils",
+          "liblzma-dev",
+          "rsync",
+          "vim",
+          "git",
+          "wget",
+          "dos2unix",
+          "net-tools",
+          "tree",
+          "nload",
+          "sysstat",
+          "psmisc",
+          "iotop",
+          "bash-completion",
+          "fail2ban",
+          "python3-systemd",
+          "jq",
+          "nmon",
+          "nfs-common",
+          "rpcbind",
+          "libpam-pwquality",
+          "dialog",
+          "man-db",
+          "cron",
+          "iputils-ping",
+          "expect",
+          "socat",
+          "tcptraceroute",
+          "fping",
+          "hping3",
+          "p7zip-full",
+          "btop",
+          "iftop",
+          "libaio1t64",
+          "libncurses6",
+          "tmux",
+          "auditd",
+          "openssh-server",
+          "openssl",
+          "locales",
+          "systemd-timesyncd",
+          "ca-certificates"
+        ],
+        "install_recommends": true,
+        "zram_tools": false
+      }
+    },
+    "time_sync": {
+      "settings": {
+        "mode": {
+          "type": "timesyncd",
+          "servers": [
+            "ntp.aliyun.com",
+            "ntp.tencent.com"
+          ],
+          "fallback_servers": [
+            "0.debian.pool.ntp.org",
+            "1.debian.pool.ntp.org"
+          ],
+          "ensure_installed": true
+        }
+      }
+    },
+    "locale": {
+      "settings": {
+        "lang": "en_US.UTF-8",
+        "lc_all": null,
+        "language": "en_US.UTF-8",
+        "generate": [
+          "en_US.UTF-8",
+          "zh_CN.UTF-8"
+        ]
+      }
+    },
+    "systemd_manager": {
+      "settings": {
+        "default_timeout_start_s": 90,
+        "default_timeout_stop_s": 30,
+        "default_limit_nofile_soft": 65535,
+        "default_limit_nofile_hard": 655350
+      }
+    },
+    "ssh_generator_fix": {
+      "enabled": true
+    },
+    "sshd": {
+      "settings": {
+        "dropin_name": "99-xpxe.conf",
+        "address_family": "inet",
+        "permit_root_login": "prohibit_password",
+        "password_authentication": true,
+        "kbd_interactive_authentication": false,
+        "compression": true
+      }
+    },
+    "fail2ban": {
+      "enabled": true,
+      "settings": {
+        "dropin_name": "00-xpxe.local",
+        "ensure_installed": true,
+        "backend": "systemd",
+        "ignore_ips": [
+          "127.0.0.1/8",
+          "::1"
+        ],
+        "sshd_enabled": true,
+        "maxretry": 5,
+        "findtime_s": 600,
+        "bantime_s": 3600
+      }
+    },
+    "services": {
+      "settings": {
+        "disable_now": [
+          "apt-daily.timer",
+          "apt-daily-upgrade.timer",
+          "cryptdisks-early.service",
+          "cryptdisks.service",
+          "x11-common.service",
+          "rpcbind.service",
+          "rpcbind.socket"
+        ],
+        "enable_now": [
+          "ssh",
+          "fail2ban",
+          "systemd-timesyncd",
+          "auditd"
+        ],
+        "mask": [
+          "rpcbind.service",
+          "rpcbind.socket",
+          "nfs-blkmap.service"
+        ],
+        "default_editor": "/usr/bin/vim.basic"
+      }
+    },
+    "motd": {
+      "settings": {
+        "custom_header": {
+          "enabled": true,
+          "bar_width": 60,
+          "warn_percent": 90,
+          "exclude_fs": [
+            "zfs",
+            "squashfs",
+            "tmpfs",
+            "devtmpfs",
+            "overlay",
+            "efivarfs"
+          ]
+        }
+      }
+    },
+    "sysctl": {
+      "settings": {
+        "file_name": "99-tuning.conf",
+        "params": {
+          "forward": {
+            "ip_forward": true,
+            "disable_ipv6": true
+          },
+          "tcp": {
+            "syncookies": true,
+            "tw_reuse": 1,
+            "fin_timeout": 30,
+            "syn_retries": 3,
+            "synack_retries": 2,
+            "fastopen": 3,
+            "slow_start_after_idle": false
+          },
+          "keepalive": {
+            "time": 7200,
+            "intvl": 30,
+            "probes": 5
+          },
+          "buffers": {
+            "tcp_rmem": { "min": 4096, "default": 87380, "max": 12582912 },
+            "tcp_wmem": { "min": 4096, "default": 16384, "max": 12582912 },
+            "rmem_default": 212992,
+            "wmem_default": 16384,
+            "rmem_max": 12582912,
+            "wmem_max": 12582912
+          },
+          "conn_table": {
+            "tcp_max_orphans": 262144,
+            "tcp_max_syn_backlog": 32768,
+            "tcp_max_tw_buckets": 262144,
+            "ip_local_port_range": { "low": 10000, "high": 65535 }
+          },
+          "congestion": "bbr",
+          "queues": {
+            "netdev_max_backlog": 32768,
+            "somaxconn": 32768
+          },
+          "memory": {
+            "max_map_count": 262144,
+            "dirty_background_ratio": 5,
+            "dirty_ratio": 10,
+            "overcommit_memory": 0,
+            "swappiness": 10,
+            "min_free_kbytes": 65536,
+            "vfs_cache_pressure": 50
+          },
+          "watch": {
+            "fanotify_max_queued_events": 65536,
+            "inotify_max_user_watches": 524288,
+            "inotify_max_user_instances": 8192
+          },
+          "security": {
+            "accept_redirects": false,
+            "secure_redirects": false,
+            "rp_filter": 1
+          }
+        }
+      }
+    },
+    "limits": {
+      "settings": {
+        "file_name": "90-nofile.conf",
+        "nofile": 655350,
+        "nproc": { "type": "unlimited" },
+        "core": { "type": "count", "value": 0 },
+        "include_root": true
+      }
+    },
+    "history_audit": {
+      "settings": {
+        "dir": "/var/log/.history",
+        "dir_mode": "1733",
+        "histsize": 100000,
+        "append_only": true,
+        "timeformat_with_source_ip": true,
+        "hardened_mode": true
+      }
+    },
+    "auditd": {
+      "enabled": true,
+      "settings": {
+        "ensure_installed": true,
+        "rule_file": "50-exec.rules",
+        "log_execve": true,
+        "watch_paths": [
+          "/var/log/.history",
+          "/etc/audit",
+          "/etc/profile.d/history-record.sh"
+        ],
+        "max_log_file_mb": 50,
+        "num_logs": 20
+      }
+    },
+    "custom_snippet": {
+      "enabled": false
+    }
+  },
+  "finalize": {
+    "reboot": false
+  }
+}

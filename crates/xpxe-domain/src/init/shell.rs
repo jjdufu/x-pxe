@@ -160,10 +160,12 @@ pub struct HistoryAudit {
     pub dir_mode: FileMode,
     /// `HISTSIZE` / `HISTFILESIZE`。
     pub histsize: Ranged<1000, 1_000_000>,
-    /// 对历史文件 `chattr +a`。
+    /// 对历史文件或目录 `chattr +a`。
     pub append_only: Flag,
     /// `HISTTIMEFORMAT` 带用户与来源 IP。
     pub timeformat_with_source_ip: Flag,
+    /// 强化模式（交互判定、目录级 `chattr +a`、`histappend` + `PROMPT_COMMAND` + `readonly`、中和冲突变量）。
+    pub hardened_mode: Flag,
 }
 
 impl Default for HistoryAudit {
@@ -174,6 +176,7 @@ impl Default for HistoryAudit {
             histsize: Ranged::clamped(100_000),
             append_only: Flag::ON,
             timeformat_with_source_ip: Flag::ON,
+            hardened_mode: Flag::OFF,
         }
     }
 }

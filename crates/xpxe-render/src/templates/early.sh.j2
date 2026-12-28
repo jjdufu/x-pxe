@@ -1,1 +1,52 @@
-wget -q -O /dev/null --post-data {{ payload | sh_quote }} {{ url | sh_quote }} || true
+#!/bin/sh
+cat > /tmp/xpxe-log-ship.sh << 'XPXE_SHIP'
+#!/bin/sh
+LOG_FILE="/var/log/syslog"
+OFF_FILE="/tmp/xpxe-log.off"
+CHUNK_FILE="/tmp/xpxe-log.chunk"
+STOP_FILE="/tmp/xpxe-log.stop"
+LOGS_URL={{ logs_url | sh_quote }}
+CHUNK_BYTES=32768
+
+ship_once() {
+    [ -f "$LOG_FILE" ] || return 0
+    off=$(cat "$OFF_FILE" 2>/dev/null || echo 0)
+    case "$off" in ''|*[!0-9]*) off=0 ;; esac
+    size=$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)
+    case "$size" in ''|*[!0-9]*) size=0 ;; esac
+    [ "$size" -lt "$off" ] && off=0
+    tries=0
+    while [ "$size" -gt "$off" ] && [ "$tries" -lt 8 ]; do
+        start=$((off + 1))
+        tail -c +"$start" "$LOG_FILE" 2>/dev/null | head -c "$CHUNK_BYTES" > "$CHUNK_FILE" || break
+        n=$(wc -c < "$CHUNK_FILE" 2>/dev/null || echo 0)
+        [ "$n" -gt 0 ] || break
+        if ! wget -q -T 5 -t 1 -O /dev/null --post-file="$CHUNK_FILE" "$LOGS_URL" 2>/dev/null; then
+            break
+        fi
+        off=$((off + n))
+        echo "$off" > "$OFF_FILE"
+        tries=$((tries + 1))
+        size=$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)
+        case "$size" in ''|*[!0-9]*) break ;; esac
+    done
+    rm -f "$CHUNK_FILE"
+}
+
+if [ "${1:-once}" = "loop" ]; then
+    iter=0
+    while [ ! -f "$STOP_FILE" ] && [ "$iter" -lt 1200 ]; do
+        ship_once || true
+        sleep 5
+        iter=$((iter + 1))
+    done
+else
+    ship_once || true
+fi
+XPXE_SHIP
+chmod +x /tmp/xpxe-log-ship.sh
+if [ ! -f /tmp/xpxe-log.pid ]; then
+    sh /tmp/xpxe-log-ship.sh loop </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+    echo "$!" > /tmp/xpxe-log.pid
+fi
+exit 0

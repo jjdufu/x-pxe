@@ -3,6 +3,7 @@ export const EVENT_KINDS = [
   "node.state",
   "node.event",
   "node.alert",
+  "node.log",
   "task.progress",
   "config.version",
   "bootnet.health",

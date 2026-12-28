@@ -7,3 +7,8 @@ if grep -qE '^#? ?SHELL=' /etc/default/useradd; then
 else
   echo 'SHELL=/bin/bash' >> /etc/default/useradd
 fi
+
+# ---- 装机主用户：debian ----
+if id -u 'debian' &>/dev/null; then
+  loginctl enable-linger 'debian'
+fi

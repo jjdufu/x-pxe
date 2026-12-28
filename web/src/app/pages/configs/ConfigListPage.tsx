@@ -1,5 +1,5 @@
 // 装机配置与系统优化列表：DataTable + 从预设/空白新建 + 导入/导出/克隆。
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Upload } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -12,7 +12,7 @@ import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
 import type { ConfigHead, ConfigObject, InitModules } from "../../../lib/types";
 import { AsyncView } from "../../AsyncView";
-import { archiveConfig, useAction, useConfigs, useHistory, useNodes, usePresets, useRole } from "../../data";
+import { deleteConfig, useAction, useConfigs, useHistory, useNodes, usePresets, useRole } from "../../data";
 import { PLAN_PRESET_META, PROFILE_PRESET_META } from "./config-transfer";
 import { ExportConfigDialog, ImportConfigDialog } from "./ConfigTransferDialogs";
 
@@ -42,12 +42,20 @@ function summarizeSystem(doc: Record<string, unknown> | undefined): string {
   return `${engine} · ${suite}`;
 }
 
+const PARTITION_LABELS: Record<string, string> = {
+  atomic_lvm: "LVM",
+  atomic_plain: "单分区",
+  custom: "自定义",
+};
+
 function summarize(kind: string, doc: Record<string, unknown> | undefined, catalog: InitModules | undefined): [string, string] {
   if (doc === undefined) return ["—", "—"];
   if (kind === "profile") {
     const mirror = doc.mirror as { scheme?: string; host_port?: string; directory?: string } | undefined;
     const parts = doc.partitioning as { type?: string } | undefined;
-    return [mirror === undefined ? "—" : `${mirror.scheme ?? ""}://${mirror.host_port ?? ""}${mirror.directory ?? ""}`, parts?.type ?? "—"];
+    const partType = parts?.type;
+    const partLabel = partType === undefined ? "—" : (PARTITION_LABELS[partType] ?? partType);
+    return [mirror === undefined ? "—" : `${mirror.scheme ?? ""}://${mirror.host_port ?? ""}${mirror.directory ?? ""}`, partLabel];
   }
   const modules = (doc.modules ?? {}) as Record<string, { enabled?: boolean }>;
   if (catalog !== undefined) {
@@ -145,12 +153,13 @@ export function ConfigListPage(spec: ListSpec) {
   const { canOperate } = useRole();
   const { perform, busy } = useAction();
   const navigate = useNavigate();
+  const client = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState<Row | null>(null);
   const [cloning, setCloning] = useState<Row | null>(null);
   const [cloneName, setCloneName] = useState("");
-  const [archiving, setArchiving] = useState<Row | null>(null);
+  const [deleting, setDeleting] = useState<Row | null>(null);
   const initModules = useQuery({
     queryKey: ["init-modules"],
     queryFn: () => api<InitModules>("/init-modules"),
@@ -179,7 +188,6 @@ export function ConfigListPage(spec: ListSpec) {
           { id: "summary", header: "镜像源", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
           { id: "detail", header: "分区方案", cell: (row) => row.detail, width: "108px" },
           { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
-          { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true, width: "80px" },
           { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
           { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },
         ]
@@ -187,7 +195,6 @@ export function ConfigListPage(spec: ListSpec) {
           { id: "name", header: "名称", cell: (row) => <span className="config-name" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
           { id: "summary", header: "模块", cell: (row) => <span className="tabular">{row.summary}</span> },
           { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
-          { id: "head", header: "头版本", cell: (row) => `v${String(row.head_version)}`, sortValue: (row) => row.head_version, data: true, width: "80px" },
           { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
           { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },
         ];
@@ -235,7 +242,7 @@ export function ConfigListPage(spec: ListSpec) {
               { kind: "item", value: "clone", label: "克隆", disabled: !canOperate || row.doc === undefined },
               { kind: "item", value: "export", label: "导出", disabled: row.doc === undefined },
               { kind: "divider", value: "d1" },
-              { kind: "item", value: "archive", label: "归档", danger: true, disabled: !canOperate || row.refs > 0 },
+              { kind: "item", value: "delete", label: "删除", danger: true, disabled: !canOperate || row.refs > 0 },
             ]}
             onRowMenu={(row, value) => {
               if (value === "edit") void navigate(`${spec.route}/${String(row.id)}`);
@@ -243,7 +250,7 @@ export function ConfigListPage(spec: ListSpec) {
                 setCloning(row);
                 setCloneName(`${row.name}-copy`);
               } else if (value === "export" && row.doc !== undefined) setExporting(row);
-              else if (value === "archive" && canOperate && row.refs === 0) setArchiving(row);
+              else if (value === "delete" && canOperate && row.refs === 0) setDeleting(row);
             }}
             onRowActivate={(row) => {
               void navigate(`${spec.route}/${String(row.id)}`);
@@ -335,32 +342,36 @@ export function ConfigListPage(spec: ListSpec) {
         </Field>
       </Dialog>
       <AlertDialog
-        open={archiving !== null}
+        open={deleting !== null}
         onOpenChange={(open) => {
-          if (!open) setArchiving(null);
+          if (!open) setDeleting(null);
         }}
-        title={`归档${spec.title}`}
-        description="归档后将从列表与下拉选项隐藏；历史版本与既有装机记录保持可查。"
-        confirmLabel="归档"
+        title={`删除${spec.title}`}
+        description="删除后将彻底清除该配置及其历史版本，无法恢复。"
+        confirmLabel="删除"
         busy={busy}
         onConfirm={() => {
-          if (archiving === null || !canOperate) return;
+          if (deleting === null || !canOperate) return;
+          const targetId = deleting.id;
           void perform({
-            success: "已归档",
-            failure: "归档失败",
+            success: "已删除",
+            failure: "删除失败",
             invalidate: [["configs", spec.kind], ["history"]],
-            run: () => archiveConfig(spec.kind, archiving.id),
+            run: async () => {
+              const res = await deleteConfig(spec.kind, targetId);
+              client.setQueryData<ConfigObject[]>(["configs", spec.kind], (prev) => prev?.filter((item) => item.id !== targetId));
+              client.removeQueries({ queryKey: ["configs", spec.kind, targetId] });
+              return res;
+            },
           }).then((result) => {
-            if (result !== undefined) setArchiving(null);
+            if (result !== undefined) setDeleting(null);
           });
         }}
       >
-        {archiving !== null && (
+        {deleting !== null && (
           <dl className="kv">
             <dt>名称</dt>
-            <dd>{archiving.name}</dd>
-            <dt>头版本</dt>
-            <dd className="tabular">v{archiving.head_version}</dd>
+            <dd>{deleting.name}</dd>
           </dl>
         )}
       </AlertDialog>

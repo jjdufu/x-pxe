@@ -70,7 +70,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   });
 
-  await test.step("2. 上传 iPXE 夹具 → 激活（跳过金丝雀并填写理由）", async () => {
+  await test.step("2. 上传 iPXE 夹具 → 直接确认激活", async () => {
     await page.getByRole("link", { name: "资产配置" }).click();
     const uploads: [string, string][] = [
       ["BIOS 引导固件", "undionly.kpxe"],
@@ -78,10 +78,11 @@ test("WebUI 联调 8 步", async ({ page }) => {
       ["UEFI 精简固件", "snponly.efi"],
     ];
     for (const [title, file] of uploads) {
-      const card = page.locator(".ui-card", { hasText: title });
-      await card.getByRole("button", { name: "获取" }).click();
-      await page.getByRole("menuitem", { name: "上传文件" }).click();
-      const dialog = page.getByRole("dialog", { name: "上传资产" });
+      await page.getByRole("button", { name: "获取资产" }).click();
+      const dialog = page.getByRole("dialog", { name: "获取资产" });
+      await dialog.getByRole("combobox", { name: "资产类型" }).click();
+      await page.getByRole("option", { name: title }).click();
+      await dialog.getByText("上传文件", { exact: true }).click();
       await dialog.locator("input[type=file]").setInputFiles(`${FIXTURES}${file}`);
       await dialog.getByRole("button", { name: "上传", exact: true }).click();
       await expect(dialog).toBeHidden();
@@ -90,15 +91,13 @@ test("WebUI 联调 8 步", async ({ page }) => {
     for (const kind of ["BIOS 引导固件", "UEFI 通用固件", "UEFI 精简固件", "Debian 网络引导"]) {
       await rowAction(page, kind, "激活");
       const confirm = page.getByRole("alertdialog", { name: "激活资产" });
-      await expect(confirm.getByRole("button", { name: "激活" })).toBeDisabled();
-      await confirm.getByRole("textbox", { name: "跳过金丝雀的理由" }).fill("联调：离线夹具");
       await confirm.getByRole("button", { name: "激活" }).click();
       await expect(confirm).toBeHidden();
       await expect(row(page, kind).first()).toContainText("已激活");
     }
   });
 
-  await test.step("3. 由 debian-13-trixie 新建装机配置 → 改 NTP → 预览实时变化 → 差异可见 → 保存", async () => {
+  await test.step("3. 由 debian-13-trixie 新建装机配置 → 改 NTP → 预览含钩子脚本 → 直接保存", async () => {
     await page.getByRole("link", { name: "装机配置" }).click();
     await page.getByRole("button", { name: "新建装机配置" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建装机配置" });
@@ -110,35 +109,33 @@ test("WebUI 联调 8 步", async ({ page }) => {
     const previewDrawer = page.getByTestId("profile-preview-drawer");
     await previewBtn.click();
     await expect(previewDrawer.getByTestId("preview-pane")).toContainText("d-i ");
+    await expect(previewDrawer.getByRole("tab", { name: "partman-early.sh" })).toBeVisible();
+    await expect(previewDrawer.getByRole("tab", { name: "late.sh" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
     const profileNav = page.getByTestId("profile-stage-nav");
     await profileNav.getByRole("button", { name: /镜像源与软件包/u }).click();
+    await page.locator('[data-path="/mirror"]').getByText("镜像", { exact: true }).click();
     const host = page.locator('[data-path="/mirror/host_port"] input');
     await host.fill(info.mirror);
     await page.locator('[data-path="/mirror/directory"] input').fill("/debian");
-    await profileNav.getByRole("button", { name: /基础与网络/u }).click();
+    await profileNav.getByRole("button", { name: /基础设置/u }).click();
     const ntp = page.locator('[data-path="/ntp"] input');
     await ntp.fill("10.9.8.7");
+    await ntp.press("Enter");
     await previewBtn.click();
     await expect(previewDrawer.getByTestId("preview-pane")).toContainText("clock-setup/ntp-server string 10.9.8.7");
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
+    await page.locator('[data-path="/ntp"]').getByRole("button", { name: "移除 10.9.8.7" }).click();
     await ntp.fill("10.9.8.8");
+    await ntp.press("Enter");
     await previewBtn.click();
     await expect(previewDrawer.getByTestId("preview-pane")).toContainText("clock-setup/ntp-server string 10.9.8.8");
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
-    await page.getByRole("button", { name: "差异" }).click();
-    const diff = page.getByRole("dialog", { name: "与头版本的差异" });
-    await expect(diff.getByTestId("diff-content")).toContainText("/ntp");
-    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "保存配置", exact: true }).click();
-    const save = page.getByRole("dialog", { name: "保存配置 ·" });
-    await save.getByRole("textbox", { name: "变更说明" }).fill("联调：NTP 与镜像源");
-    await save.getByRole("button", { name: "保存" }).click();
-    await expect(save).toBeHidden();
-    await expect(page.getByText("头版本 v2")).toBeVisible();
+    await expect(page.getByText("未保存")).toBeHidden();
   });
 
   await test.step("4. 由 common-ops 新建计划 → 追加安全加固包 → 包数增加 → 保存", async () => {
@@ -167,11 +164,7 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await page.keyboard.press("Escape");
     await expect(previewDrawer).toBeHidden();
     await page.getByRole("button", { name: "保存优化", exact: true }).click();
-    const save = page.getByRole("dialog", { name: "保存优化 ·" });
-    await save.getByRole("textbox", { name: "变更说明" }).fill("联调：追加安全加固包");
-    await save.getByRole("button", { name: "保存" }).click();
-    await expect(save).toBeHidden();
-    await expect(page.getByText("头版本 v2")).toBeVisible();
+    await expect(page.getByText("未保存")).toBeHidden();
   });
 
   await test.step("5. 引导网络选“复用现有 DHCP”→ 片段 Tabs 出现", async () => {
@@ -181,13 +174,10 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await expect(page.getByRole("tablist", { name: "DHCP 片段" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "kea" })).toBeVisible();
     await page.getByRole("button", { name: "保存网络设置", exact: true }).first().click();
-    const save = page.getByRole("dialog", { name: "保存网络设置" });
-    await save.getByRole("textbox", { name: "变更说明" }).fill("联调：复用现有 DHCP");
-    await save.getByRole("button", { name: "保存" }).click();
-    await expect(save).toBeHidden();
+    await expect(page.getByText("未保存")).toBeHidden();
   });
 
-  await test.step("6. 新建节点 → 武装 → 徽章已武装、倒计时开始", async () => {
+  await test.step("6. 新建节点（默认立即允许装机）→ 徽章待装机、倒计时开始", async () => {
     await page.getByRole("link", { name: "节点配置" }).click();
     await page.getByRole("button", { name: "新建节点" }).first().click();
     const dialog = page.getByRole("dialog", { name: "新建节点" });
@@ -197,13 +187,9 @@ test("WebUI 联调 8 步", async ({ page }) => {
     await page.getByRole("option", { name: "web-lvm" }).click();
     await dialog.getByRole("combobox", { name: "系统优化" }).click();
     await page.getByRole("option", { name: "web-init" }).click();
-    await dialog.getByRole("button", { name: "登记节点" }).click();
+    await dialog.getByRole("button", { name: "登记", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await rowAction(page, HOST, "武装");
-    const confirm = page.getByRole("alertdialog", { name: "确认武装" });
-    await confirm.getByRole("button", { name: "武装" }).click();
-    await expect(confirm).toBeHidden();
-    await expect(row(page, HOST)).toContainText("已武装");
+    await expect(row(page, HOST)).toContainText("待装机");
     const countdown = row(page, HOST).getByTestId("countdown");
     const first = await countdown.textContent();
     await expect.poll(async () => countdown.textContent(), { timeout: 5000 }).not.toBe(first);

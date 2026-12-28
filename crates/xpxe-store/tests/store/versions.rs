@@ -90,6 +90,41 @@ fn rollback_appends_and_keeps_history() -> TestResult {
     Ok(())
 }
 
+/// 彻底删除会移除对象与历史版本，并允许同名重建。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn delete_removes_versions_and_allows_recreate() -> TestResult {
+    let dir = TempDataDir::new()?;
+    let store = open(dir.path())?;
+    let configs = store.configs();
+    let created = configs.create("bmc-del", &picky("a", 1), &by("初版", 0))?;
+    let _second = configs.save(created.object_id, &picky("a", 2), 1, &by("改值", 1))?;
+    store.secrets().put(created.object_id, "s3cr3t")?;
+    let deleted = configs.delete(xpxe_domain::ConfigKind::Bmc, created.object_id)?;
+    ensure_eq(&deleted.name.as_str(), &"bmc-del", "返回被删对象")?;
+    ensure(
+        matches!(
+            configs.head::<Picky>(created.object_id),
+            Err(StoreError::NotFound(_))
+        ),
+        "删除后读取返回 NotFound",
+    )?;
+    ensure(
+        configs.versions(created.object_id)?.is_empty(),
+        "历史版本同步删除",
+    )?;
+    ensure(
+        store.secrets().get(created.object_id)?.is_none(),
+        "关联密文同步删除",
+    )?;
+    let recreated = configs.create("bmc-del", &picky("b", 9), &by("重建", 2))?;
+    ensure_eq(&recreated.version, &1, "同名可重建")?;
+    Ok(())
+}
+
 /// 校验失败的文档不写入任何东西（包括对象行）。
 ///
 /// # Errors

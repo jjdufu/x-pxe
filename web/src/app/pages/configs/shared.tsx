@@ -1,11 +1,8 @@
-// 配置编辑器共用：草稿（只在首次加载/切换对象/载入新版本时初始化）、300 ms 去抖预览、字段错误、保存栏（差异 + 必填说明 + 409 处理）。
+// 配置编辑器共用：草稿（只在首次加载/切换对象/重新加载时初始化）、300 ms 去抖预览、字段错误、一键保存栏（409 冲突提示）。
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
-import { DiffView } from "../../../components/ui/code";
-import { Dialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
-import { Field, Textarea } from "../../../components/ui/field";
 import { notify } from "../../../components/ui/toast";
 import { api, ApiError } from "../../../lib/api";
 import type { ConfigHead, FieldIssue, PreviewResult } from "../../../lib/types";
@@ -14,7 +11,7 @@ import { docsEqual } from "./singleton";
 
 export type Doc = Record<string, unknown>;
 
-/** 草稿状态：基准版本 + 基准快照 + 草稿；后台出现新头版本时只提示，不覆盖。 */
+/** 草稿状态：基准快照 + 乐观锁序号 + 草稿；后台有更新时只提示，不覆盖。 */
 export function useDraft(head: ConfigHead<Doc> | undefined) {
   const [state, setState] = useState<{ objectId: number; base: number; baseline: Doc; doc: Doc } | null>(null);
   if (head !== undefined && (state === null || state.objectId !== head.version.object_id)) {
@@ -139,41 +136,15 @@ export function StaleBanner({ show, onReload }: { show: boolean; onReload: () =>
   return (
     <Alert
       tone="info"
-      title="服务器上有新版本"
+      title="配置已更新"
       action={
         <Button size="sm" variant="outline" onClick={onReload}>
-          载入新版本
+          重新加载
         </Button>
       }
     >
-      其他人保存了新版本；当前草稿未被覆盖。
+      其他会话保存了新内容，当前未保存的修改仍保留。
     </Alert>
-  );
-}
-
-/** 差异内容：字段差异 + 渲染差异。 */
-export function DiffContent({ preview }: { preview: PreviewResult | null }) {
-  const changes = preview?.changes ?? [];
-  const rendered = preview?.rendered_diff ?? [];
-  if (changes.length === 0 && rendered.length === 0) return <p className="muted-text">与头版本没有差异</p>;
-  return (
-    <div className="page-stack" data-testid="diff-content">
-      {changes.length > 0 && (
-        <DiffView
-          label="字段差异"
-          lines={changes.flatMap((change) => [
-            { kind: "del" as const, text: `${change.path}: ${change.before}` },
-            { kind: "add" as const, text: `${change.path}: ${change.after}` },
-          ])}
-        />
-      )}
-      {rendered.map((item) => (
-        <div key={item.name} className="page-stack">
-          <strong className="mono">{item.name}</strong>
-          <DiffView label={`${item.name} 渲染差异`} lines={item.lines.filter((line) => line.kind !== "same")} />
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -194,21 +165,17 @@ export interface SaveBarProps {
   kind: string;
   objectId: number;
   draft: ReturnType<typeof useDraft>;
-  /** 带基准的预览结果（差异来源）。 */
-  diffPreview: PreviewResult | null;
   valid: boolean;
   meta?: React.ReactNode;
   actions?: React.ReactNode;
+  footer?: React.ReactNode;
 }
 
-/** 顶部保存栏：头版本、未保存徽章、差异对话框、保存对话框（必填说明）、409 冲突处理。 */
-export function SaveBar({ kind, objectId, draft, diffPreview, valid, meta, actions }: SaveBarProps) {
+/** 顶部一体化吸顶栏：上行名称/状态/操作，下行可选阶段导航（实底防滚动穿模）。 */
+export function SaveBar({ kind, objectId, draft, valid, meta, actions, footer }: SaveBarProps) {
   const label = kind === "profile" ? "保存配置" : "保存优化";
   const name = typeof draft.doc?.name === "string" ? draft.doc.name : String(objectId);
   const { canOperate } = useRole();
-  const [diffOpen, setDiffOpen] = useState(false);
-  const [saveOpen, setSaveOpen] = useState(false);
-  const [comment, setComment] = useState("");
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
@@ -218,19 +185,16 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid, meta, actio
     try {
       const reply = await api<{ version: number }>(`/configs/${kind}/${String(objectId)}`, {
         method: "PUT",
-        body: { expected_head: draft.base, document: draft.doc, comment },
+        body: { expected_head: draft.base, document: draft.doc },
       });
-      notify(`已保存为 v${String(reply.version)}`, "success");
+      notify("已保存", "success");
       draft.saved(reply.version);
-      setSaveOpen(false);
-      setComment("");
       setConflict(false);
       void client.invalidateQueries({ queryKey: ["configs", kind] });
       void client.invalidateQueries({ queryKey: ["history"] });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setConflict(true);
-        setSaveOpen(false);
         void client.invalidateQueries({ queryKey: ["configs", kind, objectId] });
       }
       notify("保存失败", "danger", errorText(error));
@@ -243,7 +207,7 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid, meta, actio
       {conflict && (
         <Alert
           tone="warn"
-          title="版本冲突"
+          title="配置已被更新"
           action={
             <Button
               size="sm"
@@ -251,82 +215,37 @@ export function SaveBar({ kind, objectId, draft, diffPreview, valid, meta, actio
               onClick={() => {
                 draft.rebase();
                 setConflict(false);
-                setDiffOpen(true);
               }}
             >
-              基于最新版本重做
+              继续保存
             </Button>
           }
         >
-          他人已保存了新版本。查看对方修改的差异后，可基于最新版本重新保存当前草稿。
+          其他会话已保存最新内容，可重新加载或以当前草稿继续保存。
         </Alert>
       )}
-      <div className="save-bar" ref={measureActions}>
-        <div className="document-status">
-          <strong title={name}>{name}</strong>
-          <span className="muted-text tabular">头版本 v{draft.base}</span>
-          {draft.dirty && <Badge tone="warn">未保存</Badge>}
-          {meta}
-        </div>
-        <div className="document-actions">
-          {actions}
-          <Button
-            variant="outline"
-            onClick={() => {
-              setDiffOpen(true);
-            }}
-          >
-            差异
-          </Button>
-          <Button
-            variant="primary"
-            disabled={!canOperate || !draft.dirty || !valid}
-            onClick={() => {
-              setSaveOpen(true);
-            }}
-          >
-            {label}
-          </Button>
-        </div>
-      </div>
-      <Dialog open={diffOpen} onOpenChange={setDiffOpen} title="与头版本的差异" size="lg">
-        <DiffContent preview={diffPreview} />
-      </Dialog>
-      <Dialog
-        open={saveOpen}
-        onOpenChange={setSaveOpen}
-        title={`${label} · ${name}`}
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSaveOpen(false);
-              }}
-            >
-              取消
-            </Button>
+      <div className="editor-header" ref={measureActions}>
+        <div className="save-bar">
+          <div className="document-status">
+            <strong title={name}>{name}</strong>
+            {draft.dirty && <Badge tone="warn">未保存</Badge>}
+            {meta}
+          </div>
+          <div className="document-actions">
+            {actions}
             <Button
               variant="primary"
-              disabled={busy || comment.trim() === ""}
+              disabled={!canOperate || !draft.dirty || !valid || busy}
               onClick={() => {
                 void save();
               }}
             >
-              保存
+              {label}
             </Button>
-          </>
-        }
-      >
-        <Field label="变更说明" required>
-          <Textarea
-            value={comment}
-            onChange={(event) => {
-              setComment(event.target.value);
-            }}
-          />
-        </Field>
-      </Dialog>
+          </div>
+        </div>
+        {footer !== undefined && <div className="editor-header-nav">{footer}</div>}
+      </div>
     </>
   );
 }

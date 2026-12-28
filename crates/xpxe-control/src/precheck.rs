@@ -216,7 +216,7 @@ async fn alignment(app: &App, netboot: &AssetRecord, profile: &Profile, issues: 
                 issues.push(FieldIssue::new(
                     path,
                     "ALIGNMENT_UNAVAILABLE",
-                    &error.to_string(),
+                    &format!("镜像源校验失败（{url}）：{error}"),
                 ));
                 return;
             }
@@ -224,7 +224,7 @@ async fn alignment(app: &App, netboot: &AssetRecord, profile: &Profile, issues: 
                 issues.push(FieldIssue::new(
                     path,
                     "ALIGNMENT_UNAVAILABLE",
-                    "镜像对齐检查超时",
+                    &format!("镜像源校验超时（{url}）"),
                 ));
                 return;
             }
@@ -274,14 +274,14 @@ fn channel_mode(app: &App, doc: &NodeDoc, issues: &mut Issues) -> Outcome<()> {
                 issues.push(FieldIssue::new(
                     "/bootnet",
                     "BOOTNET_CONFLICT",
-                    "bootnet 检测到现网 DHCP 冲突",
+                    "引导网络检测到 DHCP 冲突",
                 ));
             }
             Some(record) if record.is_healthy(app.now(), HEARTBEAT_MAX_AGE) => {}
             Some(_) | None => issues.push(FieldIssue::new(
                 "/bootnet",
                 "BOOTNET_UNHEALTHY",
-                "bootnet 不健康或无心跳",
+                "引导网络服务异常或未就绪",
             )),
         }
     }
@@ -443,11 +443,14 @@ pub(crate) async fn run(app: &Arc<App>, node_id: i64) -> Outcome<Checked> {
             media,
             agent_sha256,
         }),
-        _ => Err(Failure::new(
-            http::StatusCode::UNPROCESSABLE_ENTITY,
-            "ARM_PRECHECK_FAILED",
-            "arm 前置检查未通过",
-        )
-        .with_fields(issues)),
+        _ => {
+            tracing::warn!(node_id, issues = ?issues, "装机前置检查未通过");
+            Err(Failure::new(
+                http::StatusCode::UNPROCESSABLE_ENTITY,
+                "ARM_PRECHECK_FAILED",
+                "装机前置检查未通过",
+            )
+            .with_fields(issues))
+        }
     }
 }

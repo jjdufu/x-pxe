@@ -78,15 +78,15 @@ export function ExportConfigDialog({
           文件名：<span className="mono">{filename}</span>
         </div>
         <Switch
-          label="移除密码哈希"
+          label="移除密码"
           checked={stripHashes}
           onChange={setStripHashes}
         />
         {stripHashes && (
           <Alert tone="info" title="脱敏导出">
             {kind === "profile"
-              ? "已禁用 root 密码哈希并移除主用户哈希；导入后需重新设置密码。"
-              : "已将受管用户密码改为锁定状态；SSH 公钥保留。"}
+              ? "导出不含登录密码，导入后需重新设置。"
+              : "已移除附加用户密码；SSH 公钥保留。"}
           </Alert>
         )}
       </div>
@@ -269,7 +269,7 @@ export function ImportConfigDialog({
         {passwordTarget !== null && (
           <Field
             label={passwordTarget === "primary" ? "主用户初始密码" : "root 初始密码"}
-            hint="导入配置缺少密码哈希；填写后在本地生成 $6$ 哈希"
+            hint="导入配置不含登录密码，填写后生效"
           >
             <Input
               type="password"

@@ -2,7 +2,7 @@
 import { Link, useNavigate } from "react-router";
 import { Alert, Badge, Timeline, Tracker, type TrackerDay } from "../../components/ui/feedback";
 import { Card, CardLabel } from "../../components/ui/layout";
-import { fmtTime, shortSha, stateLabel } from "../../lib/format";
+import { fmtTime, stateLabel } from "../../lib/format";
 import type { AssetsView, BootnetStatus, Overview } from "../../lib/types";
 import { AsyncView } from "../AsyncView";
 import { useAssets, useBootnetStatus, useOverview } from "../data";
@@ -45,7 +45,7 @@ function BootnetCard({ status }: { status: BootnetStatus | null | undefined }) {
       <div className="page-stack">
         <CardLabel>引导网络</CardLabel>
         {conflicts.length > 0 && (
-          <Alert tone="danger" title="现网存在冲突的 DHCP 服务器">
+          <Alert tone="danger" title="发现冲突的 DHCP 服务">
             {conflicts.join("、")}，<Link to="/boot-network" className="ui-link">前往引导网络页处理</Link>
           </Alert>
         )}
@@ -58,9 +58,7 @@ function BootnetCard({ status }: { status: BootnetStatus | null | undefined }) {
           </dd>
           <dt>模式</dt>
           <dd>{bootnetModeLabel(beat?.mode)}</dd>
-          <dt>指令版本</dt>
-          <dd className="tabular">{status?.rev ?? "—"}</dd>
-          <dt>最近心跳</dt>
+          <dt>最近通信</dt>
           <dd className="tabular">{fmtTime(status?.heartbeat?.received_at)}</dd>
         </dl>
       </div>
@@ -81,7 +79,7 @@ function AssetsCard({ view }: { view: AssetsView | null | undefined }) {
               <span>{label}</span>
               <span className="row-gap">
                 {record?.kernel_abi !== undefined && record.kernel_abi !== null && <span className="mono muted-text">{record.kernel_abi}</span>}
-                {active === undefined ? <Badge tone="outline">未激活</Badge> : <Badge tone="success">激活 {shortSha(active.sha256)}</Badge>}
+                {active === undefined ? <Badge tone="outline">未激活</Badge> : <Badge tone="success">已激活</Badge>}
               </span>
             </li>
           );
@@ -183,7 +181,7 @@ function OverviewBody({ data }: { data: Overview }) {
 export function OverviewPage() {
   const query = useOverview();
   return (
-    <AsyncView query={query} isEmpty={(data) => data === null} empty={{ title: "暂无概况", description: "控制面尚未返回运行概况。" }}>
+    <AsyncView query={query} isEmpty={(data) => data === null} empty={{ title: "暂无概况", description: "暂无运行数据。" }}>
       {(data) => (data === null ? null : <OverviewBody data={data} />)}
     </AsyncView>
   );

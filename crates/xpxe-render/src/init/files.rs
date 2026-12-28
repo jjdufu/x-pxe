@@ -171,6 +171,14 @@ fn sysctl_rest(out: &mut Lines, params: &SysctlParams) {
         "fs.inotify.max_user_watches",
         params.watch.inotify_max_user_watches,
     );
+    if let Some(instances) = params.watch.inotify_max_user_instances {
+        kv(out, "fs.inotify.max_user_instances", instances);
+    }
+    sysctl_security(out, params);
+}
+
+/// sysctl 安全段落。
+fn sysctl_security(out: &mut Lines, params: &SysctlParams) {
     let sec = &params.security;
     text(out, "\n# ------ 安全（与 Calico/K8s 兼容）------\n");
     for (name, value) in [
@@ -190,7 +198,11 @@ fn sysctl_rest(out: &mut Lines, params: &SysctlParams) {
 
 /// sshd drop-in 的各行（顺序与 legacy 一致）。
 pub(crate) fn sshd_lines(sshd: &Sshd) -> Vec<String> {
-    let mut lines = vec![
+    let mut lines = Vec::new();
+    if sshd.address_family != xpxe_domain::init::AddressFamily::Any {
+        lines.push(format!("AddressFamily {}", sshd.address_family.as_str()));
+    }
+    lines.extend([
         format!("PermitRootLogin {}", sshd.permit_root_login.as_str()),
         format!("X11Forwarding {}", yes_no(sshd.x11_forwarding.is_on())),
         format!("X11UseLocalhost {}", yes_no(sshd.x11_use_localhost.is_on())),
@@ -214,7 +226,13 @@ pub(crate) fn sshd_lines(sshd: &Sshd) -> Vec<String> {
             "PasswordAuthentication {}",
             yes_no(sshd.password_authentication.is_on())
         ),
-    ];
+    ]);
+    if let Some(kbd) = sshd.kbd_interactive_authentication {
+        lines.push(format!(
+            "KbdInteractiveAuthentication {}",
+            yes_no(kbd.is_on())
+        ));
+    }
     if let Some(banner) = &sshd.banner {
         lines.push(format!("Banner {banner}"));
     }

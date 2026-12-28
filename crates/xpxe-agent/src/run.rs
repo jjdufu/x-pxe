@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use xpxe_domain::init::{PlanEntry, PlanFile};
 
-use crate::exec::{ModuleOutcome, run_script};
+use crate::exec::{LogSink, ModuleOutcome, run_script_streaming};
 use crate::host::Host;
 use crate::plan::{AgentError, load_plan};
 use crate::report::{AgentEvent, Reporter, RetryPolicy, deliver};
@@ -80,6 +80,8 @@ struct Session<'run, H, R> {
     policy: RetryPolicy,
     /// 日志。
     log: File,
+    /// 待上报 agent 自身日志缓冲。
+    log_buf: String,
     /// 上一个进度事件未送达：后续进度事件只尝试一次，避免网络中断时逐个模块拖延。
     offline: bool,
 }
@@ -101,10 +103,21 @@ enum Step {
 }
 
 impl<H: Host, R: Reporter> Session<'_, H, R> {
-    /// 写一行 agent 自身日志（同时回显到标准输出供 journal 采集）。
+    /// 写一行 agent 自身日志（同时回显到标准输出供 journal 采集，并缓冲供实时上报）。
     fn note(&mut self, line: &str) {
-        let _log = writeln!(self.log, "[xpxe-agent] {line}");
-        let _echo = writeln!(std::io::stdout(), "[xpxe-agent] {line}");
+        let formatted = format!("[xpxe-agent] {line}\n");
+        let _log = self.log.write_all(formatted.as_bytes());
+        let _echo = std::io::stdout().write_all(formatted.as_bytes());
+        self.log_buf.push_str(&formatted);
+    }
+
+    /// 尽力推送待上报日志（失败不影响本地日志与执行流程）。
+    fn flush_logs(&mut self) {
+        if self.log_buf.is_empty() {
+            return;
+        }
+        let _sent = self.reporter.send_log(&self.log_buf);
+        self.log_buf.clear();
     }
 
     /// 投递事件；进度事件失败只记日志。
@@ -177,14 +190,32 @@ impl<H: Host, R: Reporter> Session<'_, H, R> {
             "==> {} 开始（{}，超时 {}s）",
             entry.id, entry.title, entry.timeout_s
         ));
+        self.flush_logs();
         let timeout = Duration::from_secs(entry.timeout_s);
-        let outcome = run_script(
-            &self.config.shell,
-            &script,
-            timeout,
-            &entry.id,
-            &mut self.log,
-        )?;
+        let reporter = &mut *self.reporter;
+        let mut on_chunk = |chunk: &str| {
+            let _sent = reporter.send_log(chunk);
+        };
+        let mut sink = LogSink {
+            prefix: &entry.id,
+            log: &mut self.log,
+            on_chunk: &mut on_chunk,
+        };
+        let outcome = run_script_streaming(&self.config.shell, &script, timeout, &mut sink)?;
+        self.record_module_outcome(entry, &marker, outcome)
+    }
+
+    /// 记录模块结果、回报 `module.finished` 并写续跑标记。
+    ///
+    /// # Errors
+    ///
+    /// 写入续跑标记失败时返回错误。
+    fn record_module_outcome(
+        &mut self,
+        entry: &PlanEntry,
+        marker: &Path,
+        outcome: ModuleOutcome,
+    ) -> Result<Step, AgentError> {
         let status = if outcome.success() { "ok" } else { "failed" };
         self.note(&format!(
             "<== {} 结束：{status} exit={:?} timed_out={} {}s",
@@ -202,7 +233,7 @@ impl<H: Host, R: Reporter> Session<'_, H, R> {
         let _finished = self.emit("module.finished", Some(&entry.id), payload);
         if outcome.success() {
             fs::create_dir_all(self.config.state_dir.join("done"))?;
-            let _marker = File::create(&marker)?;
+            let _marker = File::create(marker)?;
             return Ok(Step::Done);
         }
         if entry.continue_on_error {
@@ -257,6 +288,7 @@ impl<H: Host, R: Reporter> Session<'_, H, R> {
         }
         self.disable();
         self.note(&format!("初始化失败于 {module}；计划与日志保留"));
+        self.flush_logs();
         RunOutcome::Failed { module }
     }
 
@@ -275,6 +307,7 @@ impl<H: Host, R: Reporter> Session<'_, H, R> {
             remove_quietly(&path);
         }
         self.note("初始化完成");
+        self.flush_logs();
         if !self.plan.finalize.reboot {
             return RunOutcome::Finished { rebooted: false };
         }
@@ -334,6 +367,7 @@ pub fn run<H: Host, R: Reporter>(
         reporter,
         policy,
         log,
+        log_buf: String::new(),
         offline: false,
     };
     session.note(&format!(

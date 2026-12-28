@@ -1,15 +1,18 @@
-// 节点页对话框：新建节点、从观测导入、BMC 登记/编辑、危险操作确认（arm / disarm / 重新装机 / Redfish 部署 / 删除 / 批量）。
+// 节点页对话框：新建节点、从观测导入、BMC 登记/编辑、危险操作确认（开始装机 / 取消装机 / 重装系统 / Redfish 部署 / 删除 / 批量）。
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Button } from "../../../components/ui/button";
+import { Switch } from "../../../components/ui/controls";
 import { AlertDialog, Dialog } from "../../../components/ui/dialog";
 import { Alert } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
 import { Select } from "../../../components/ui/select";
 import { Segmented } from "../../../components/ui/tabs";
+import { notify } from "../../../components/ui/toast";
 import { api } from "../../../lib/api";
 import type { BmcItem, ConfigObject, NodeRow, NodeSpec, Observation } from "../../../lib/types";
-import { createBmc, deleteNode, updateBmc, useAction, useBmcs, useConfigs, useObservations, useRole } from "../../data";
+import { createBmc, deleteNode, errorText, updateBmc, useAction, useBmcs, useConfigs, useObservations, useRole } from "../../data";
 
 export const BMC_PROFILES = [
   { value: "", label: "自动识别" },
@@ -186,7 +189,7 @@ export function BmcFormDialog({
           </Field>
         </div>
         <div className="field-grid">
-          <Select label="厂商画像" options={BMC_PROFILES} value={profile} onChange={setProfile} error={errors["/profile"]} />
+          <Select label="厂商型号" options={BMC_PROFILES} value={profile} onChange={setProfile} error={errors["/profile"]} />
           <Field label="系统 ID" error={errors["/system_id"]}>
             <Input
               className="mono"
@@ -466,31 +469,50 @@ export function fieldErrors(error: unknown): Record<string, string> {
 
 export function NewNodeDialog({ open, onOpenChange, initialMac = "" }: { open: boolean; onOpenChange: (open: boolean) => void; initialMac?: string }) {
   const [draft, setDraft] = useState<SpecDraft>(() => emptyDraft(initialMac));
+  const [armNow, setArmNow] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const { perform, busy } = useAction();
+  const [busy, setBusy] = useState(false);
+  const client = useQueryClient();
   const [seenMac, setSeenMac] = useState(initialMac);
   if (seenMac !== initialMac) {
     setSeenMac(initialMac);
     setDraft(emptyDraft(initialMac));
   }
   const submit = async () => {
-    let failure: unknown = null;
-    const created = await perform({
-      success: "节点已登记",
-      failure: "登记失败",
-      invalidate: [["nodes"]],
-      run: () =>
-        api<NodeRow>("/nodes", { method: "POST", body: { spec: specOf(draft), profile_id: Number(draft.profileId), init_plan_id: Number(draft.planId) } }).catch((error: unknown) => {
-          failure = error;
-          throw error;
-        }),
-    });
-    if (created === undefined) {
-      setErrors(fieldErrors(failure));
+    setBusy(true);
+    setErrors({});
+    let created: NodeRow;
+    try {
+      created = await api<NodeRow>("/nodes", {
+        method: "POST",
+        body: { spec: specOf(draft), profile_id: Number(draft.profileId), init_plan_id: Number(draft.planId) },
+      });
+    } catch (error) {
+      setErrors(fieldErrors(error));
+      notify("登记失败", "danger", errorText(error));
+      setBusy(false);
       return;
     }
+
+    if (armNow) {
+      try {
+        await api(`/nodes/${String(created.id)}/arm`, { method: "POST", body: {} });
+        notify("已登记，等待引导", "success");
+      } catch (error) {
+        notify("节点已登记，开启装机失败", "warn", errorText(error));
+      }
+    } else {
+      notify("节点已登记", "success");
+    }
+
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["nodes"] }),
+      client.invalidateQueries({ queryKey: ["overview"] }),
+    ]);
     setDraft(emptyDraft());
+    setArmNow(true);
     setErrors({});
+    setBusy(false);
     onOpenChange(false);
   };
   return (
@@ -499,7 +521,6 @@ export function NewNodeDialog({ open, onOpenChange, initialMac = "" }: { open: b
       onOpenChange={onOpenChange}
       size="md"
       title="新建节点"
-      description="登记一台目标机：主机名与 MAC 登记后不可修改。"
       footer={
         <>
           <Button
@@ -517,12 +538,17 @@ export function NewNodeDialog({ open, onOpenChange, initialMac = "" }: { open: b
               void submit();
             }}
           >
-            登记节点
+            登记
           </Button>
         </>
       }
     >
-      <SpecFields draft={draft} onChange={setDraft} errors={errors} />
+      <div className="page-stack">
+        <SpecFields draft={draft} onChange={setDraft} errors={errors} />
+        <div className="card-footer-sep">
+          <Switch label="登记后立即允许装机" checked={armNow} onChange={setArmNow} />
+        </div>
+      </div>
     </Dialog>
   );
 }
@@ -561,13 +587,23 @@ export function ImportDialog({ open, onOpenChange, known, onPick }: { open: bool
 export type Pending = { kind: "arm" | "disarm" | "rearm" | "deploy" | "eject" | "reset" | "delete"; nodes: NodeRow[] } | null;
 
 const TITLES: Record<NonNullable<Pending>["kind"], string> = {
-  arm: "确认武装",
-  disarm: "确认取消武装",
-  rearm: "重新装机",
+  arm: "开始装机",
+  disarm: "取消装机",
+  rearm: "重装系统",
   deploy: "Redfish 部署",
-  eject: "弹出虚拟介质",
+  eject: "弹出介质",
   reset: "重置为空闲",
   delete: "删除节点",
+};
+
+const CONFIRM_LABELS: Record<NonNullable<Pending>["kind"], string> = {
+  arm: "开始装机",
+  disarm: "取消装机",
+  rearm: "重装系统",
+  deploy: "部署",
+  eject: "弹出",
+  reset: "重置",
+  delete: "删除",
 };
 
 const PATHS: Record<Exclude<NonNullable<Pending>["kind"], "delete">, string> = {
@@ -587,7 +623,7 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
   const nodes = pending?.nodes ?? [];
   const single = nodes.length === 1 ? nodes[0] : undefined;
   const needsName = kind === "rearm" || kind === "delete";
-  const actionLabel = TITLES[kind].replace(/^确认\s*/u, "");
+  const actionLabel = CONFIRM_LABELS[kind];
   const confirm = async () => {
     for (const node of nodes) {
       if (kind === "delete") {
@@ -620,7 +656,7 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
       }}
       title={TITLES[kind]}
       description={single === undefined ? `将对 ${String(nodes.length)} 个节点执行此操作。` : `目标：${single.hostname}（${single.mac}）`}
-      confirmLabel={kind === "delete" ? "删除" : kind === "rearm" ? "重新装机" : actionLabel}
+      confirmLabel={actionLabel}
       busy={busy}
       confirmDisabled={needsName && (single === undefined || typed !== single.hostname)}
       onConfirm={() => {

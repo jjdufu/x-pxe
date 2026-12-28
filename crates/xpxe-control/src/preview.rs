@@ -141,10 +141,16 @@ fn render_profile(app: &App, profile: &Profile, spec: NodeSpec) -> Outcome<Vec<(
             ("boot.ipxe".to_owned(), rendered.boot_ipxe().to_owned()),
             ("cmdline".to_owned(), rendered.cmdline().to_owned()),
             ("preseed.cfg".to_owned(), rendered.preseed().to_owned()),
+            ("early.sh".to_owned(), rendered.early().to_owned()),
+            (
+                "partman-early.sh".to_owned(),
+                rendered.partman_early().to_owned(),
+            ),
             (
                 "disk-select.sh".to_owned(),
                 rendered.disk_select().to_owned(),
             ),
+            ("late.sh".to_owned(), rendered.late().to_owned()),
         ]),
         xpxe_domain::ProfileEngine::UbuntuAutoinstall => Ok(vec![
             ("boot.ipxe".to_owned(), rendered.boot_ipxe().to_owned()),
@@ -317,8 +323,12 @@ fn plan_preview(app: &App, body: PreviewBody) -> Outcome<Value> {
         Err(fields) => return Ok(json!({ "ok": false, "fields": fields, "modules": [] })),
     };
     let profile = plan_profile(app, body.profile_id)?;
-    let cross = plan
-        .check_with(profile.accounts().primary_user.as_ref())
+    let check_result = if body.profile_id.is_some() {
+        plan.check_with(profile.accounts().primary_user.as_ref())
+    } else {
+        ConfigDocument::validate(&plan)
+    };
+    let cross = check_result
         .err()
         .map_or_else(Vec::new, |errors| issues(&errors));
     let modules = plan_modules(&plan, &profile)?;

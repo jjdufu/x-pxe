@@ -60,6 +60,45 @@ impl<'store> Leases<'store> {
         })
     }
 
+    /// 批量删除指定 IP 的租约，返回实际删除条数。
+    ///
+    /// # Errors
+    ///
+    /// 事务失败时返回错误。
+    pub fn remove_many(self, ips: &[Ipv4Addr]) -> StoreResult<usize> {
+        self.store.write(|tx| {
+            let mut total = 0_usize;
+            for ip in ips {
+                let removed =
+                    tx.execute("DELETE FROM dhcp_leases WHERE ip = ?1", [ip.to_string()])?;
+                total = total.saturating_add(removed);
+            }
+            Ok(total)
+        })
+    }
+
+    /// 删除已到期租约，返回实际删除条数。
+    ///
+    /// # Errors
+    ///
+    /// 时间戳转换或删除失败时返回错误。
+    pub fn remove_expired(self, now: Timestamp) -> StoreResult<usize> {
+        let cutoff = i64::try_from(now.unix_seconds())
+            .map_err(|error| StoreError::Invalid(error.to_string()))?;
+        self.store
+            .write(|tx| Ok(tx.execute("DELETE FROM dhcp_leases WHERE expires_at <= ?1", [cutoff])?))
+    }
+
+    /// 清空全部租约，返回实际删除条数。
+    ///
+    /// # Errors
+    ///
+    /// 删除失败时返回错误。
+    pub fn clear(self) -> StoreResult<usize> {
+        self.store
+            .write(|tx| Ok(tx.execute("DELETE FROM dhcp_leases", [])?))
+    }
+
     /// 应用一条来自 `bootnet` 的租约变更。
     ///
     /// # Errors

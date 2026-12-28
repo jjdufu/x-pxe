@@ -25,15 +25,15 @@ test("节点页：搜索 → 方向键选行 → 菜单 → arm → AlertDialog 
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("[role=menu][data-state=open] [role=menuitem][data-highlighted]")).toHaveText("武装");
+  await expect(page.locator("[role=menu][data-state=open] [role=menuitem][data-highlighted]")).toHaveText("开始装机");
   // 等焦点移入菜单再按 Enter，避免与 Ark 打开后的聚焦竞争
   await expect(page.locator(":focus")).toHaveAttribute("role", "menu");
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("alertdialog", { name: "确认武装" });
+  const dialog = page.getByRole("alertdialog", { name: "开始装机" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(dialog.getByRole("button", { name: "武装" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "开始装机" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   expect(api.writes()).toContain("POST /api/v1/nodes/1/arm");
@@ -67,11 +67,21 @@ test("Profile 页：抽屉内 Tab 到预览上下文 Select → ↓ → Enter �
 test("Profile 页：修改 NTP 后预览实时变化、出现未保存徽章", async ({ page, external }) => {
   await mockApi(page);
   await page.goto("/profiles/1");
+  await page.locator('[data-path="/ntp"]').getByRole("button", { name: "移除 192.168.2.2" }).click();
   const ntp = page.locator('[data-path="/ntp"] input');
-  await ntp.fill("10.9.8.7, 10.9.8.8");
+  await ntp.fill("10.9.8.7");
+  await ntp.press("Enter");
+  await ntp.fill("10.9.8.8");
+  await ntp.press("Enter");
   await expect(page.getByText("未保存")).toBeVisible();
+  await page.getByTestId("profile-stage-nav").getByRole("button", { name: /高级与附加源/u }).click();
+  await page.locator('[data-path="/hooks/pre_partition"] textarea').fill('wipefs -a "$disk"');
   await page.getByTestId("profile-preview-btn").click();
-  await expect(page.getByTestId("preview-pane")).toContainText("clock-setup/ntp-server string 10.9.8.7 10.9.8.8");
+  const preview = page.getByTestId("preview-pane");
+  await expect(preview).toContainText("clock-setup/ntp-server string 10.9.8.7 10.9.8.8");
+  await preview.getByRole("tab", { name: "partman-early.sh" }).click();
+  await expect(preview).toContainText('wipefs -a "$disk"');
+  await expect(preview.getByRole("tab", { name: "late.sh" })).toBeVisible();
   await page.keyboard.press("Escape");
   expect(external).toHaveLength(0);
 });
@@ -160,12 +170,19 @@ test("装机配置控制台保留串口逗号分隔，资产页去噪且观测�
     await route.fallback();
   });
   await page.goto("/profiles/1");
-  const consoleInput = page.locator('[data-path="/console/items"] input');
-  await consoleInput.fill("ttyS0,115200n8 tty0");
+  const consoleGroup = page.locator('[data-path="/console/items"]');
+  await consoleGroup.getByRole("button", { name: "移除 tty0" }).click();
+  await consoleGroup.getByRole("button", { name: "移除 ttyS0,115200n8" }).click();
+  const consoleInput = consoleGroup.locator("input");
+  await consoleInput.fill("ttyS0,115200n8");
+  await consoleInput.press("Enter");
+  await consoleInput.fill("tty0");
+  await consoleInput.press("Enter");
   await expect.poll(() => consolesSeen.at(-1)).toEqual(["ttyS0,115200n8", "tty0"]);
 
   await page.goto("/assets");
-  await expect(page.locator(".asset-kind-card")).toHaveCount(5);
+  await expect(page.locator(".asset-kind-card")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "获取资产" })).toBeVisible();
   await expect(page.getByText(/个候选/u)).toHaveCount(0);
   await expect(page.getByText(/无版本串/u)).toHaveCount(0);
 

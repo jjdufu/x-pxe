@@ -1,6 +1,6 @@
-// users_keys 专有表单：受管用户卡片、UserPassword 整对象替换与 CryptSecret 无损往返。
+// users_keys 专有表单：全局 Shell/root 公钥/主用户联动、附加用户卡片、UserPassword 三态切换与 CryptSecret 无损往返。
 import { Plus, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { useState, useRef } from "react";
 import { Button } from "../../../../components/ui/button";
 import { Select } from "../../../../components/ui/select";
 import { Segmented } from "../../../../components/ui/tabs";
@@ -159,8 +159,11 @@ export function UsersKeysForm({
 }) {
   const defaultShell = typeof settings.useradd_default_shell === "string" ? settings.useradd_default_shell : "/bin/bash";
   const rootKeys = Array.isArray(settings.root_authorized_keys) ? settings.root_authorized_keys.map(String) : [];
+  const syncPrimaryKeys = settings.sync_primary_user_keys !== false;
+  const primaryLinger = settings.primary_user_linger !== false;
   const users = Array.isArray(settings.users) ? settings.users.map(asUserRecord) : [];
   const secretCache = useRef<Map<number, CryptSecret>>(new Map());
+  const [expandedKeys, setExpandedKeys] = useState<Set<number>>(() => new Set());
 
   const commitUsers = (nextUsers: Record<string, unknown>[]) => {
     onChange({ ...settings, users: nextUsers });
@@ -177,7 +180,7 @@ export function UsersKeysForm({
       {
         name: nextUserName(users),
         shell: "/bin/bash",
-        password: { type: "locked" },
+        password: { type: "keep" },
         groups: ["sudo"],
         authorized_keys: [],
         copy_root_keys: true,
@@ -193,16 +196,24 @@ export function UsersKeysForm({
       else if (key > index) nextCache.set(key - 1, value);
     }
     secretCache.current = nextCache;
+    setExpandedKeys((prev) => {
+      const next = new Set<number>();
+      for (const key of prev) {
+        if (key < index) next.add(key);
+        else if (key > index) next.add(key - 1);
+      }
+      return next;
+    });
     commitUsers(users.filter((_, idx) => idx !== index));
   };
 
   return (
     <div className="page-stack">
       <PlanSectionCard title="全局设置">
-        <div className="plan-grid-1-2">
-          <div data-path="/modules/users_keys/settings/useradd_default_shell">
+        <div className="page-stack">
+          <div className="control-sm" data-path="/modules/users_keys/settings/useradd_default_shell">
             <Select
-              label="默认创建 Shell"
+              label="默认 Shell"
               value={defaultShell}
               options={DEFAULT_SHELL_OPTIONS}
               onChange={(value) => {
@@ -221,11 +232,31 @@ export function UsersKeysForm({
             }}
             error={errors["/modules/users_keys/settings/root_authorized_keys"]}
           />
+          <div className="plan-section-sep">
+            <SettingList>
+              <SettingRow
+                label="同步 root 公钥到装机主用户"
+                dataPath="/modules/users_keys/settings/sync_primary_user_keys"
+                checked={syncPrimaryKeys}
+                onChange={(checked) => {
+                  onChange({ ...settings, sync_primary_user_keys: checked });
+                }}
+              />
+              <SettingRow
+                label="装机主用户保持后台会话"
+                dataPath="/modules/users_keys/settings/primary_user_linger"
+                checked={primaryLinger}
+                onChange={(checked) => {
+                  onChange({ ...settings, primary_user_linger: checked });
+                }}
+              />
+            </SettingList>
+          </div>
         </div>
       </PlanSectionCard>
 
       <PlanSectionCard
-        title="受管用户"
+        title="附加用户"
         dataPath="/modules/users_keys/settings/users"
         actions={
           <Button variant="outline" size="sm" onClick={addUser}>
@@ -241,7 +272,7 @@ export function UsersKeysForm({
         )}
 
         {users.length === 0 ? (
-          <p className="muted-text">暂无受管用户</p>
+          <p className="muted-text">暂无附加用户</p>
         ) : (
           <div className="page-stack">
             {users.map((user, index) => {
@@ -249,11 +280,13 @@ export function UsersKeysForm({
               const shell = typeof user.shell === "string" ? user.shell : "/bin/bash";
               const groups = Array.isArray(user.groups) ? user.groups.map(String) : [];
               const keys = Array.isArray(user.authorized_keys) ? user.authorized_keys.map(String) : [];
+              const copyRootKeys = user.copy_root_keys !== false;
               const passwordObj =
                 typeof user.password === "object" && user.password !== null && !Array.isArray(user.password)
                   ? (user.password as Record<string, unknown>)
-                  : { type: "locked" };
-              const passwordMode = passwordObj.type === "hash" ? "hash" : "locked";
+                  : { type: "keep" };
+              const passwordMode =
+                passwordObj.type === "hash" ? "hash" : passwordObj.type === "locked" ? "locked" : "keep";
               const secret = passwordMode === "hash" ? asCryptSecret(passwordObj.hash) : undefined;
               const prefixError =
                 secret !== undefined && !isValidHashPrefix(secret.hash)
@@ -261,6 +294,7 @@ export function UsersKeysForm({
                   : undefined;
               const basePath = `/modules/users_keys/settings/users/${String(index)}`;
               const hashError = prefixError ?? errors[`${basePath}/password/hash`];
+              const showExtraKeys = !copyRootKeys || keys.length > 0 || expandedKeys.has(index);
 
               return (
                 <div key={`user-${String(index)}`} className="subcard">
@@ -318,19 +352,20 @@ export function UsersKeysForm({
                       label="口令策略"
                       value={passwordMode}
                       onChange={(nextMode) => {
-                        if (nextMode === "locked") {
-                          if (secret !== undefined) secretCache.current.set(index, secret);
-                          updateUser(index, { ...user, password: { type: "locked" } });
-                        } else {
+                        if (nextMode === "hash") {
                           const restored =
                             secretCache.current.get(index) ??
                             { secret_ref: "crypt_hash", fingerprint: "", hash: "" };
                           updateUser(index, { ...user, password: { type: "hash", hash: restored } });
+                        } else {
+                          if (secret !== undefined) secretCache.current.set(index, secret);
+                          updateUser(index, { ...user, password: { type: nextMode } });
                         }
                       }}
                       options={[
-                        { value: "locked", label: "锁定口令" },
-                        { value: "hash", label: "密码登录" },
+                        { value: "keep", label: "保持原密码" },
+                        { value: "locked", label: "禁止密码登录" },
+                        { value: "hash", label: "重置密码" },
                       ]}
                     />
 
@@ -355,15 +390,13 @@ export function UsersKeysForm({
                     <SettingList>
                       <SettingRow
                         label="复制 root 公钥"
-                        hint="将上方 root 公钥同步写入该用户的 authorized_keys"
-                        checked={user.copy_root_keys !== false}
+                        checked={copyRootKeys}
                         onChange={(checked) => {
                           updateUser(index, { ...user, copy_root_keys: checked });
                         }}
                       />
                       <SettingRow
                         label="保持后台会话"
-                        hint="执行 loginctl enable-linger，注销后保留用户级服务"
                         checked={user.linger !== false}
                         onChange={(checked) => {
                           updateUser(index, { ...user, linger: checked });
@@ -372,16 +405,31 @@ export function UsersKeysForm({
                     </SettingList>
                   </div>
 
-                  <LinesInput
-                    label="用户公钥"
-                    path={`${basePath}/authorized_keys`}
-                    mono
-                    value={keys}
-                    onChange={(value) => {
-                      updateUser(index, { ...user, authorized_keys: value });
-                    }}
-                    error={errors[`${basePath}/authorized_keys`]}
-                  />
+                  {showExtraKeys ? (
+                    <LinesInput
+                      label={copyRootKeys ? "额外公钥" : "用户公钥"}
+                      path={`${basePath}/authorized_keys`}
+                      mono
+                      value={keys}
+                      onChange={(value) => {
+                        updateUser(index, { ...user, authorized_keys: value });
+                      }}
+                      error={errors[`${basePath}/authorized_keys`]}
+                    />
+                  ) : (
+                    <div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setExpandedKeys((prev) => new Set(prev).add(index));
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        额外公钥
+                      </Button>
+                    </div>
+                  )}
                 </div>
               );
             })}

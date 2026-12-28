@@ -1,26 +1,80 @@
-// 节点详情抽屉（step-12 §3.3）：概览 / 事件 / 日志 / 规格 / BMC / 会话。SSE 使时间轴查询失效后自动增长。
+// 节点详情抽屉：概览 / 事件 / 日志 / 规格 / BMC / 会话。SSE 推送自动更新事件时间轴与实时日志。
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { RotateCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { CodeBlock, CopyButton } from "../../../components/ui/code";
+import { Switch } from "../../../components/ui/controls";
 import { AlertDialog, Drawer } from "../../../components/ui/dialog";
-import { Alert, Badge, Steps, Timeline } from "../../../components/ui/feedback";
+import { Alert, Badge, Progress, Steps, Timeline } from "../../../components/ui/feedback";
 import { Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
-import { fmtTime, stateLabel } from "../../../lib/format";
-import type { EventDetail, NodeRow, SessionDetail } from "../../../lib/types";
+import { fmtBytes, fmtTime, stateLabel } from "../../../lib/format";
+import type { EventDetail, NodeLogChunk, NodeRow, SessionDetail } from "../../../lib/types";
 import { useAction, useBmcs, useRole, useTimeline } from "../../data";
 import { Countdown, StateBadge } from "./common";
+import { drainNodeLogs, formatEventTitle, formatLogTail, parseInstallProgress, type InstallProgressView, type LogBuffer } from "./node-drawer-progress";
 import { BMC_PROFILES, BmcFormDialog, draftOf, fieldErrors, SpecFields, specOf, type SpecDraft } from "./NodeDialogs";
 
 const FLOW = ["armed", "installing", "installed", "configuring", "ready"];
 const FLOW_LABELS = FLOW.map(stateLabel);
 
-function OverviewTab({ node }: { node: NodeRow }) {
+function useNodeLogs(nodeId: number | null, sessionId: string | null, active: boolean) {
+  const key = `${String(nodeId ?? "none")}:${sessionId ?? "latest"}`;
+  const bufRef = useRef<LogBuffer>({ key, sessionId: null, offset: 0, size: 0, truncated: false, text: "" });
+  return useQuery({
+    queryKey: ["nodes", nodeId, "logs", sessionId],
+    enabled: nodeId !== null,
+    refetchInterval: active ? 4000 : false,
+    queryFn: async ({ signal }): Promise<LogBuffer> => {
+      const next = await drainNodeLogs(
+        bufRef.current,
+        key,
+        (offset) => {
+          const params = new URLSearchParams({ offset: String(offset) });
+          if (sessionId !== null) params.set("session", sessionId);
+          return api<NodeLogChunk>(`/nodes/${String(nodeId)}/logs?${params.toString()}`);
+        },
+        () => !signal.aborted,
+      );
+      if (!signal.aborted) bufRef.current = next;
+      return next;
+    },
+  });
+}
+
+function OverviewTab({
+  node,
+  progress,
+  onOpenLogs,
+}: {
+  node: NodeRow;
+  progress: InstallProgressView | null;
+  onOpenLogs: () => void;
+}) {
   const index = FLOW.indexOf(node.state);
   return (
     <div className="page-stack">
       <Steps labels={FLOW_LABELS} current={node.state === "ready" ? FLOW.length : Math.max(index, 0)} label="装机进度" />
+      {progress !== null && !progress.failed && (
+        <div className="page-stack">
+          <Progress value={progress.percent} label={progress.label} />
+          {progress.detail !== null && <p className="muted-text tabular">{progress.detail}</p>}
+        </div>
+      )}
+      {progress !== null && progress.failed && (
+        <Alert
+          tone="danger"
+          title={progress.label}
+          action={
+            <Button size="sm" variant="outline" onClick={onOpenLogs}>
+              查看日志
+            </Button>
+          }
+        >
+          {progress.failureReason ?? "详情见日志。"}
+        </Alert>
+      )}
       {node.alert !== null && (
         <Alert tone="warn" title="会话告警">
           {node.alert}
@@ -50,11 +104,6 @@ function OverviewTab({ node }: { node: NodeRow }) {
   );
 }
 
-function eventTitle(event: EventDetail) {
-  const change = event.to_state !== null && event.from_state !== event.to_state ? ` → ${stateLabel(event.to_state)}` : "";
-  return `${event.kind}${change}`;
-}
-
 function EventsTab({ events }: { events: EventDetail[] }) {
   if (events.length === 0) return <p className="muted-text">暂无事件</p>;
   return (
@@ -62,25 +111,118 @@ function EventsTab({ events }: { events: EventDetail[] }) {
       <Timeline
         entries={events.map((event) => ({
           id: String(event.id),
-          title: eventTitle(event),
+          title: formatEventTitle(event),
           meta: `${fmtTime(event.at)} · ${event.source}`,
-          status: event.kind.includes("fail") ? "danger" : event.to_state === "ready" ? "success" : "info",
+          status: event.kind.includes("fail") || event.kind === "deadline_expired" ? "danger" : event.to_state === "ready" ? "success" : "info",
         }))}
       />
     </div>
   );
 }
 
-function LogTab({ events }: { events: EventDetail[] }) {
-  const lines = events
-    .filter((event) => event.kind.endsWith("failed") || (typeof event.payload === "object" && event.payload !== null && "log_tail" in event.payload))
+function fallbackEventLogs(events: readonly EventDetail[]): string {
+  return events
+    .filter((event) => event.kind.endsWith("failed") || formatLogTail(event.payload) !== null)
     .map((event) => {
-      const payload = event.payload as { log_tail?: unknown };
-      const body = typeof payload.log_tail === "string" ? payload.log_tail : JSON.stringify(event.payload, null, 2);
-      return `# ${event.kind} ${fmtTime(event.at)}\n${body}`;
-    });
-  if (lines.length === 0) return <p className="muted-text">暂无失败上报或代理日志</p>;
-  return <CodeBlock label="装机日志" code={lines.join("\n\n")} />;
+      const body = formatLogTail(event.payload) ?? JSON.stringify(event.payload, null, 2);
+      return `# ${formatEventTitle(event)} ${fmtTime(event.at)}\n${body}`;
+    })
+    .join("\n\n");
+}
+
+function LogTab({
+  active,
+  events,
+  liveText,
+  liveSize,
+  truncated,
+  fetching,
+  onRefresh,
+}: {
+  active: boolean;
+  events: EventDetail[];
+  liveText: string;
+  liveSize: number;
+  truncated: boolean;
+  fetching: boolean;
+  onRefresh: () => void;
+}) {
+  const [wrap, setWrap] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const preRef = useRef<HTMLPreElement>(null);
+  const content = useMemo(() => (liveText !== "" ? liveText : fallbackEventLogs(events)), [liveText, events]);
+
+  useEffect(() => {
+    if (!active || !autoScroll || content === "") return undefined;
+    const snap = () => {
+      const el = preRef.current;
+      if (el !== null) el.scrollTop = el.scrollHeight;
+    };
+    snap();
+    const raf = window.requestAnimationFrame(snap);
+    return () => {
+      window.cancelAnimationFrame(raf);
+    };
+  }, [active, autoScroll, content, wrap]);
+
+  const handleScroll = () => {
+    const el = preRef.current;
+    if (!active || el === null || el.scrollHeight <= el.clientHeight) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
+    setAutoScroll((prev) => (prev === atBottom ? prev : atBottom));
+  };
+
+  const toolbar = (
+    <div className="row-between">
+      <div className="row-gap">
+        <Badge tone="outline">{fmtBytes(liveSize > 0 ? liveSize : content.length)}</Badge>
+        {truncated && <Badge tone="warn">已达上限</Badge>}
+      </div>
+      <div className="inline-actions">
+        <Switch label="自动滚动" checked={autoScroll} onChange={setAutoScroll} />
+        <Button size="sm" variant="outline" disabled={fetching} onClick={onRefresh}>
+          <RotateCw size={14} aria-hidden="true" />
+          刷新
+        </Button>
+      </div>
+    </div>
+  );
+
+  if (content === "") {
+    return (
+      <div className="page-stack">
+        {toolbar}
+        <p className="muted-text">暂无日志</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-stack">
+      {toolbar}
+      <div className="code-wrap log-viewer" data-testid="node-log-viewer">
+        <div className="code-header">
+          <span className="code-label">装机日志</span>
+          <div className="code-actions">
+            <button
+              type="button"
+              className="code-copy-btn"
+              aria-pressed={wrap}
+              onClick={() => {
+                setWrap((prev) => !prev);
+              }}
+            >
+              换行
+            </button>
+            <CopyButton value={content} />
+          </div>
+        </div>
+        <pre ref={preRef} onScroll={handleScroll} className={wrap ? "code-block is-wrapped" : "code-block"} tabIndex={0} aria-label="装机日志">
+          <code>{content}</code>
+        </pre>
+      </div>
+    </div>
+  );
 }
 
 function SpecTab({ node }: { node: NodeRow }) {
@@ -93,7 +235,7 @@ function SpecTab({ node }: { node: NodeRow }) {
   const save = async () => {
     let failure: unknown = null;
     const saved = await perform({
-      success: "规格已保存为新版本",
+      success: "规格已保存",
       failure: "保存失败",
       invalidate: [["nodes"], ["history"]],
       run: () =>
@@ -115,8 +257,7 @@ function SpecTab({ node }: { node: NodeRow }) {
         </Alert>
       )}
       <SpecFields draft={draft} onChange={setDraft} locked disabled={!editable || !canOperate} errors={errors} />
-      <div className="row-between">
-        <span className="muted-text tabular">规格版本 v{spec.data?.version.version ?? "—"}</span>
+      <div className="row-end">
         <Button
           variant="primary"
           disabled={!editable || !canOperate || busy}
@@ -180,8 +321,8 @@ function BmcTab({ node }: { node: NodeRow }) {
         <dt>用户名</dt>
         <dd>{bmc.document.username}</dd>
         <dt>密码</dt>
-        <dd>已设置（只写不读）</dd>
-        <dt>厂商画像</dt>
+        <dd>已设置</dd>
+        <dt>厂商型号</dt>
         <dd>{profileLabel}</dd>
         <dt>证书指纹</dt>
         <dd className="mono">{bmc.document.pin ?? "未固定"}</dd>
@@ -264,12 +405,14 @@ function BmcTab({ node }: { node: NodeRow }) {
 function SessionTab({ node, sessionId }: { node: NodeRow; sessionId: string | null }) {
   const detail = useQuery({
     queryKey: ["nodes", node.id, "session", sessionId],
-    queryFn: () => api<SessionDetail>(`/nodes/${String(node.id)}/sessions/${sessionId ?? ""}`),
+    queryFn: () => api<SessionDetail | null>(`/nodes/${String(node.id)}/sessions/${sessionId ?? ""}`),
     enabled: sessionId !== null,
   });
   if (sessionId === null) return <p className="muted-text">暂无会话</p>;
+  if (detail.isPending) return <p className="muted-text">加载中…</p>;
+  if (detail.isError) return <p className="muted-text">会话加载失败</p>;
   const data = detail.data;
-  if (data === undefined) return <p className="muted-text">加载中…</p>;
+  if (data === null) return <p className="muted-text">暂无会话</p>;
   return (
     <div className="page-stack">
       <dl className="kv">
@@ -295,10 +438,18 @@ function SessionTab({ node, sessionId }: { node: NodeRow; sessionId: string | nu
 export function NodeDrawer({ node, onClose }: { node: NodeRow | undefined; onClose: () => void }) {
   const [tab, setTab] = useState("overview");
   const timeline = useTimeline(node?.id ?? null);
-  const events = timeline.data ?? [];
+  const events = useMemo(() => timeline.data ?? [], [timeline.data]);
   const sessionId = node?.active_session_id ?? events.find((event) => event.session_id !== null)?.session_id ?? null;
+  const active = node !== undefined && ["armed", "installing", "installed", "configuring"].includes(node.state);
+  const logs = useNodeLogs(node?.id ?? null, sessionId, active);
+  const logText = logs.data?.text ?? "";
+  const progress = useMemo(
+    () => (node === undefined ? null : parseInstallProgress(node, events, logText)),
+    [node, events, logText],
+  );
   return (
     <Drawer
+      size="lg"
       open={node !== undefined}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -312,7 +463,19 @@ export function NodeDrawer({ node, onClose }: { node: NodeRow | undefined; onClo
           value={tab}
           onChange={setTab}
           items={[
-            { value: "overview", label: "概览", content: <OverviewTab node={node} /> },
+            {
+              value: "overview",
+              label: "概览",
+              content: (
+                <OverviewTab
+                  node={node}
+                  progress={progress}
+                  onOpenLogs={() => {
+                    setTab("log");
+                  }}
+                />
+              ),
+            },
             {
               value: "events",
               label: "事件",
@@ -323,7 +486,24 @@ export function NodeDrawer({ node, onClose }: { node: NodeRow | undefined; onClo
                 </div>
               ),
             },
-            { value: "log", label: "日志", content: <LogTab events={events} /> },
+            {
+              value: "log",
+              label: "日志",
+              content: (
+                <LogTab
+                  key={node.id}
+                  active={tab === "log"}
+                  events={events}
+                  liveText={logText}
+                  liveSize={logs.data?.size ?? 0}
+                  truncated={logs.data?.truncated ?? false}
+                  fetching={logs.isFetching}
+                  onRefresh={() => {
+                    void logs.refetch();
+                  }}
+                />
+              ),
+            },
             { value: "spec", label: "规格", content: <SpecTab key={node.id} node={node} /> },
             { value: "bmc", label: "BMC", content: <BmcTab node={node} /> },
             { value: "session", label: "会话", content: <SessionTab node={node} sessionId={sessionId} /> },

@@ -63,6 +63,8 @@ pub(crate) struct Volatile {
     pub(crate) acknowledged: Vec<std::net::Ipv4Addr>,
     /// 管理员请求的现网探测序号。
     pub(crate) probe_nonce: u64,
+    /// 管理员清除租约后的同步序号。
+    pub(crate) leases_rev: u64,
     /// 手动引导抽取任务：键 → `running` 或失败说明。
     pub(crate) extracts: BTreeMap<String, String>,
 }

@@ -188,6 +188,7 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route("/fw/{dir}/{file}", get(firmware))
         .route("/p/{token}/events", post(ingest::post_json))
         .route("/p/{token}/events/{kind}", post(ingest::post_kind))
+        .route("/p/{token}/logs", post(ingest::post_logs))
         .route("/p/{token}/{*rest}", get(served::get))
         .route("/healthz", get(healthz))
         .merge(crate::manual::routes())

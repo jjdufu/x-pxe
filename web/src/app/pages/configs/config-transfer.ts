@@ -38,8 +38,14 @@ export function stripSecrets(kind: ConfigKind, doc: Record<string, unknown>): Re
   if (settings !== null && Array.isArray(settings.users)) {
     settings.users = settings.users.map((entry: unknown) => {
       if (!isObject(entry)) return entry;
-      return { ...entry, password: { type: "locked" } };
+      const password = isObject(entry.password) ? entry.password : null;
+      if (password?.type !== "hash") return entry;
+      return { ...entry, password: { type: "keep" } };
     });
+  }
+  const proxy = isObject(copy.proxy) ? copy.proxy : null;
+  if (proxy !== null && typeof proxy.url === "string" && proxy.url.includes("@")) {
+    proxy.url = null;
   }
   return copy;
 }
@@ -51,7 +57,7 @@ export function buildExportPayload(
 ): ConfigEnvelope {
   return {
     kind,
-    schema: 2,
+    schema: kind === "init_plan" ? 3 : 2,
     exported_at: new Date().toISOString(),
     document: stripPasswordHashes ? stripSecrets(kind, doc) : cloneJson(doc),
   };
@@ -143,6 +149,8 @@ export const PROFILE_PRESET_META: Record<string, { title: string; sub: string }>
 };
 
 export const PLAN_PRESET_META: Record<string, { title: string; sub: string }> = {
+  "debian-13-ops": { title: "Debian 13 运维基线", sub: "trixie · Fail2ban · auditd" },
+  "debian-12-ops": { title: "Debian 12 运维基线", sub: "bookworm · libaio1 · auditd" },
   "common-ops": { title: "通用运维", sub: "官方兜底 · 扁平包清单" },
   "airgapped-ops": { title: "离线内网", sub: "镜像兜底 · chrony" },
   minimal: { title: "极简基线", sub: "最小模块 · 空包清单" },

@@ -7,7 +7,9 @@ cat > /etc/security/limits.d/90-nofile.conf << 'XPXE_EOF'
 * hard nofile 655350
 * soft nproc  unlimited
 * hard nproc  unlimited
-* soft core   unlimited
-* hard core   unlimited
+* soft core   0
+* hard core   0
+root soft nofile 655350
+root hard nofile 655350
 # End of file
 XPXE_EOF

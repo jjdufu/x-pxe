@@ -2,12 +2,12 @@
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "../../../../components/ui/button";
-import { NumberField, RadioCards } from "../../../../components/ui/controls";
+import { NumberField } from "../../../../components/ui/controls";
 import { Alert } from "../../../../components/ui/feedback";
 import { Field, Input } from "../../../../components/ui/field";
 import { Select } from "../../../../components/ui/select";
 import { Segmented } from "../../../../components/ui/tabs";
-import { LinesInput } from "../inputs";
+import { TagInput } from "../inputs";
 import { PlanSectionCard, SettingList, SettingRow } from "../plan-forms/PlanSection";
 
 export const DEFAULT_EXCLUDE_MODELS = [
@@ -100,16 +100,16 @@ export function ProfileDiskForm({
 
       <PlanSectionCard title="候选策略与容量范围">
         <div className="page-stack">
-          <RadioCards
+          <Segmented
             label="多块候选盘时"
             value={prefer}
             onChange={(value) => {
               onChange({ ...disk, prefer: value });
             }}
             options={[
-              { value: "unique", title: "唯一", sub: "多块候选即失败" },
-              { value: "smallest", title: "最小", sub: "选容量最小" },
-              { value: "largest", title: "最大", sub: "选容量最大" },
+              { value: "unique", label: "唯一" },
+              { value: "smallest", label: "最小" },
+              { value: "largest", label: "最大" },
             ]}
           />
           <div className="plan-section-sep field-grid">
@@ -239,10 +239,11 @@ export function ProfileDiskForm({
           </Button>
         }
       >
-        <LinesInput
+        <TagInput
           label="排除厂商或型号子串"
           path="/disk/exclude_models"
-          hint="每行一项，匹配则跳过该候选盘"
+          splitMode="line"
+          placeholder="Virtual"
           value={excludeModels}
           onChange={(value) => {
             onChange({ ...disk, exclude_models: value });
@@ -288,7 +289,7 @@ export function ProfilePartitioningForm({
   return (
     <div className="page-stack" data-path="/partitioning">
       <PlanSectionCard title="分区策略">
-        <RadioCards
+        <Segmented
           label="分区方案"
           value={schemeType}
           onChange={(value) => {
@@ -302,9 +303,9 @@ export function ProfilePartitioningForm({
             }
           }}
           options={[
-            { value: "atomic_lvm", title: "LVM", sub: "单分区 + LVM" },
-            { value: "atomic_plain", title: "普通", sub: "单分区" },
-            { value: "custom", title: "自定义", sub: "逐个分区" },
+            { value: "atomic_lvm", label: "LVM" },
+            { value: "atomic_plain", label: "普通" },
+            { value: "custom", label: "自定义" },
           ]}
         />
       </PlanSectionCard>

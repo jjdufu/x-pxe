@@ -37,7 +37,13 @@ async fn catalogs(harness: &Harness, login: &Login) -> Outcome {
             &format!("预设含 {name}"),
         )?;
     }
-    for name in ["common-ops", "airgapped-ops", "minimal"] {
+    for name in [
+        "debian-13-ops",
+        "debian-12-ops",
+        "common-ops",
+        "airgapped-ops",
+        "minimal",
+    ] {
         ensure(
             presets.pointer(&format!("/init_plan/{name}")).is_some(),
             &format!("预设含 {name}"),
@@ -57,12 +63,13 @@ async fn catalogs(harness: &Harness, login: &Login) -> Outcome {
         .and_then(|group| group.get("count"))
         .cloned();
     ensure_eq(&base_ops, &Some(json!(20_u64)), "base_ops 20 个包")?;
-    ensure(
-        modules
+    ensure_eq(
+        &modules
             .get("modules")
             .and_then(Value::as_array)
-            .is_some_and(|list| list.len() > 10),
-        "模块目录",
+            .map(Vec::len),
+        &Some(23),
+        "模块目录 23 项",
     )?;
     // Ubuntu Autoinstall 草稿预览
     if let Some(ubuntu) = presets.pointer("/profile/ubuntu-24.04-noble") {
@@ -118,12 +125,17 @@ async fn profile_preview(harness: &Harness, login: &Login, ids: Ids) -> Outcome 
         )
         .await?;
     ensure_eq(&preview.get("ok"), &Some(&json!(true)), "预览成功")?;
+    let preview_text = preview.to_string();
     ensure(
-        preview
-            .to_string()
-            .contains("clock-setup/ntp-server string 10.9.8.7"),
+        preview_text.contains("clock-setup/ntp-server string 10.9.8.7"),
         "preseed 含新 NTP",
     )?;
+    for name in ["early.sh", "partman-early.sh", "late.sh"] {
+        ensure(
+            preview_text.contains(name),
+            &format!("Debian 预览含 {name}"),
+        )?;
+    }
     ensure(
         preview.pointer("/changes/0/path").is_some(),
         &format!(
@@ -452,40 +464,62 @@ async fn bmc_update(harness: &Harness, login: &Login) -> Outcome<i64> {
     Ok(bmc_id)
 }
 
-/// 配置软归档：被引用拒绝、未引用归档后默认隐藏、单例拒绝。
+/// 配置彻底删除：被引用拒绝、未引用删除后返回 404 且同名可重建、单例拒绝。
 ///
 /// # Errors
 ///
 /// 断言失败时返回错误。
-async fn config_archive(harness: &Harness, login: &Login, ids: Ids, bmc_id: i64) -> Outcome {
+async fn config_delete(harness: &Harness, login: &Login, ids: Ids, bmc_id: i64) -> Outcome {
     let in_use = harness
         .admin(
-            "POST",
-            &format!("/api/v1/configs/profile/{}/archive", ids.profile),
+            "DELETE",
+            &format!("/api/v1/configs/profile/{}", ids.profile),
             Some(login),
-            Some(&json!({})),
+            None,
         )
         .await?;
-    ensure_eq(&in_use.status, &409, "被节点引用的 profile 不可归档")?;
-    let _archived_bmc = harness
+    ensure_eq(&in_use.status, &409, "被节点引用的 profile 不可删除")?;
+    let _deleted_bmc = harness
         .ok(
-            "POST",
-            &format!("/api/v1/configs/bmc/{bmc_id}/archive"),
+            "DELETE",
+            &format!("/api/v1/configs/bmc/{bmc_id}"),
             login,
-            Some(&json!({})),
+            None,
         )
         .await?;
     let bmcs = harness.ok("GET", "/api/v1/bmcs", login, None).await?;
-    ensure(!bmcs.to_string().contains("bmc-upd"), "归档后默认列表隐藏")?;
-    let bad_kind = harness
+    ensure(!bmcs.to_string().contains("bmc-upd"), "删除后列表不存在")?;
+    let missing = harness
         .admin(
-            "POST",
-            &format!("/api/v1/configs/boot_network/{bmc_id}/archive"),
+            "GET",
+            &format!("/api/v1/configs/bmc/{bmc_id}"),
             Some(login),
-            Some(&json!({})),
+            None,
         )
         .await?;
-    ensure_eq(&bad_kind.status, &400, "单例配置不支持归档")?;
+    ensure_eq(&missing.status, &404, "删除后读取返回 404")?;
+    let _recreated = harness
+        .ok(
+            "POST",
+            "/api/v1/bmcs",
+            login,
+            Some(&json!({
+                "name": "bmc-upd",
+                "endpoint": "https://127.0.0.1:444",
+                "username": "admin",
+                "password": "secret"
+            })),
+        )
+        .await?;
+    let bad_kind = harness
+        .admin(
+            "DELETE",
+            &format!("/api/v1/configs/boot_network/{bmc_id}"),
+            Some(login),
+            None,
+        )
+        .await?;
+    ensure_eq(&bad_kind.status, &400, "单例配置不支持删除")?;
     Ok(())
 }
 
@@ -533,6 +567,112 @@ async fn node_delete_lifecycle(harness: &Harness, login: &Login, ids: Ids, node:
     Ok(())
 }
 
+/// 上报一条引导端日志或事件并断言 200。
+///
+/// # Errors
+///
+/// 请求失败或状态码不为 200 时返回错误。
+async fn boot_post(harness: &Harness, path: &str, body: &[u8]) -> Outcome {
+    let reply = harness.boot("POST", path, body).await?;
+    ensure_eq(&reply.status, &200, &format!("POST {path} 应返回 200"))?;
+    Ok(())
+}
+
+/// 实时日志上传、阶段事件与增量读取。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn live_logs_and_stage(harness: &Harness, login: &Login, ids: Ids) -> Outcome {
+    let spec = seed::lan_spec("e2e-logs", "52:54:00:77:12:f9", "uefi");
+    let (node, session) = register_and_arm(harness, login, ids, &spec).await?;
+    let boot = session_token(harness, &session, "boot_token")?;
+    let agent_token = session_token(harness, &session, "agent_token")?;
+    let started = format!("event=installer.started event_id={session}.installer");
+    boot_post(
+        harness,
+        &format!("/p/{boot}/events/installer.started"),
+        started.as_bytes(),
+    )
+    .await?;
+    let stage = format!(
+        "event=installer.stage event_id={session}.installer.stage.partman stage=partman disk=/dev/sda"
+    );
+    boot_post(
+        harness,
+        &format!("/p/{boot}/events/installer.stage"),
+        stage.as_bytes(),
+    )
+    .await?;
+    let di_log = b"Dec 28 03:30:00 main-menu[362]: INFO: Menu item 'partman-base' selected\n";
+    boot_post(harness, &format!("/p/{boot}/logs"), di_log).await?;
+    boot_post(
+        harness,
+        &format!("/p/{agent_token}/logs"),
+        b"[m1] configuring sshd\n",
+    )
+    .await?;
+    let url = format!("/api/v1/nodes/{node}/logs");
+    let first = harness
+        .ok("GET", &format!("{url}?offset=0"), login, None)
+        .await?;
+    let text1 = first.get("text").and_then(Value::as_str).unwrap_or("");
+    let next1 = first
+        .get("next_offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    ensure(
+        text1.contains("partman-base") && text1.contains("configuring sshd"),
+        "日志应同时包含 d-i 与 agent 输出",
+    )?;
+    ensure(next1 > 0, "返回 next_offset")?;
+    let delta = harness
+        .ok("GET", &format!("{url}?offset={next1}"), login, None)
+        .await?;
+    ensure_eq(
+        &delta.get("text").and_then(Value::as_str),
+        &Some(""),
+        "增量偏移无新数据",
+    )?;
+    Ok(())
+}
+
+/// 观测记录删除端点校验。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+async fn observations_delete(harness: &Harness, login: &Login) -> Outcome {
+    let empty_obs = harness
+        .admin(
+            "DELETE",
+            "/api/v1/bootnet/observations",
+            Some(login),
+            Some(&json!({})),
+        )
+        .await?;
+    ensure_eq(&empty_obs.status, &400, "空删除请求返回 400")?;
+    let obs_mac = harness
+        .ok(
+            "DELETE",
+            "/api/v1/bootnet/observations",
+            login,
+            Some(&json!({ "macs": ["52:54:00:77:12:f9"] })),
+        )
+        .await?;
+    ensure(obs_mac.get("deleted").is_some(), "按 MAC 删除返回 deleted")?;
+    let obs_all = harness
+        .ok(
+            "DELETE",
+            "/api/v1/bootnet/observations",
+            login,
+            Some(&json!({ "scope": "all" })),
+        )
+        .await?;
+    ensure(obs_all.get("deleted").is_some(), "清空观测返回 deleted")?;
+    Ok(())
+}
+
 /// `WebUI` 端点场景。
 ///
 /// # Errors
@@ -551,8 +691,10 @@ fn webui_api() -> Outcome {
         listings(&harness, &login).await?;
         operations(&harness, &login).await?;
         let bmc_id = bmc_update(&harness, &login).await?;
-        config_archive(&harness, &login, ids, bmc_id).await?;
+        config_delete(&harness, &login, ids, bmc_id).await?;
         node_delete_lifecycle(&harness, &login, ids, node).await?;
+        live_logs_and_stage(&harness, &login, ids).await?;
+        observations_delete(&harness, &login).await?;
         Ok(())
     })
 }

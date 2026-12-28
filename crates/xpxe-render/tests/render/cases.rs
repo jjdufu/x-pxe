@@ -217,6 +217,68 @@ fn snapshot_matrix() -> TestResult {
     Ok(())
 }
 
+/// 验证 Debian 装机钩子按 CRLF 规范化注入且保持 `sh -n` 合法。
+///
+/// # Errors
+///
+/// 注入位置错误或脚本语法无效时返回错误。
+#[test]
+fn debian_install_hooks_injected_and_valid_sh() -> TestResult {
+    let profile = profile_with(
+        "nexus-lvm",
+        &[(
+            "/hooks",
+            serde_json::json!({
+                "pre_partition": "wipefs -a \"$disk\"\r\necho pre-ok\r\n",
+                "post_install": "in-target touch /etc/xpxe-done\r\n",
+                "extra_preseed": "d-i base-installer/install-recommends boolean false\r\n"
+            }),
+        )],
+    )?;
+    let rendered = render(&request_with(
+        profile,
+        "vm-uefi.json",
+        "http://10.77.0.1:8080",
+        true,
+    )?)?;
+    let partman = rendered.partman_early();
+    ensure(!partman.contains('\r'), "partman-early 不得含 CR")?;
+    let set_pos = partman
+        .find("debconf-set grub-installer/bootdev")
+        .ok_or("缺少 debconf-set")?;
+    let pre_pos = partman
+        .find("wipefs -a \"$disk\"")
+        .ok_or("缺少 pre_partition 钩子")?;
+    let exit_pos = partman.rfind("exit 0").ok_or("缺少 exit 0")?;
+    ensure(
+        set_pos < pre_pos && pre_pos < exit_pos,
+        "pre_partition 须位于 debconf-set 之后且 exit 0 之前",
+    )?;
+    ensure(sh_syntax_ok(partman)?, "partman-early sh -n 通过")?;
+
+    let late = rendered.late();
+    ensure(!late.contains('\r'), "late.sh 不得含 CR")?;
+    let post_pos = late
+        .find("in-target touch /etc/xpxe-done")
+        .ok_or("缺少 post_install 钩子")?;
+    let fin_pos = late
+        .find("events/installer.finished")
+        .ok_or("缺少 finished 上报")?;
+    ensure(post_pos < fin_pos, "post_install 须位于 finished 上报之前")?;
+    ensure(sh_syntax_ok(late)?, "late.sh sh -n 通过")?;
+
+    let preseed = rendered.preseed();
+    ensure(!preseed.contains('\r'), "preseed 不得含 CR")?;
+    let extra_pos = preseed
+        .find("d-i base-installer/install-recommends boolean false")
+        .ok_or("缺少 extra_preseed")?;
+    let hook_pos = preseed
+        .find("d-i partman/early_command")
+        .ok_or("缺少内置 partman/early_command")?;
+    ensure(extra_pos < hook_pos, "extra_preseed 须位于内置钩子之前")?;
+    Ok(())
+}
+
 /// 钩子与固定产物快照（与分区方案无关）。
 ///
 /// # Errors
@@ -449,6 +511,113 @@ fn hooks_quote_payloads() -> TestResult {
     ensure(
         !rendered.preseed().contains("--post-data event=installer"),
         "not bare",
+    )?;
+    Ok(())
+}
+
+/// 验证带前缀安全镜像目录并入 `security_host`，标准 `/debian-security` 保持不变。
+///
+/// # Errors
+///
+/// 渲染输出不符合 Debian d-i `91security` 行为时返回错误。
+#[test]
+fn debian_apt_setup_security_prefix() -> TestResult {
+    let prefixed = profile_with(
+        "nexus-lvm",
+        &[(
+            "/security",
+            serde_json::json!({
+                "type": "mirror",
+                "host_port": "mirror.example.internal:8081",
+                "directory": "/repository/debian-security"
+            }),
+        )],
+    )?;
+    let preseed = render(&request_with(
+        prefixed,
+        "vm-uefi.json",
+        "http://10.77.0.1:8080",
+        true,
+    )?)?
+    .preseed()
+    .to_owned();
+    ensure(
+        preseed.contains(
+            "d-i apt-setup/security_host string mirror.example.internal:8081/repository\n",
+        ),
+        "带前缀的 security 目录应将前缀并入 security_host",
+    )?;
+    ensure(
+        preseed.contains("d-i apt-setup/security_path string /repository/debian-security\n"),
+        "保留原始 security_path",
+    )?;
+    let plain = profile_with(
+        "nexus-lvm",
+        &[(
+            "/security",
+            serde_json::json!({
+                "type": "mirror",
+                "host_port": "mirror.example.internal:8081",
+                "directory": "/debian-security"
+            }),
+        )],
+    )?;
+    let plain_rendered = render(&request_with(
+        plain,
+        "vm-uefi.json",
+        "http://10.77.0.1:8080",
+        true,
+    )?)?;
+    ensure(
+        plain_rendered
+            .preseed()
+            .contains("d-i apt-setup/security_host string mirror.example.internal:8081\n"),
+        "标准 /debian-security 不应改写 security_host",
+    )?;
+    Ok(())
+}
+
+/// 验证附加 APT 仓库从 `local0` 起编号以匹配 Debian d-i `60local`。
+///
+/// # Errors
+///
+/// 渲染输出编号不从 `local0` 开始时返回错误。
+#[test]
+fn debian_apt_setup_extra_repos_local0() -> TestResult {
+    let key = include_str!("../../../xpxe-assets/tests/fixtures/test-key.asc");
+    let profile = profile_with(
+        "nexus-lvm",
+        &[(
+            "/extra_repos",
+            serde_json::json!([{
+                "url": "http://repo.example.internal/apt",
+                "suite": "trixie",
+                "components": { "items": ["main"] },
+                "key": key
+            }]),
+        )],
+    )?;
+    let preseed = render(&request_with(
+        profile,
+        "vm-uefi.json",
+        "http://10.77.0.1:8080",
+        true,
+    )?)?
+    .preseed()
+    .to_owned();
+    ensure(
+        preseed.contains(
+            "d-i apt-setup/local0/repository string http://repo.example.internal/apt trixie main\n",
+        ),
+        "第 1 个附加仓库应使用 local0",
+    )?;
+    ensure(
+        preseed.contains("d-i apt-setup/local0/key string "),
+        "第 1 个附加仓库公钥应使用 local0",
+    )?;
+    ensure(
+        !preseed.contains("apt-setup/local1/"),
+        "单个附加仓库不应跳到 local1",
     )?;
     Ok(())
 }

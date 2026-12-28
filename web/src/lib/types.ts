@@ -394,6 +394,15 @@ export interface SessionDetail {
   events: EventDetail[];
 }
 
+export interface NodeLogChunk {
+  session_id: string | null;
+  offset: number;
+  next_offset: number;
+  size: number;
+  truncated: boolean;
+  text: string;
+}
+
 // ---------- 手动 ISO 网络引导（Step 14） ----------
 export interface IsoDetection {
   family: string;

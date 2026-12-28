@@ -1,8 +1,11 @@
 // apt_sources 专有表单：AptFallback 整对象替换，suite 与 components 留空自动跟随装机配置。
 import { useState } from "react";
-import { RadioCards } from "../../../../components/ui/controls";
+import { Button } from "../../../../components/ui/button";
+import { Badge } from "../../../../components/ui/feedback";
+import { Segmented } from "../../../../components/ui/tabs";
 import { ListInput, TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
+import { maskProxyUrl } from "./PlanProxyDialog";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
 interface OfficialCache {
@@ -60,10 +63,14 @@ export function AptSourcesForm({
   settings,
   onChange,
   errors,
+  proxyUrl = null,
+  onOpenProxy,
 }: {
   settings: Record<string, unknown>;
   onChange: (value: Record<string, unknown>) => void;
   errors: Record<string, string>;
+  proxyUrl?: string | null;
+  onOpenProxy?: () => void;
 }) {
   const fallback = settings.fallback;
   const fallbackType = readFallbackType(fallback);
@@ -124,20 +131,28 @@ export function AptSourcesForm({
               onChange({ ...settings, autoclean_before_update: checked });
             }}
           />
+          <SettingRow
+            label="禁用 HTTP 管线"
+            hint="写入 99nopipelining（Pipeline-Depth 0），兼容部分内网代理"
+            dataPath="/modules/apt_sources/settings/disable_http_pipelining"
+            checked={settings.disable_http_pipelining === true}
+            onChange={(checked) => {
+              onChange({ ...settings, disable_http_pipelining: checked });
+            }}
+          />
         </SettingList>
       </PlanSectionCard>
 
       <PlanSectionCard title="兜底源策略" dataPath="/modules/apt_sources/settings/fallback">
         <div className="page-stack">
-          <RadioCards
+          <Segmented
             label="无网络源时的写入方式"
-            columns={3}
             value={fallbackType}
             onChange={handleFallbackType}
             options={[
-              { value: "official", title: enumLabel("official"), sub: "跟随发行版官方源" },
-              { value: "profile_mirror", title: enumLabel("profile_mirror"), sub: "使用装机配置镜像" },
-              { value: "none", title: enumLabel("none"), sub: "不写入兜底源" },
+              { value: "official", label: enumLabel("official") },
+              { value: "profile_mirror", label: enumLabel("profile_mirror") },
+              { value: "none", label: enumLabel("none") },
             ]}
           />
 
@@ -145,7 +160,7 @@ export function AptSourcesForm({
             <div className="plan-section-sep page-stack">
               <div className="field-grid">
                 <TextInput
-                  label="发行套件"
+                  label="系统版本"
                   path="/modules/apt_sources/settings/fallback/suite"
                   placeholder="留空跟随装机配置"
                   value={activeOfficial.suite}
@@ -198,6 +213,51 @@ export function AptSourcesForm({
                 </SettingList>
               </div>
             </div>
+          )}
+        </div>
+      </PlanSectionCard>
+
+      <PlanSectionCard
+        title="代理设置"
+        actions={
+          <div className="inline-actions">
+            <Badge tone={proxyUrl !== null ? "success" : "outline"}>
+              {proxyUrl !== null ? maskProxyUrl(proxyUrl) : "未配置"}
+            </Badge>
+            {onOpenProxy !== undefined && (
+              <Button size="sm" variant="outline" onClick={onOpenProxy}>
+                {proxyUrl !== null ? "修改代理" : "配置代理"}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="page-stack">
+          <SettingList>
+            <SettingRow
+              label="使用计划代理"
+              hint="写入 /etc/apt/apt.conf.d/95xpxe-proxy"
+              dataPath="/modules/apt_sources/settings/use_proxy"
+              checked={settings.use_proxy === true}
+              onChange={(checked) => {
+                onChange({ ...settings, use_proxy: checked });
+              }}
+            />
+          </SettingList>
+
+          {settings.use_proxy === true && (
+            <ListInput
+              label="作用域名"
+              path="/modules/apt_sources/settings/proxy_domains"
+              mono
+              placeholder="download.docker.com"
+              hint="留空作用于全部源"
+              value={Array.isArray(settings.proxy_domains) ? settings.proxy_domains.map(String) : []}
+              onChange={(value) => {
+                onChange({ ...settings, proxy_domains: value });
+              }}
+              error={errors["/modules/apt_sources/settings/proxy_domains"]}
+            />
           )}
         </div>
       </PlanSectionCard>

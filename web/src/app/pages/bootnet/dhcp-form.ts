@@ -288,10 +288,10 @@ export function formatObsKind(kind: string): string {
 }
 
 const IGNORE_REASONS: Record<string, string> = {
-  not_armed: "未武装",
+  not_armed: "未开启装机",
   unknown_mac: "未登记 MAC",
   not_pxe: "非 PXE 请求",
-  conflict: "现网冲突",
+  conflict: "DHCP 冲突",
   disabled: "已关闭",
 };
 
@@ -319,7 +319,7 @@ export function formatObsDetail(kind: string, detail: string): string {
   }
   if (tag === "boot_mac") {
     const ip = typeof parsed.ip === "string" ? parsed.ip : "";
-    const state = parsed.armed === true ? "已武装" : "未武装";
+    const state = parsed.armed === true ? "待装机" : "未开启装机";
     return [ip, state].filter((item) => item !== "").join(" · ");
   }
   if (tag === "tftp") {
@@ -338,7 +338,7 @@ export function formatObsDetail(kind: string, detail: string): string {
     const report = typeof parsed.report === "object" && parsed.report !== null ? (parsed.report as Record<string, unknown>) : parsed;
     const responders = Array.isArray(report.responders) ? report.responders.length : 0;
     const conflicts = Array.isArray(report.conflicts) ? report.conflicts.length : 0;
-    return conflicts > 0 ? `${String(responders)} 个应答者 · ${String(conflicts)} 个冲突` : `${String(responders)} 个应答者`;
+    return conflicts > 0 ? `${String(responders)} 个 DHCP 服务 · ${String(conflicts)} 个冲突` : `${String(responders)} 个 DHCP 服务`;
   }
   return trimmed;
 }

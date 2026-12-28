@@ -24,13 +24,22 @@
       "sha256": "28255daa2819f31c10138b4fa91538d5a1ebc110a6cd3ed5c3e1ed418d5691da"
     },
     {
+      "id": "docker",
+      "title": "Docker (root)",
+      "enabled": false,
+      "timeout_s": 900,
+      "continue_on_error": false,
+      "script": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
       "id": "users_keys",
       "title": "用户与公钥",
       "enabled": true,
       "timeout_s": 300,
       "continue_on_error": false,
-      "script": "#!/bin/bash\n# x-pxe 初始化模块 users_keys：用户与公钥\nset -euo pipefail\n\nif grep -qE '^#? ?SHELL=' /etc/default/useradd; then\n  sed -i -E 's|^#? ?SHELL=.*|SHELL=/bin/bash|' /etc/default/useradd\nelse\n  echo 'SHELL=/bin/bash' >> /etc/default/useradd\nfi\n",
-      "sha256": "3241ae5a31d62af6022b0a636457fd95fa02db9216013b6cf65e33fdfcd00eba"
+      "script": "#!/bin/bash\n# x-pxe 初始化模块 users_keys：用户与公钥\nset -euo pipefail\n\nif grep -qE '^#? ?SHELL=' /etc/default/useradd; then\n  sed -i -E 's|^#? ?SHELL=.*|SHELL=/bin/bash|' /etc/default/useradd\nelse\n  echo 'SHELL=/bin/bash' >> /etc/default/useradd\nfi\n\n# ---- 装机主用户：debian ----\nif id -u 'debian' &>/dev/null; then\n  loginctl enable-linger 'debian'\nfi\n",
+      "sha256": "8e435020ee19638a2ee385f37d2c996be1952dbf0425327020e830afe6b7cd3c"
     },
     {
       "id": "timezone",
@@ -96,6 +105,15 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
+      "id": "fail2ban",
+      "title": "Fail2ban 防爆破",
+      "enabled": false,
+      "timeout_s": 300,
+      "continue_on_error": false,
+      "script": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
       "id": "shell_profile",
       "title": "Shell 环境",
       "enabled": false,
@@ -152,6 +170,15 @@
     {
       "id": "history_audit",
       "title": "命令历史审计",
+      "enabled": false,
+      "timeout_s": 300,
+      "continue_on_error": false,
+      "script": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "auditd",
+      "title": "内核审计 (auditd)",
       "enabled": false,
       "timeout_s": 300,
       "continue_on_error": false,

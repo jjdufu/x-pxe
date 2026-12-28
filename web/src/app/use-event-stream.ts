@@ -7,6 +7,7 @@ export const INVALIDATES: Record<EventKind, readonly (readonly string[])[]> = {
   "node.state": [["nodes"], ["overview"]],
   "node.event": [["nodes"], ["overview"]],
   "node.alert": [["nodes"]],
+  "node.log": [],
   "task.progress": [["nodes"], ["assets"], ["overview"]],
   "config.version": [["configs"], ["assets"], ["history"], ["overview"], ["bootnet"], ["boot-menu"], ["nodes"]],
   "bootnet.health": [["bootnet"], ["overview"]],
@@ -25,6 +26,13 @@ export function useEventStream(enabled = true): StreamStatus {
   useEffect(() => {
     if (!enabled) return undefined;
     const onEvent = (event: Pushed) => {
+      if (event.kind === "node.log" && typeof event.data === "object" && event.data !== null && "node_id" in event.data) {
+        const nodeId = (event.data as { node_id?: unknown }).node_id;
+        if (typeof nodeId === "number") {
+          void client.invalidateQueries({ queryKey: ["nodes", nodeId, "logs"] });
+        }
+        return;
+      }
       const keys = Object.hasOwn(INVALIDATES, event.kind) ? INVALIDATES[event.kind as EventKind] : undefined;
       for (const key of keys ?? []) void client.invalidateQueries({ queryKey: [...key] });
     };

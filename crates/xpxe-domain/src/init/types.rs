@@ -390,3 +390,143 @@ impl FileMode {
 
 string_newtype!(FileMode);
 static_ctor!(FileMode);
+
+/// 代理地址（支持 `http` / `https` / `socks5` / `socks5h`，可选 `user:pass@` 认证）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ProxyUrl(String);
+
+impl ProxyUrl {
+    /// 解析并归一化代理地址（协议头转小写）。
+    ///
+    /// # Errors
+    ///
+    /// 协议不支持、包含控制字符/空白/引号/反斜杠、认证或主机端口不合法时返回错误。
+    pub fn parse(raw: &str) -> Result<Self, ParseError> {
+        if raw.is_empty() || raw.len() > 2048 {
+            return Err(ParseError::new("ProxyUrl", "bad_length"));
+        }
+        if raw
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '"' || ch == '\\')
+        {
+            return Err(ParseError::new("ProxyUrl", "bad_char"));
+        }
+        let Some((scheme_raw, rest)) = raw.split_once("://") else {
+            return Err(ParseError::new("ProxyUrl", "bad_scheme"));
+        };
+        let scheme = scheme_raw.to_ascii_lowercase();
+        if !matches!(scheme.as_str(), "http" | "https" | "socks5" | "socks5h") {
+            return Err(ParseError::new("ProxyUrl", "bad_scheme"));
+        }
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = rest
+            .get(..end)
+            .ok_or(ParseError::new("ProxyUrl", "bad_host"))?;
+        if authority.is_empty() {
+            return Err(ParseError::new("ProxyUrl", "bad_host"));
+        }
+        let hostport = if let Some((userinfo, hp)) = authority.rsplit_once('@') {
+            if userinfo.is_empty() || hp.is_empty() {
+                return Err(ParseError::new("ProxyUrl", "bad_host"));
+            }
+            hp
+        } else {
+            authority
+        };
+        validate_proxy_hostport(hostport)?;
+        Ok(Self(format!("{scheme}://{rest}")))
+    }
+}
+
+/// 校验代理地址的 `host[:port]` 或 `[IPv6][:port]`。
+///
+/// # Errors
+///
+/// 主机为空、IPv6 方括号未闭合或端口非 `1..=65535` 时返回错误。
+fn validate_proxy_hostport(hostport: &str) -> Result<(), ParseError> {
+    let (host, port_opt) = if let Some(inner) = hostport.strip_prefix('[') {
+        let Some((v6, after)) = inner.split_once(']') else {
+            return Err(ParseError::new("ProxyUrl", "bad_host"));
+        };
+        if after.is_empty() {
+            (v6, None)
+        } else if let Some(port) = after.strip_prefix(':') {
+            (v6, Some(port))
+        } else {
+            return Err(ParseError::new("ProxyUrl", "bad_host"));
+        }
+    } else if let Some((addr, port)) = hostport.rsplit_once(':') {
+        (addr, Some(port))
+    } else {
+        (hostport, None)
+    };
+    if host.is_empty() {
+        return Err(ParseError::new("ProxyUrl", "bad_host"));
+    }
+    if let Some(port_str) = port_opt {
+        let port: u16 = port_str
+            .parse()
+            .map_err(|_err| ParseError::new("ProxyUrl", "bad_host"))?;
+        if port == 0 {
+            return Err(ParseError::new("ProxyUrl", "bad_host"));
+        }
+    }
+    Ok(())
+}
+
+string_newtype!(ProxyUrl);
+
+/// 不走代理的地址条目（IP、IPv6、CIDR、域名或 `.local` 后缀）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct NoProxyEntry(String);
+
+impl NoProxyEntry {
+    /// 解析 `no_proxy` 单项。
+    ///
+    /// # Errors
+    ///
+    /// 为空、过长或含逗号、空白、引号及控制字符时返回错误。
+    pub fn parse(raw: &str) -> Result<Self, ParseError> {
+        if raw.is_empty() || raw.len() > 128 {
+            return Err(ParseError::new("NoProxyEntry", "bad_length"));
+        }
+        if !only_chars(raw, b"._:/[]*-") {
+            return Err(ParseError::new("NoProxyEntry", "bad_format"));
+        }
+        Ok(Self(raw.to_owned()))
+    }
+}
+
+string_newtype!(NoProxyEntry);
+static_ctor!(NoProxyEntry);
+
+/// APT 按域名走代理的匹配域名（如 `download.docker.com`）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ProxyDomain(String);
+
+impl ProxyDomain {
+    /// 解析代理匹配域名。
+    ///
+    /// # Errors
+    ///
+    /// 为空、过长、首尾为 `.`/`-` 或含非法字符时返回错误。
+    pub fn parse(raw: &str) -> Result<Self, ParseError> {
+        if raw.is_empty() || raw.len() > 253 {
+            return Err(ParseError::new("ProxyDomain", "bad_length"));
+        }
+        if raw.starts_with('.')
+            || raw.starts_with('-')
+            || raw.ends_with('.')
+            || raw.ends_with('-')
+            || !only_chars(raw, b"._:-")
+        {
+            return Err(ParseError::new("ProxyDomain", "bad_format"));
+        }
+        Ok(Self(raw.to_owned()))
+    }
+}
+
+string_newtype!(ProxyDomain);

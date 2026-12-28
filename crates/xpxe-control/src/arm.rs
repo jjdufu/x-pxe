@@ -163,6 +163,7 @@ fn push_engine_files(
     match engine {
         xpxe_domain::ProfileEngine::DebianPreseed => {
             files.push(entry("preseed.cfg", rendered.preseed()));
+            files.push(entry("early.sh", rendered.early()));
             files.push(entry("partman-early.sh", rendered.partman_early()));
         }
         xpxe_domain::ProfileEngine::UbuntuAutoinstall => {

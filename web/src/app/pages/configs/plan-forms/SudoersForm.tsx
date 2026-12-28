@@ -1,7 +1,7 @@
 // sudoers 专有表单：3 张独立分段卡片（Defaults / 免密命令别名 / 日志轮转），消除多层 fieldset 缩进。
 import { NumberField } from "../../../../components/ui/controls";
 import { Select } from "../../../../components/ui/select";
-import { LinesInput, ListInput, TextInput } from "../inputs";
+import { LinesInput, ListInput, TagInput, TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
@@ -110,21 +110,22 @@ export function SudoersForm({
           </div>
 
           <div className="field-grid">
-            <LinesInput
+            <TagInput
               label="安全 PATH"
               path="/modules/sudoers/settings/defaults/secure_path"
               mono
+              placeholder="/usr/local/sbin"
               value={asList(defaults.secure_path)}
               onChange={(value) => {
                 setDefaults({ secure_path: value });
               }}
               error={errors["/modules/sudoers/settings/defaults/secure_path"]}
             />
-            <LinesInput
+            <TagInput
               label="完整 sudo 用户"
               path="/modules/sudoers/settings/full_sudo_users"
               mono
-              hint="每行一个用户名，执行时需验证口令"
+              placeholder="ops"
               value={fullSudoUsers}
               onChange={(value) => {
                 onChange({ ...settings, full_sudo_users: value });

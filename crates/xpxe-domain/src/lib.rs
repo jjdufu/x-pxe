@@ -38,10 +38,11 @@ pub use option93::ClientArch;
 pub use provision::{
     AptComponent, AptRepo, ArmoredKey, ComponentSet, ConsoleSet, ConsoleSpec, CryptHash,
     CryptSecret, DiskMatch, DiskRule, DiskTransport, FsType, HostPort, InstallAccounts,
-    InstallerDebug, Keymap, Mirror, MirrorScheme, MountPoint, NtpServer, PartitionScheme,
-    PartitionSpec, Prefer, PrimaryUser, Profile, ProfileEngine, ProfileParts, RootAccount,
-    SecuritySource, SizeRange, SizeSpec, SuiteSet, TaskName, TaskSet, UbuntuComponent,
-    UbuntuOptions, UnixAbsPath, UnixGroup, Upgrade, default_exclude_models, hash_fingerprint,
+    InstallHooks, InstallerDebug, Keymap, MAX_HOOK_LEN, Mirror, MirrorScheme, MountPoint,
+    NtpServer, PartitionScheme, PartitionSpec, Prefer, PrimaryUser, Profile, ProfileEngine,
+    ProfileParts, RootAccount, SecuritySource, SizeRange, SizeSpec, SuiteSet, TaskName, TaskSet,
+    UbuntuComponent, UbuntuOptions, UnixAbsPath, UnixGroup, Upgrade, default_exclude_models,
+    hash_fingerprint,
 };
 pub use value::{
     BootToken, Fqdn, Hostname, HttpUrl, Ipv4Cidr, Locale, MacAddr, PackageName, ParseError,

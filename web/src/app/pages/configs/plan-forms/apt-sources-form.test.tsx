@@ -40,7 +40,8 @@ describe("AptSourcesForm 整对象替换", () => {
       />,
     );
 
-    expect(screen.getByText("发行套件")).toBeTruthy();
+    expect(screen.getByText("禁用 HTTP 管线")).toBeTruthy();
+    expect(screen.getByText("系统版本")).toBeTruthy();
 
     await user.click(screen.getByText("沿用装机镜像"));
     const mirror = readFallback();
@@ -48,7 +49,7 @@ describe("AptSourcesForm 整对象替换", () => {
     expect("suite" in mirror).toBe(false);
     expect("security" in mirror).toBe(false);
     expect("components" in mirror).toBe(false);
-    expect(screen.queryByText("发行套件")).toBeNull();
+    expect(screen.queryByText("系统版本")).toBeNull();
 
     await user.click(screen.getByText("不配置"));
     const none = readFallback();
@@ -64,6 +65,14 @@ describe("AptSourcesForm 整对象替换", () => {
       security: false,
       components: ["main", "contrib"],
     });
-    expect(screen.getByText("发行套件")).toBeTruthy();
+    expect(screen.getByText("系统版本")).toBeTruthy();
+    await user.click(screen.getByText("禁用 HTTP 管线"));
+    await user.click(screen.getByText("使用计划代理"));
+    const domainInput = screen.getByLabelText("作用域名");
+    await user.type(domainInput, "download.docker.com{Enter}");
+    const updated = JSON.parse(screen.getByTestId("state").textContent) as Record<string, unknown>;
+    expect(updated.disable_http_pipelining).toBe(true);
+    expect(updated.use_proxy).toBe(true);
+    expect(updated.proxy_domains).toEqual(["download.docker.com"]);
   });
 });

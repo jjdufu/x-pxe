@@ -20,8 +20,8 @@ const DELETABLE_STATES = new Set(["idle", "ready", "failed"]);
 
 function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean }): MenuEntry[] {
   return [
-    { kind: "item", value: "arm", label: "武装", disabled: !role.canOperate || !canArm(node) },
-    { kind: "item", value: "disarm", label: "取消武装", disabled: !role.canOperate || !canDisarm(node) },
+    { kind: "item", value: "arm", label: "开始装机", disabled: !role.canOperate || !canArm(node) },
+    { kind: "item", value: "disarm", label: "取消装机", disabled: !role.canOperate || !canDisarm(node) },
     { kind: "divider", value: "arm-end" },
     { kind: "item", value: "eject", label: "弹出介质", disabled: !role.canOperate || node.channel.type !== "redfish" },
     { kind: "item", value: "reset", label: "重置为空闲", disabled: !role.canOperate || node.state !== "failed" },
@@ -29,7 +29,7 @@ function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean })
     { kind: "item", value: "copy", label: "复制 MAC" },
     { kind: "item", value: "open", label: "打开详情" },
     { kind: "divider", value: "d2" },
-    { kind: "item", value: "rearm", label: "重新装机", danger: true, disabled: !role.canOperate || node.state !== "ready" },
+    { kind: "item", value: "rearm", label: "重装系统", danger: true, disabled: !role.canOperate || node.state !== "ready" },
     { kind: "item", value: "deploy", label: "Redfish 部署", danger: true, disabled: !role.canOperate || node.channel.type !== "redfish" || node.state !== "armed" },
     { kind: "divider", value: "danger-end" },
     { kind: "item", value: "delete", label: "删除节点", danger: true, disabled: !role.isAdmin || !DELETABLE_STATES.has(node.state) },
@@ -75,7 +75,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
     }
   };
 
-  // URL 参数触发武装确认：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
+  // URL 参数触发装机确认：/nodes?node=<id>&action=arm（确认框关闭时清除 action）
   const action = params.get("action");
   const shown: Pending = pending ?? (action === "arm" && openNode !== undefined ? { kind: "arm", nodes: [openNode] } : null);
 
@@ -172,6 +172,36 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
             },
           ]}
           rowMenu={(row) => rowMenu(row, role)}
+          rowQuickAction={(row) => {
+            if (!role.canOperate) return null;
+            if (canArm(row)) {
+              return (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setPending({ kind: "arm", nodes: [row] });
+                  }}
+                >
+                  开始装机
+                </Button>
+              );
+            }
+            if (canDisarm(row)) {
+              return (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setPending({ kind: "disarm", nodes: [row] });
+                  }}
+                >
+                  取消
+                </Button>
+              );
+            }
+            return null;
+          }}
           onRowMenu={onMenu}
           onRowActivate={(row) => {
             setOpen(row.id);
@@ -189,7 +219,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                         setPending({ kind: "arm", nodes: selected.filter(canArm) });
                       }}
                     >
-                      批量武装 ({selected.filter(canArm).length})
+                      批量开始装机 ({selected.filter(canArm).length})
                     </Button>
                     <Button
                       size="sm"
@@ -199,7 +229,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                         setPending({ kind: "disarm", nodes: selected.filter(canDisarm) });
                       }}
                     >
-                      批量取消武装 ({selected.filter(canDisarm).length})
+                      批量取消装机 ({selected.filter(canDisarm).length})
                     </Button>
                   </>
                 ),

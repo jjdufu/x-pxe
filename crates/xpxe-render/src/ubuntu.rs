@@ -47,6 +47,7 @@ pub(crate) fn render_ubuntu(request: &RenderRequest) -> Result<RenderedInstall, 
         cmdline,
         preseed: String::new(),
         preseed_md5: String::new(),
+        early: String::new(),
         disk_select,
         partman_early: String::new(),
         late,
@@ -321,20 +322,29 @@ fn render_ubuntu_early(request: &RenderRequest) -> Result<String, RenderError> {
             build_curtin_config(partitions, false)?,
         ),
     };
+    let pre_partition = crate::disk::normalize_hook(&request.profile().hooks().pre_partition);
+    let base = request.session_base();
     render_named(
         "ubuntu-early.sh",
         UBUNTU_EARLY,
         &UbuntuEarlyCtx {
-            disk_url: format!("{}/disk-select.sh", request.session_base()),
-            user_data_url: format!("{}/autoinstall/user-data", request.session_base()),
+            logs_url: format!("{base}/logs"),
+            disk_url: format!("{base}/disk-select.sh"),
+            user_data_url: format!("{base}/autoinstall/user-data"),
             fail_prefix: format!(
                 "event=installer.failed event_id={} reason=disk_selection inventory=",
                 request.event_id().as_str()
             ),
-            fail_url: format!("{}/events/installer.failed", request.session_base()),
+            fail_url: format!("{base}/events/installer.failed"),
+            stage_prefix: format!(
+                "event=installer.stage event_id={}.installer.stage.storage stage=storage disk=",
+                request.event_id().as_str()
+            ),
+            stage_url: format!("{base}/events/installer.stage"),
             storage_mode,
             uefi_config_json: &uefi_cfg,
             bios_config_json: &bios_cfg,
+            pre_partition: pre_partition.as_deref(),
         },
     )
 }
@@ -487,6 +497,7 @@ fn render_ubuntu_late(request: &RenderRequest, unit: &str) -> Result<String, Ren
         .iter()
         .map(|item| format!("console={}", item.as_str()))
         .collect();
+    let post_install = crate::disk::normalize_hook(&request.profile().hooks().post_install);
     render_named(
         "ubuntu-late.sh",
         UBUNTU_LATE,
@@ -501,6 +512,11 @@ fn render_ubuntu_late(request: &RenderRequest, unit: &str) -> Result<String, Ren
             unit,
             root_hash,
             console_cmdline: console_args.join(" "),
+            post_install: post_install.as_deref(),
+            stage_late: format!(
+                "event=installer.stage event_id={event_id}.installer.stage.late stage=late"
+            ),
+            stage_url: format!("{base}/events/installer.stage"),
             finished: format!("event=installer.finished event_id={event_id}"),
             finished_url: format!("{base}/events/installer.finished"),
         },
@@ -519,6 +535,8 @@ struct Empty;
 /// `ubuntu-early.sh` 上下文。
 #[derive(Serialize)]
 struct UbuntuEarlyCtx<'a> {
+    /// 日志上报地址。
+    logs_url: String,
     /// `disk-select.sh` 地址。
     disk_url: String,
     /// `user-data` 回退拉取地址。
@@ -527,12 +545,18 @@ struct UbuntuEarlyCtx<'a> {
     fail_prefix: String,
     /// 失败上报地址。
     fail_url: String,
+    /// 阶段事件前缀。
+    stage_prefix: String,
+    /// 阶段事件地址。
+    stage_url: String,
     /// 存储模式：`lvm` / `direct` / `custom`。
     storage_mode: &'a str,
     /// UEFI 自定义 Curtin JSON。
     uefi_config_json: &'a str,
     /// BIOS 自定义 Curtin JSON。
     bios_config_json: &'a str,
+    /// 可选分区前钩子脚本。
+    pre_partition: Option<&'a str>,
 }
 
 /// `ubuntu-late.sh` 上下文。
@@ -552,6 +576,12 @@ struct UbuntuLateCtx<'a> {
     root_hash: Option<&'a str>,
     /// 目标系统 GRUB 控制台参数。
     console_cmdline: String,
+    /// 可选装机后钩子脚本。
+    post_install: Option<&'a str>,
+    /// 阶段事件正文。
+    stage_late: String,
+    /// 阶段事件地址。
+    stage_url: String,
     /// 完成上报正文。
     finished: String,
     /// 完成上报地址。

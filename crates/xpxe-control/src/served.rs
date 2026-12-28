@@ -314,7 +314,7 @@ pub(crate) async fn get(
             "preseed.cfg",
             &ip,
         ),
-        "partman-early.sh" | "ubuntu-early.sh" | "disk-select.sh" | "late.sh" => {
+        "early.sh" | "partman-early.sh" | "ubuntu-early.sh" | "disk-select.sh" | "late.sh" => {
             text(&app, &authorize(&app, &token, Resource::Preseed)?, &rest)
         }
         "autoinstall/user-data" | "autoinstall/meta-data" | "autoinstall/vendor-data" => {

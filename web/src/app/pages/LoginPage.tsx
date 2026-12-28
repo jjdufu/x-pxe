@@ -56,10 +56,7 @@ export function LoginPage() {
     <div className="login-wrap">
       <div className="login-brand">
         <span className="brand-mark" data-mark="x" aria-hidden="true" />
-        <div>
-          <h1 className="brand-title">x-pxe</h1>
-          <div className="brand-sub">Debian 13 自动装机</div>
-        </div>
+        <h1 className="brand-title">x-pxe</h1>
       </div>
       <form
         className="ui-card login-card"
@@ -108,7 +105,6 @@ export function LoginPage() {
           {wait > 0 ? <span className="tabular">请等待 {wait} 秒</span> : busy ? "登录中…" : "登录"}
         </Button>
       </form>
-      <footer className="login-footer">裸金属装机控制面</footer>
     </div>
   );
 }

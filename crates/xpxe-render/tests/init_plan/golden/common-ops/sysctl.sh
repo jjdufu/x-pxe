@@ -62,6 +62,7 @@ vm.vfs_cache_pressure = 50
 # ------ 文件监控（kubelet / 同步类）------
 fs.fanotify.max_queued_events = 65536
 fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 8192
 
 # ------ 安全（与 Calico/K8s 兼容）------
 net.ipv4.conf.all.accept_redirects = 0

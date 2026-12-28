@@ -5,5 +5,9 @@ cat > /etc/security/limits.d/{{ file_name }} << 'XPXE_EOF'
 * hard nproc  {{ nproc }}
 * soft core   {{ core }}
 * hard core   {{ core }}
+{% if include_root %}
+root soft nofile {{ nofile }}
+root hard nofile {{ nofile }}
+{% endif %}
 # End of file
 XPXE_EOF

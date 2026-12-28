@@ -200,42 +200,55 @@ for (const viewport of VIEWPORTS) {
       const profilePills = profileStageNav.locator(".module-pick");
       await expect(profilePills).toHaveCount(6);
       const profileBoxes = await page.evaluate(() => {
+        const header = document.querySelector<HTMLElement>(".editor-header")?.getBoundingClientRect();
         const bar = document.querySelector<HTMLElement>(".save-bar")?.getBoundingClientRect();
         const nav = document.querySelector<HTMLElement>('[data-testid="profile-stage-nav"]')?.getBoundingClientRect();
-        const head = document.querySelector<HTMLElement>('[data-testid="profile-form"] .plan-module-head')?.getBoundingClientRect();
         const body = document.querySelector<HTMLElement>('[data-testid="profile-form"] .module-form-body')?.getBoundingClientRect();
         const main = document.querySelector<HTMLElement>(".app-main");
         return {
+          header,
           bar,
           nav,
-          head,
           body,
           overflowX: main === null ? 0 : main.scrollWidth - main.clientWidth,
         };
       });
       expect(profileBoxes.overflowX).toBe(0);
+      const saveBarGaps = await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll<HTMLElement>(".save-bar .inline-actions > button")).map((el) =>
+          el.getBoundingClientRect(),
+        );
+        const gaps: number[] = [];
+        for (let i = 1; i < btns.length; i += 1) {
+          const prev = btns[i - 1];
+          const curr = btns[i];
+          if (prev !== undefined && curr !== undefined && Math.abs(prev.top - curr.top) < 8) {
+            gaps.push(curr.left - prev.right);
+          }
+        }
+        return gaps;
+      });
+      for (const gap of saveBarGaps) expect(gap).toBeGreaterThanOrEqual(6);
+      expect(profileBoxes.header).not.toBeUndefined();
       expect(profileBoxes.bar).not.toBeUndefined();
       expect(profileBoxes.nav).not.toBeUndefined();
-      expect(profileBoxes.head).not.toBeUndefined();
       expect(profileBoxes.body).not.toBeUndefined();
-      if (profileBoxes.bar && profileBoxes.nav && profileBoxes.head && profileBoxes.body) {
+      if (profileBoxes.header && profileBoxes.bar && profileBoxes.nav && profileBoxes.body) {
         expect(Math.abs(profileBoxes.bar.left - profileBoxes.nav.left)).toBeLessThanOrEqual(2);
         expect(Math.abs(profileBoxes.bar.right - profileBoxes.nav.right)).toBeLessThanOrEqual(2);
-        expect(Math.abs(profileBoxes.nav.left - profileBoxes.head.left)).toBeLessThanOrEqual(2);
-        expect(Math.abs(profileBoxes.nav.right - profileBoxes.head.right)).toBeLessThanOrEqual(2);
-        expect(Math.abs(profileBoxes.head.left - profileBoxes.body.left)).toBeLessThanOrEqual(2);
-        expect(Math.abs(profileBoxes.head.right - profileBoxes.body.right)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.header.left - profileBoxes.body.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(profileBoxes.header.right - profileBoxes.body.right)).toBeLessThanOrEqual(2);
+        // 合并顶栏：导航紧贴操作栏底部（无独立缝隙）
+        expect(Math.abs(profileBoxes.nav.top - profileBoxes.bar.bottom)).toBeLessThanOrEqual(2);
       }
-      // 逐项切换全部 6 个分组：确认零原始 JSON 框、零横向溢出，且所有标签与标题坐标零抖动（<= 0.5px）
+      // 逐项切换全部 6 个分组：确认零原始 JSON 框、零横向溢出，且所有标签坐标零抖动（<= 0.5px）
       const readProfileCoords = () =>
         page.evaluate(() => {
           const pills = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="profile-stage-nav"] .module-pick')).map((el) => {
             const rect = el.getBoundingClientRect();
             return { x: rect.x, y: rect.y, w: rect.width };
           });
-          const head = document.querySelector<HTMLElement>('[data-testid="profile-form"] .plan-module-head')?.getBoundingClientRect();
-          const h3 = document.querySelector<HTMLElement>('[data-testid="profile-form"] .plan-module-head h3')?.getBoundingClientRect();
-          return { pills, headX: head?.x ?? 0, headY: head?.y ?? 0, h3X: h3?.x ?? 0, h3Y: h3?.y ?? 0 };
+          return { pills };
         });
       const initialCoords = await readProfileCoords();
       for (const pill of await profilePills.all()) {
@@ -244,10 +257,6 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByTestId("profile-form").getByText("JSON", { exact: true })).toHaveCount(0);
         expect(await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
         const now = await readProfileCoords();
-        expect(Math.abs(now.headX - initialCoords.headX)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(now.headY - initialCoords.headY)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(now.h3X - initialCoords.h3X)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(now.h3Y - initialCoords.h3Y)).toBeLessThanOrEqual(0.5);
         for (let i = 0; i < initialCoords.pills.length; i += 1) {
           const a = initialCoords.pills[i];
           const b = now.pills[i];
@@ -257,10 +266,22 @@ for (const viewport of VIEWPORTS) {
           }
         }
       }
-      // 验证用户与密码及分区专有结构化表单已生效
+      // 验证 HTTP 代理开关按需展示、无哈希/指纹 UI、stepper 紧凑定宽及分区专有结构化表单已生效
+      await profileStageNav.getByRole("button", { name: /镜像源与软件包/u }).click();
+      await expect(page.locator('[data-path="/mirror/proxy"]')).toHaveCount(0);
+      await page.getByText("使用 HTTP 代理", { exact: true }).click();
+      await expect(page.locator('[data-path="/mirror/proxy"] input')).toBeVisible();
       await profileStageNav.getByRole("button", { name: /用户与密码/u }).click();
       await expect(page.getByTestId("profile-form").getByText("root 账户", { exact: true })).toBeVisible();
       await expect(page.getByTestId("profile-form").getByText("安装期主用户", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("profile-form").getByText("粘贴哈希", { exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("profile-form").getByText(/指纹/u)).toHaveCount(0);
+      await profileStageNav.getByRole("button", { name: /选盘规则/u }).click();
+      const stepperWidths = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>(".module-form-body .stepper")).map((el) => el.getBoundingClientRect().width),
+      );
+      expect(stepperWidths.length).toBeGreaterThanOrEqual(2);
+      for (const width of stepperWidths) expect(width).toBeLessThanOrEqual(200);
       await profileStageNav.getByRole("button", { name: /分区方案/u }).click();
       await page.getByTestId("profile-form").getByText("自定义", { exact: true }).click();
       await expect(page.getByTestId("profile-form").getByRole("button", { name: "添加分区" })).toBeVisible();
@@ -279,7 +300,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator(".bootnet-layout")).toHaveCount(0);
       const bootnetStrip = page.getByTestId("bootnet-health-strip");
       await expect(bootnetStrip).toBeVisible();
-      await expect(bootnetStrip).not.toContainText(/dhcp_ignored=/u);
+      await expect(bootnetStrip).not.toContainText(/dhcp_ignored=|dhcp_replies|dhcp replies/u);
       const bootnetBoxes = await page.evaluate(() => {
         const strip = document.querySelector<HTMLElement>('[data-testid="bootnet-health-strip"]')?.getBoundingClientRect();
         const settings = document.querySelector<HTMLElement>('[data-testid="bootnet-settings-card"]')?.getBoundingClientRect();
@@ -294,6 +315,29 @@ for (const viewport of VIEWPORTS) {
         expect(Math.abs(bootnetBoxes.settings.left - bootnetBoxes.rules.left)).toBeLessThanOrEqual(2);
         expect(Math.abs(bootnetBoxes.settings.right - bootnetBoxes.rules.right)).toBeLessThanOrEqual(2);
       }
+      // Switch 与同行 32px Select 垂直中心对齐（<= 2px）
+      const rulesAlign = await page.evaluate(() => {
+        const rulesCard = document.querySelector<HTMLElement>('[data-testid="bootnet-rules-card"]');
+        if (rulesCard === null) return null;
+        const select = rulesCard.querySelector<HTMLElement>(".ui-select-trigger")?.getBoundingClientRect();
+        const switches = Array.from(rulesCard.querySelectorAll<HTMLElement>(".switch-field-align .switch-row")).map((el) => el.getBoundingClientRect());
+        return { selectMid: select ? select.top + select.height / 2 : 0, switchMids: switches.map((r) => r.top + r.height / 2) };
+      });
+      expect(rulesAlign).not.toBeNull();
+      for (const mid of rulesAlign?.switchMids ?? []) {
+        expect(Math.abs(mid - (rulesAlign?.selectMid ?? 0))).toBeLessThanOrEqual(2);
+      }
+      // DHCP 服务器模式：租期与权威模式垂直中心对齐
+      await page.getByTestId("bootnet-health-strip").getByText("DHCP 服务器", { exact: true }).click();
+      const dhcpAlign = await page.evaluate(() => {
+        const settingsCard = document.querySelector<HTMLElement>('[data-testid="bootnet-settings-card"]');
+        if (settingsCard === null) return null;
+        const input = settingsCard.querySelector<HTMLElement>('input[type="number"]')?.getBoundingClientRect();
+        const sw = settingsCard.querySelector<HTMLElement>(".switch-field-align .switch-row")?.getBoundingClientRect();
+        return { inputMid: input ? input.top + input.height / 2 : 0, switchMid: sw ? sw.top + sw.height / 2 : 0 };
+      });
+      expect(dhcpAlign).not.toBeNull();
+      expect(Math.abs((dhcpAlign?.switchMid ?? 0) - (dhcpAlign?.inputMid ?? 0))).toBeLessThanOrEqual(2);
 
       // 3. BootMenuPage
       await page.goto("/boot-menu");
@@ -447,7 +491,7 @@ for (const viewport of VIEWPORTS) {
       expect(external).toHaveLength(0);
     });
 
-    test("设置页 3-Tab 2 列等高卡与资产页 5 卡同行等高齐平", async ({ page, external }) => {
+    test("设置页 3-Tab 2 列等高卡与资产页精简无重复卡片", async ({ page, external }) => {
       await mockApi(page);
 
       await page.goto("/settings");
@@ -458,7 +502,7 @@ for (const viewport of VIEWPORTS) {
         .evaluate((el) => getComputedStyle(el).borderBottomWidth);
       expect(settingsTabsBorder).toBe("0px");
       await expect(page.getByText("装机超时")).toBeVisible();
-      await expect(page.getByText("运行环境（只读）")).toBeVisible();
+      await expect(page.getByText("运行环境", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "主题设置" })).toHaveCount(0);
       await expect(page.locator(".skeleton")).toHaveCount(0);
 
@@ -481,43 +525,85 @@ for (const viewport of VIEWPORTS) {
         expect(rightCard.left).toBeGreaterThanOrEqual(leftCard.right);
       }
 
+      const canvasSettings = await page.locator(".canvas").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, width: r.width, right: r.right };
+      });
+      const tab1Width = await page.locator(".settings-grid-2").evaluate((el) => el.getBoundingClientRect().width);
+
       await page.getByRole("tab", { name: "会话与令牌" }).click();
       await expect(page.getByRole("table", { name: "API 令牌" })).toBeVisible();
       await expect(page.getByRole("table", { name: "活动会话" })).toBeVisible();
+      const tab2Width = await page.locator('[data-table="tokens"]').evaluate((el) => el.closest(".ui-card")?.getBoundingClientRect().width ?? 0);
+      expect(Math.abs(tab2Width - tab1Width)).toBeLessThanOrEqual(2);
 
       await page.getByRole("tab", { name: "用户管理" }).click();
       await expect(page.getByRole("table", { name: "用户" })).toBeVisible();
+      const tab3Width = await page.locator('[data-table="users"]').evaluate((el) => el.getBoundingClientRect().width);
+      expect(Math.abs(tab3Width - tab1Width)).toBeLessThanOrEqual(2);
 
       await page.goto("/assets");
+      const canvasAssets = await page.locator(".canvas").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, width: r.width, right: r.right };
+      });
+      expect(Math.abs(canvasAssets.width - canvasSettings.width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(canvasAssets.left - canvasSettings.left)).toBeLessThanOrEqual(2);
+
+      await page.goto("/boot-network");
+      const bootnetStripBar = page.getByTestId("bootnet-health-strip").locator('.tabs-bar.tabs-underline[role="tablist"]');
+      await expect(bootnetStripBar).toBeVisible();
+      const canvasBootnet = await page.locator(".canvas").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, width: r.width, right: r.right };
+      });
+      expect(Math.abs(canvasBootnet.width - canvasSettings.width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(canvasBootnet.left - canvasSettings.left)).toBeLessThanOrEqual(2);
+
+      await page.goto("/observations");
+      const obsTablist = page.locator('.tabs-bar.tabs-underline[role="tablist"]');
+      await expect(obsTablist).toBeVisible();
+      await expect(page.locator(".table-search-input")).toBeVisible();
+      const obsAlign = await page.evaluate(() => {
+        const tab = document.querySelector<HTMLElement>('.tabs-bar.tabs-underline[role="tablist"]')?.getBoundingClientRect();
+        const search = document.querySelector<HTMLElement>('.table-search-input')?.getBoundingClientRect();
+        const refresh = Array.from(document.querySelectorAll<HTMLElement>(".table-toolbar-right button")).find((el) => el.textContent.includes("刷新"))?.getBoundingClientRect();
+        return {
+          tabMid: tab ? tab.top + tab.height / 2 : 0,
+          searchMid: search ? search.top + search.height / 2 : 0,
+          refreshMid: refresh ? refresh.top + refresh.height / 2 : 0,
+        };
+      });
+      expect(Math.abs(obsAlign.tabMid - obsAlign.searchMid)).toBeLessThanOrEqual(2);
+      expect(Math.abs(obsAlign.refreshMid - obsAlign.searchMid)).toBeLessThanOrEqual(2);
+
+      await page.goto("/assets");
+      await expect(page.locator('.tabs-bar.tabs-underline[role="tablist"]')).toBeVisible();
+      await expect(page.locator(".table-search-input")).toBeVisible();
+      const assetsAlign = await page.evaluate(() => {
+        const tab = document.querySelector<HTMLElement>('.tabs-bar.tabs-underline[role="tablist"]')?.getBoundingClientRect();
+        const search = document.querySelector<HTMLElement>('.table-search-input')?.getBoundingClientRect();
+        const btn = document.querySelector<HTMLElement>(".table-toolbar-right button")?.getBoundingClientRect();
+        return {
+          tabMid: tab ? tab.top + tab.height / 2 : 0,
+          searchMid: search ? search.top + search.height / 2 : 0,
+          btnMid: btn ? btn.top + btn.height / 2 : 0,
+        };
+      });
+      expect(Math.abs(assetsAlign.tabMid - assetsAlign.searchMid)).toBeLessThanOrEqual(2);
+      expect(Math.abs(assetsAlign.btnMid - assetsAlign.searchMid)).toBeLessThanOrEqual(2);
       const assetsTabsBorder = await page
         .locator('.tabs-bar[role="tablist"]')
         .first()
         .evaluate((el) => getComputedStyle(el).borderBottomWidth);
       expect(assetsTabsBorder).toBe("0px");
-      const assetGrid = page.locator(".asset-kind-grid");
-      await expect(assetGrid).toBeVisible();
-      const assetBoxes = await assetGrid.evaluate((container): Box[] =>
-        Array.from(container.children).map((child) => {
-          const rect = child.getBoundingClientRect();
-          return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height };
-        }),
-      );
-      expect(assetBoxes).toHaveLength(5);
-      const assetTops = assetBoxes.map((box) => box.top);
-      const assetHeights = assetBoxes.map((box) => box.height);
-      const assetBottoms = assetBoxes.map((box) => box.bottom);
-      expect(Math.max(...assetTops) - Math.min(...assetTops)).toBeLessThanOrEqual(2);
-      expect(Math.max(...assetHeights) - Math.min(...assetHeights)).toBeLessThanOrEqual(2);
-      expect(Math.max(...assetBottoms) - Math.min(...assetBottoms)).toBeLessThanOrEqual(2);
-      for (let i = 1; i < assetBoxes.length; i += 1) {
-        const prev = assetBoxes[i - 1];
-        const curr = assetBoxes[i];
-        expect(prev).toBeDefined();
-        expect(curr).toBeDefined();
-        if (prev !== undefined && curr !== undefined) {
-          expect(curr.left).toBeGreaterThanOrEqual(prev.right);
-        }
-      }
+      await expect(page.locator(".asset-kind-card")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "获取资产" })).toBeVisible();
+      const assetsOverflow = await page.evaluate(() => {
+        const main = document.querySelector<HTMLElement>(".app-main");
+        return main === null ? 0 : main.scrollWidth - main.clientWidth;
+      });
+      expect(assetsOverflow).toBe(0);
 
       expect(external).toHaveLength(0);
     });
@@ -586,16 +672,43 @@ for (const viewport of VIEWPORTS) {
         expect(await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
       }
     }
-    expect(visited).toBe(20);
+    expect(visited).toBe(23);
     const preview = page.getByTestId("plan-preview-btn");
     await preview.click();
-    await expect(page.getByRole("dialog").getByRole("tab")).toHaveCount(3);
+    await expect(page.getByRole("dialog").getByRole("tab")).toHaveCount(2);
     await page.keyboard.press("Escape");
     await expect(preview).toBeFocused();
     expect(api.writes()).toEqual([]);
     expect(external).toEqual([]);
   });
 }
+
+test("用户与公钥全局单列且附加用户三框同高对齐", async ({ page, external }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = await mockApi(page);
+  await page.goto("/system-tuning/2");
+  await page.locator('[data-testid="plan-stage-nav"] .stage-tab[data-stage="identity"]').click();
+  await page.locator('.module-list .module-pick', { hasText: "用户与公钥" }).click();
+  await expect(page.getByText("附加用户", { exact: true })).toBeVisible();
+
+  const shellBox = await page.locator('[data-path="/modules/users_keys/settings/useradd_default_shell"] .ui-select-trigger').boundingBox();
+  const rootKeysBox = await page.locator('[data-path="/modules/users_keys/settings/root_authorized_keys"] textarea').boundingBox();
+  if (!shellBox || !rootKeysBox) throw new Error("全局设置控件不可见");
+  expect(rootKeysBox.y).toBeGreaterThanOrEqual(shellBox.y + shellBox.height);
+
+  const nameInput = page.locator('[data-path="/modules/users_keys/settings/users/0/name"] input');
+  const userShell = page.locator('[data-path="/modules/users_keys/settings/users/0/shell"] .ui-select-trigger');
+  const groupsTag = page.locator('[data-path="/modules/users_keys/settings/users/0/groups"] .tag-input');
+  const [b1, b2, b3] = await Promise.all([nameInput.boundingBox(), userShell.boundingBox(), groupsTag.boundingBox()]);
+  if (!b1 || !b2 || !b3) throw new Error("附加用户三列控件不可见");
+  expect(Math.abs(b1.y - b2.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(b1.y - b3.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(b1.height - 32)).toBeLessThanOrEqual(1);
+  expect(Math.abs(b2.height - 32)).toBeLessThanOrEqual(1);
+  expect(Math.abs(b3.height - 32)).toBeLessThanOrEqual(1);
+  expect(api.writes()).toEqual([]);
+  expect(external).toEqual([]);
+});
 
 test("窄屏超时数值对齐，动作位于标题行", async ({ page, external }) => {
   await mockApi(page);

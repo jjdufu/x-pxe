@@ -459,23 +459,58 @@ pub(crate) fn ensure_not_archived(app: &App, id: i64) -> Outcome<()> {
     Ok(())
 }
 
-/// 解析允许软归档的配置种类（仅 `profile` / `init_plan` / `bmc`）。
+/// 解析允许删除的配置种类（仅 `profile` / `init_plan` / `bmc`）。
 ///
 /// # Errors
 ///
-/// 单例或节点规格返回 400 `ARCHIVE_UNSUPPORTED`，未知种类返回 404。
-fn archivable_kind(kind: &str) -> Outcome<ConfigKind> {
+/// 单例或节点规格返回 400 `DELETE_UNSUPPORTED`，未知种类返回 404。
+fn deletable_kind(kind: &str) -> Outcome<ConfigKind> {
     match kind {
         "profile" => Ok(ConfigKind::Profile),
         "init_plan" => Ok(ConfigKind::InitPlan),
         "bmc" => Ok(ConfigKind::Bmc),
         "boot_network" | "dhcp_rules" | "timeouts" | "boot_menu" | "asset_channels"
         | "node_spec" => Err(Failure::bad_request(
-            "ARCHIVE_UNSUPPORTED",
-            format!("{kind} 不支持归档"),
+            "DELETE_UNSUPPORTED",
+            format!("{kind} 不支持删除"),
         )),
         other => Err(Failure::not_found(format!("未知配置种类 {other}"))),
     }
+}
+
+/// 校验未关闭且未过期的装机会话未固定引用该配置。
+///
+/// # Errors
+///
+/// 仍被活动装机会话引用时返回 409 `IN_USE`。
+fn check_unused_by_active_sessions(
+    app: &App,
+    kind: ConfigKind,
+    id: i64,
+    name: &str,
+) -> Outcome<()> {
+    let pins = app.store.tokens().open_pins(app.now())?;
+    let in_use = pins.iter().any(|pin| match kind {
+        ConfigKind::Profile => pin.profile.object_id == id,
+        ConfigKind::InitPlan => pin
+            .init_plan
+            .as_ref()
+            .is_some_and(|ref_| ref_.object_id == id),
+        ConfigKind::BootNetwork
+        | ConfigKind::DhcpRules
+        | ConfigKind::Timeouts
+        | ConfigKind::AssetChannels
+        | ConfigKind::NodeSpec
+        | ConfigKind::Bmc
+        | ConfigKind::BootMenu => false,
+    });
+    if in_use {
+        return Err(Failure::conflict(
+            "IN_USE",
+            format!("{} {name} 仍被活动装机会话引用，无法删除", kind.as_str()),
+        ));
+    }
+    Ok(())
 }
 
 /// 校验当前存活节点的 `node_spec` 未引用该配置对象。
@@ -510,7 +545,7 @@ fn check_unused_by_nodes(app: &App, kind: ConfigKind, id: i64, name: &str) -> Ou
         Err(Failure::conflict(
             "IN_USE",
             format!(
-                "{} {name} 仍被节点 {} 引用，无法归档",
+                "{} {name} 仍被节点 {} 引用，无法删除",
                 kind.as_str(),
                 users.join("、")
             ),
@@ -518,18 +553,18 @@ fn check_unused_by_nodes(app: &App, kind: ConfigKind, id: i64, name: &str) -> Ou
     }
 }
 
-/// `POST /configs/{kind}/{id}/archive`：软归档 `profile`/`init_plan`/`bmc`（仅无存活节点引用时允许）。
+/// `DELETE /configs/{kind}/{id}`：彻底删除 `profile`/`init_plan`/`bmc`（仅无存活节点和活动装机会话引用时允许）。
 ///
 /// # Errors
 ///
-/// 角色不足（403）、种类不支持归档（400）、对象不存在（404）或仍被节点引用（409 `IN_USE`）时返回错误。
-pub(crate) async fn archive(
+/// 角色不足（403）、种类不支持删除（400）、对象不存在（404）或仍被引用（409 `IN_USE`）时返回错误。
+pub(crate) async fn delete(
     State(app): State<Arc<App>>,
     principal: Principal,
     Path((kind, id)): Path<(String, i64)>,
 ) -> Outcome<Json<Value>> {
     principal.require(Role::Operator)?;
-    let config_kind = archivable_kind(&kind)?;
+    let config_kind = deletable_kind(&kind)?;
     let info = app.store.configs().info(id)?;
     if info.kind != config_kind.as_str() {
         return Err(Failure::bad_request(
@@ -538,16 +573,17 @@ pub(crate) async fn archive(
         ));
     }
     check_unused_by_nodes(&app, config_kind, id, &info.name)?;
-    let archived = app.store.configs().archive(config_kind, id, app.now())?;
+    check_unused_by_active_sessions(&app, config_kind, id, &info.name)?;
+    let deleted = app.store.configs().delete(config_kind, id)?;
     app.log_op(
         &principal.actor(),
-        "config.archive",
+        "config.delete",
         &format!("{kind}:{id}"),
         "ok",
     );
     app.push(
         "config.version",
-        json!({ "kind": kind, "object_id": id, "archived": true }),
+        json!({ "kind": kind, "object_id": id, "deleted": true }),
     );
-    Ok(Json(json!(archived)))
+    Ok(Json(json!(deleted)))
 }

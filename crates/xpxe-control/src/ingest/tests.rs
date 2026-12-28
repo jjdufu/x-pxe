@@ -51,6 +51,9 @@ fn parses_text_and_json() -> TestResult {
         "引导令牌",
     )?;
     ensure(classify("module.started")?.1.is_none(), "模块事件只记进度")?;
+    let stage = classify("installer.stage")?;
+    ensure_eq(&stage.0, &TokenKind::Boot, "阶段事件需要引导令牌")?;
+    ensure(stage.1.is_none(), "阶段事件只记进度")?;
     ensure(classify("evil").is_err(), "白名单")?;
     Ok(())
 }

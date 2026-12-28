@@ -32,16 +32,45 @@ impl RootLogin {
     }
 }
 
+/// `AddressFamily`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AddressFamily {
+    /// 不指定（沿用 sshd 默认 `any`）。
+    #[default]
+    Any,
+    /// 仅 IPv4（`inet`）。
+    Inet,
+    /// 仅 IPv6（`inet6`）。
+    Inet6,
+}
+
+impl AddressFamily {
+    /// sshd 取值。
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Inet => "inet",
+            Self::Inet6 => "inet6",
+        }
+    }
+}
+
 /// 模块 9：sshd drop-in。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sshd {
     /// drop-in 文件名。
     pub dropin_name: SafeFileName,
+    /// `AddressFamily`。
+    pub address_family: AddressFamily,
     /// `PermitRootLogin`。
     pub permit_root_login: RootLogin,
     /// `PasswordAuthentication`。
     pub password_authentication: Flag,
+    /// `KbdInteractiveAuthentication`（`None` 时不写入）。
+    pub kbd_interactive_authentication: Option<Flag>,
     /// `X11Forwarding`。
     pub x11_forwarding: Flag,
     /// `X11UseLocalhost`。
@@ -70,8 +99,10 @@ impl Default for Sshd {
     fn default() -> Self {
         Self {
             dropin_name: SafeFileName::from_static("jwczjzl.conf"),
+            address_family: AddressFamily::Any,
             permit_root_login: RootLogin::No,
             password_authentication: Flag::OFF,
+            kbd_interactive_authentication: None,
             x11_forwarding: Flag::OFF,
             x11_use_localhost: Flag::ON,
             allow_tcp_forwarding: Flag::ON,

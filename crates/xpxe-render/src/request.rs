@@ -255,6 +255,8 @@ pub struct RenderedInstall {
     preseed: String,
     /// preseed 的 MD5（小写十六进制）。
     preseed_md5: String,
+    /// early 日志上报钩子（Debian 引擎）。
+    early: String,
     /// 选盘脚本。
     disk_select: String,
     /// partman early 钩子（Debian 引擎）。
@@ -282,6 +284,8 @@ pub struct RenderedParts {
     pub preseed: String,
     /// MD5。
     pub preseed_md5: String,
+    /// early 日志上报钩子。
+    pub early: String,
     /// 选盘脚本。
     pub disk_select: String,
     /// partman 钩子。
@@ -307,6 +311,7 @@ impl RenderedInstall {
             cmdline: parts.cmdline,
             preseed: parts.preseed,
             preseed_md5: parts.preseed_md5,
+            early: parts.early,
             disk_select: parts.disk_select,
             partman_early: parts.partman_early,
             late: parts.late,
@@ -357,6 +362,12 @@ impl RenderedInstall {
     #[must_use]
     pub fn preseed_md5(&self) -> &str {
         &self.preseed_md5
+    }
+
+    /// early 日志上报钩子。
+    #[must_use]
+    pub fn early(&self) -> &str {
+        &self.early
     }
 
     /// 选盘脚本。

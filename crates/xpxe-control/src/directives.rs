@@ -97,6 +97,7 @@ pub(crate) fn snapshot(app: &App) -> Outcome<DirectiveSnapshot> {
             .acknowledged_conflicts
             .clone_from(&volatile.acknowledged);
         snapshot.probe_nonce = volatile.probe_nonce;
+        snapshot.leases_rev = volatile.leases_rev;
     }
     Ok(snapshot)
 }

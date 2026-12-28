@@ -1,7 +1,7 @@
 // 资产页“ISO 镜像”标签（Step 14 §3.5）：分块上传（断点续传）+ 进度、ISO 表（卷标、大小、SHA-256、识别结果、引用条目）、
 // 删除前 AlertDialog 列出引用它的菜单条目。
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { CopyButton } from "../../../components/ui/code";
 import { DataTable } from "../../../components/ui/data-table";
@@ -87,24 +87,39 @@ function Uploader({ maxBytes }: { maxBytes: number }) {
   );
 }
 
-export function IsoTab() {
+export function IsoTab({ tabs }: { tabs?: ReactNode }) {
   const query = useIsos();
   const { isAdmin: admin } = useRole();
   const { perform, busy } = useAction();
   const [expanded, setExpanded] = useState(false);
   const populated = (query.data?.items.length ?? 0) > 0;
   const [pending, setPending] = useState<IsoItem | null>(null);
+  const isoActions = (
+    <div className="inline-actions">
+      {populated && query.data && (
+        <span className="muted-text tabular">已用 {fmtBytes(query.data.usage_bytes)} / 配额 {fmtBytes(query.data.quota_bytes)}</span>
+      )}
+      {admin && populated && (
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={expanded}
+          aria-controls="iso-upload"
+          onClick={() => {
+            setExpanded(!expanded);
+          }}
+        >
+          {expanded ? "收起" : "展开上传表单"}
+        </Button>
+      )}
+    </div>
+  );
   return (
     <div className="page-stack">
-      {!admin && <Alert title="只读">需要管理员权限</Alert>}
-      {populated && query.data && (
-        <div className="row-between iso-usage">
-          <span className="muted-text tabular">已用 {fmtBytes(query.data.usage_bytes)} / 配额 {fmtBytes(query.data.quota_bytes)}</span>
-          {admin && <Button variant="outline" aria-expanded={expanded} aria-controls="iso-upload" onClick={() => { setExpanded(!expanded); }}>
-            {expanded ? "收起" : "展开上传表单"}
-          </Button>}
-        </div>
+      {!populated && tabs !== undefined && (
+        <div className="tabs-header">{tabs}</div>
       )}
+      {!admin && <Alert title="只读">需要管理员权限</Alert>}
       {admin && query.isSuccess && (
         <div id="iso-upload" hidden={populated && !expanded}>
           <Uploader maxBytes={query.data?.max_bytes ?? 16 * 1024 * 1024 * 1024} />
@@ -121,6 +136,8 @@ export function IsoTab() {
               <DataTable<IsoItem>
                 id="isos"
                 label="ISO 镜像"
+                toolbarLeading={tabs}
+                primaryAction={isoActions}
                 rows={view.items}
                 rowKey={(row) => row.iso.sha256}
                 searchText={(row) => `${row.iso.label} ${row.iso.volume_id} ${row.iso.sha256} ${row.iso.detected_family}`}

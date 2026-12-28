@@ -90,7 +90,7 @@ fn bash_syntax(label: &str, script: &str) -> TestResult {
 fn presets_snapshot_and_syntax() -> TestResult {
     for preset in TargetPlan::PRESETS {
         let rendered = render(&TargetPlan::load_preset(preset)?)?;
-        ensure_eq(&rendered.modules.len(), &20, "20 个模块")?;
+        ensure_eq(&rendered.modules.len(), &23, "23 个模块")?;
         for module in &rendered.modules {
             let label = format!("{preset}-{}", module.id.as_str());
             ensure(module.script.starts_with("#!/bin/bash\n"), &label)?;
@@ -284,11 +284,21 @@ fn injection_is_quoted() -> TestResult {
     for module in &rendered.modules {
         bash_syntax(&format!("evil-{}", module.id.as_str()), &module.script)?;
     }
-    let users = &rendered.modules.get(2).ok_or("缺 users_keys")?.script;
+    let users = &rendered
+        .modules
+        .iter()
+        .find(|module| module.id == ModuleId::UsersKeys)
+        .ok_or("缺 users_keys")?
+        .script;
     let quoted = "'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtCscA5CqkUDclClV2dKSGH4JxR2vLulpTgLR34Pz1l x'\\''$(id)`id`;rm -rf /'";
     ensure(users.contains(quoted), "公钥被单引号转义")?;
     ensure(!users.contains(&format!("echo {evil_key}")), "没有裸插值")?;
-    let snippet = &rendered.modules.get(18).ok_or("缺 custom_snippet")?.script;
+    let snippet = &rendered
+        .modules
+        .iter()
+        .find(|module| module.id == ModuleId::CustomSnippet)
+        .ok_or("缺 custom_snippet")?
+        .script;
     ensure(!snippet.contains("uname -r"), "片段正文不以明文出现")?;
     ensure(snippet.contains("'n'\\''$(reboot)'"), "片段名被转义")?;
     ensure(
@@ -331,6 +341,178 @@ fn snippet_checks() -> TestResult {
     Ok(())
 }
 
+/// 验证 Debian 13 与 Debian 12 运维模板及新增特性渲染结果。
+///
+/// # Errors
+///
+/// 关键配置缺失或脚本语法无效时返回错误。
+#[test]
+fn debian_13_and_12_rendered_features() -> TestResult {
+    let find = |plan: &RenderedPlan, id: ModuleId| -> TestResult<String> {
+        plan.modules
+            .iter()
+            .find(|module| module.id == id)
+            .map(|module| module.script.clone())
+            .ok_or_else(|| format!("缺少模块 {}", id.as_str()).into())
+    };
+    let d13 = render(&TargetPlan::load_preset("debian-13-ops")?)?;
+    let d12 = render(&TargetPlan::load_preset("debian-12-ops")?)?;
+    let air = render(&TargetPlan::load_preset("airgapped-ops")?)?;
+
+    ensure(
+        find(&d13, ModuleId::Packages)?.contains("libaio1t64"),
+        "d13 libaio1t64",
+    )?;
+    ensure(
+        find(&d12, ModuleId::Packages)?.contains("'libaio1'"),
+        "d12 libaio1",
+    )?;
+    ensure(
+        find(&d13, ModuleId::Fail2ban)?.contains("backend = systemd"),
+        "fail2ban systemd backend",
+    )?;
+    ensure(
+        find(&d13, ModuleId::Auditd)?.contains("/etc/audit/rules.d/50-exec.rules"),
+        "auditd rules",
+    )?;
+    ensure(
+        find(&d13, ModuleId::Limits)?.contains("root soft nofile 655350")
+            && find(&d13, ModuleId::Limits)?.contains("* soft core   0"),
+        "limits root 与 core=0",
+    )?;
+    ensure(
+        find(&d13, ModuleId::SystemdManager)?.contains("DefaultLimitNOFILE=65535:655350"),
+        "systemd DefaultLimitNOFILE",
+    )?;
+    ensure(
+        find(&d13, ModuleId::HistoryAudit)?.contains("PROMPT_COMMAND=\"history -a"),
+        "history_audit 强化模式",
+    )?;
+    ensure(
+        find(&d13, ModuleId::Sshd)?.contains("AddressFamily inet")
+            && find(&d13, ModuleId::Sshd)?.contains("KbdInteractiveAuthentication no"),
+        "sshd AddressFamily 与 KbdInteractiveAuthentication",
+    )?;
+    ensure(
+        find(&d13, ModuleId::Sysctl)?.contains("fs.inotify.max_user_instances = 8192"),
+        "sysctl inotify 实例上限",
+    )?;
+    ensure(
+        find(&air, ModuleId::AptSources)?.contains("99nopipelining"),
+        "airgapped 禁用 HTTP 管线",
+    )?;
+    Ok(())
+}
+
+/// 构造附加用户测试样本。
+///
+/// # Errors
+///
+/// 名称或组无效时返回错误。
+fn mk_managed_user(
+    name: &str,
+    password: xpxe_domain::init::UserPassword,
+    groups: &[&str],
+    copy_root_keys: Flag,
+) -> TestResult<xpxe_domain::init::ManagedUser> {
+    let mut parsed = Vec::new();
+    for group in groups {
+        parsed.push(xpxe_domain::UnixGroup::parse(group)?);
+    }
+    Ok(xpxe_domain::init::ManagedUser {
+        name: xpxe_domain::UnixUser::parse(name)?,
+        shell: xpxe_domain::init::UserShell::Bash,
+        password,
+        groups: parsed,
+        authorized_keys: Vec::new(),
+        copy_root_keys,
+        linger: Flag::OFF,
+    })
+}
+
+/// 取出 `users_keys` 渲染脚本正文。
+///
+/// # Errors
+///
+/// 缺失模块时返回错误。
+fn users_keys_script(rendered: &RenderedPlan) -> TestResult<String> {
+    rendered
+        .modules
+        .iter()
+        .find(|module| module.id == ModuleId::UsersKeys)
+        .map(|module| module.script.clone())
+        .ok_or_else(|| "缺 users_keys".into())
+}
+
+/// 验证装机主用户同步、同名覆盖与附加用户三态口令渲染。
+///
+/// # Errors
+///
+/// 渲染内容或脚本语法不符时返回错误。
+#[test]
+fn users_keys_primary_user_and_password_modes() -> TestResult {
+    use xpxe_domain::CryptSecret;
+    use xpxe_domain::init::UserPassword;
+
+    let key = SshPublicKey::parse(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtCscA5CqkUDclClV2dKSGH4JxR2vLulpTgLR34Pz1l ops@test",
+    )?;
+    let secret = CryptSecret::parse(
+        "$6$xpxesaltxpxesalt$iFdzdNjxB/OBPF2XSlT.u.sRRMJraJo0vQhUZ5SC65wTzKtg3D9EK5pe8kURU4jdOBRVVOFFTXkn0lEjKv7Am.",
+    )?;
+    let mut plan = TargetPlan::load_preset("minimal")?;
+    plan.modules.users_keys.settings.root_authorized_keys = vec![key];
+    plan.modules.users_keys.settings.users = vec![
+        mk_managed_user("keepuser", UserPassword::Keep, &["sudo"], Flag::ON)?,
+        mk_managed_user("lockuser", UserPassword::Locked, &[], Flag::OFF)?,
+        mk_managed_user(
+            "hashuser",
+            UserPassword::Hash { hash: secret },
+            &[],
+            Flag::OFF,
+        )?,
+    ];
+    let script = users_keys_script(&render(&plan)?)?;
+    bash_syntax("users-keys-modes", &script)?;
+    ensure(
+        script.contains("# ---- 装机主用户：debian ----"),
+        "同步主用户",
+    )?;
+    ensure(
+        !script.contains("passwd -l 'debian'") && !script.contains("usermod -p 'debian'"),
+        "不改主用户密码",
+    )?;
+    ensure(
+        !script.contains("passwd -l 'keepuser'") && !script.contains("usermod -p 'keepuser'"),
+        "Keep 不动密码",
+    )?;
+    ensure(
+        script.contains("passwd -l 'lockuser'"),
+        "Locked 执行 passwd -l",
+    )?;
+    ensure(
+        script.contains("usermod -p '$6$xpxesaltxpxesalt$"),
+        "Hash 执行 usermod -p",
+    )?;
+    ensure(
+        script.contains("loginctl enable-linger 'debian'"),
+        "默认启用 linger",
+    )?;
+    plan.modules.users_keys.settings.users.push(mk_managed_user(
+        "debian",
+        UserPassword::Keep,
+        &["sudo"],
+        Flag::ON,
+    )?);
+    let overridden = users_keys_script(&render(&plan)?)?;
+    bash_syntax("users-keys-override", &overridden)?;
+    ensure(
+        !overridden.contains("# ---- 装机主用户：debian ----"),
+        "同名覆盖主用户块",
+    )?;
+    Ok(())
+}
+
 /// 改一个 sysctl 字段，只有 sysctl 模块出现差异。
 ///
 /// # Errors
@@ -357,6 +539,181 @@ fn diff_between_versions() -> TestResult {
             &DiffLine::Added("vm.swappiness = 1".to_owned()),
         ],
         "一删一增",
+    )?;
+    Ok(())
+}
+
+/// 取出 Docker 模块脚本正文。
+///
+/// # Errors
+///
+/// 缺失模块时返回错误。
+fn docker_script(plan: &RenderedPlan) -> TestResult<String> {
+    plan.modules
+        .iter()
+        .find(|module| module.id == ModuleId::Docker)
+        .map(|module| module.script.clone())
+        .ok_or_else(|| "缺 docker".into())
+}
+
+/// 验证 Docker (root) 模块直连与仅 APT 代理渲染。
+///
+/// # Errors
+///
+/// 渲染内容或脚本语法不符时返回错误。
+#[test]
+fn docker_module_direct_and_proxy() -> TestResult {
+    use xpxe_domain::init::ProxyUrl;
+
+    let mut plan = TargetPlan::load_preset("minimal")?;
+    plan.modules.docker.enabled = Flag::ON;
+    let direct = docker_script(&render(&plan)?)?;
+    bash_syntax("docker-direct", &direct)?;
+    ensure(!direct.contains(" -x "), "直连不含 -x")?;
+    ensure(
+        direct.contains("rm -f /etc/apt/apt.conf.d/95docker-proxy"),
+        "直连清理代理文件",
+    )?;
+    ensure(
+        !direct.contains("/etc/docker/daemon.json"),
+        "直连不写 daemon.json",
+    )?;
+    ensure(
+        direct.contains(
+            "docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
+        ),
+        "安装 Docker 软件包",
+    )?;
+    ensure(
+        direct.contains("systemctl enable --now docker"),
+        "默认启用 docker 服务",
+    )?;
+
+    plan.proxy.url = Some(ProxyUrl::parse("http://user:p'a$s@192.168.26.100:7893")?);
+    plan.modules.docker.settings.use_apt_proxy = Flag::ON;
+    plan.modules.docker.settings.enable_service = Flag::OFF;
+    let apt_only = docker_script(&render(&plan)?)?;
+    bash_syntax("docker-apt-proxy", &apt_only)?;
+    ensure(
+        apt_only.contains("-x 'http://user:p'\\''a$s@192.168.26.100:7893'"),
+        "curl 代理参数单引号安全转义",
+    )?;
+    ensure(
+        apt_only.contains("<< 'XPXE_EOF'\nAcquire::https::Proxy::download.docker.com \"http://user:p'a$s@192.168.26.100:7893\";\nXPXE_EOF"),
+        "APT 代理配置单引号 heredoc",
+    )?;
+    ensure(
+        !apt_only.contains("/etc/docker/daemon.json"),
+        "未勾选守护进程代理时不写 daemon.json",
+    )?;
+    ensure(
+        !apt_only.contains("systemctl enable --now docker"),
+        "关闭服务自启",
+    )?;
+    Ok(())
+}
+
+/// 验证 Docker (root) 模块守护进程 `daemon.json` 代理与重启生效。
+///
+/// # Errors
+///
+/// 渲染内容、JSON 结构或脚本语法不符时返回错误。
+#[test]
+fn docker_module_daemon_json_proxy() -> TestResult {
+    use xpxe_domain::init::{NoProxyEntry, ProxyUrl};
+
+    let mut plan = TargetPlan::load_preset("minimal")?;
+    plan.modules.docker.enabled = Flag::ON;
+    plan.proxy.url = Some(ProxyUrl::parse("http://user:p'a$s@192.168.26.100:7893")?);
+    plan.proxy.no_proxy = vec![
+        NoProxyEntry::parse("127.0.0.1")?,
+        NoProxyEntry::parse("192.168.26.0/24")?,
+        NoProxyEntry::parse(".local")?,
+    ];
+    plan.modules.docker.settings.use_apt_proxy = Flag::ON;
+    plan.modules.docker.settings.use_daemon_proxy = Flag::ON;
+    plan.modules.docker.settings.enable_service = Flag::ON;
+    let full = docker_script(&render(&plan)?)?;
+    bash_syntax("docker-full-proxy", &full)?;
+    ensure(
+        full.contains("chmod 600 /etc/docker/daemon.json"),
+        "daemon.json 仅 root 可读",
+    )?;
+    ensure(
+        full.contains("systemctl enable docker\nsystemctl restart docker"),
+        "写 daemon.json 后重启 docker 生效",
+    )?;
+    let daemon_raw = heredoc(
+        &full,
+        "cat > /etc/docker/daemon.json << 'XPXE_EOF'",
+        "XPXE_EOF",
+    )
+    .ok_or("缺少 daemon.json heredoc")?;
+    let daemon_val: serde_json::Value = serde_json::from_str(daemon_raw)?;
+    ensure_eq(
+        &daemon_val,
+        &serde_json::json!({
+            "proxies": {
+                "http-proxy": "http://user:p'a$s@192.168.26.100:7893",
+                "https-proxy": "http://user:p'a$s@192.168.26.100:7893",
+                "no-proxy": "127.0.0.1,192.168.26.0/24,.local"
+            }
+        }),
+        "daemon.json 结构与内容一致",
+    )?;
+    Ok(())
+}
+
+/// 验证 `apt_sources` 按域名与全局模式写入 `95xpxe-proxy` 且位于 `apt-get update` 之前。
+///
+/// # Errors
+///
+/// 渲染内容或脚本语法不符时返回错误。
+#[test]
+fn apt_sources_proxy_rendering() -> TestResult {
+    use xpxe_domain::init::{ProxyDomain, ProxyUrl};
+
+    let find = |plan: &RenderedPlan| -> TestResult<String> {
+        plan.modules
+            .iter()
+            .find(|module| module.id == ModuleId::AptSources)
+            .map(|module| module.script.clone())
+            .ok_or_else(|| "缺 apt_sources".into())
+    };
+
+    let mut plan = TargetPlan::load_preset("minimal")?;
+    plan.proxy.url = Some(ProxyUrl::parse("http://user:p$s@192.168.26.100:7893")?);
+    plan.modules.apt_sources.settings.use_proxy = Flag::ON;
+
+    let global = find(&render(&plan)?)?;
+    bash_syntax("apt-proxy-global", &global)?;
+    let proxy_pos = global
+        .find("/etc/apt/apt.conf.d/95xpxe-proxy")
+        .ok_or("缺少 95xpxe-proxy")?;
+    let update_pos = global.find("apt-get update").ok_or("缺少 apt-get update")?;
+    ensure(proxy_pos < update_pos, "代理配置在 apt-get update 之前")?;
+    ensure(
+        global.contains("Acquire::https::Proxy \"http://user:p$s@192.168.26.100:7893\";"),
+        "全局 HTTPS 代理",
+    )?;
+
+    plan.modules.apt_sources.settings.proxy_domains = vec![
+        ProxyDomain::parse("download.docker.com")?,
+        ProxyDomain::parse("deb.debian.org")?,
+    ];
+    let scoped = find(&render(&plan)?)?;
+    bash_syntax("apt-proxy-scoped", &scoped)?;
+    ensure(
+        scoped.contains(
+            "Acquire::https::Proxy::download.docker.com \"http://user:p$s@192.168.26.100:7893\";",
+        ) && scoped.contains(
+            "Acquire::https::Proxy::deb.debian.org \"http://user:p$s@192.168.26.100:7893\";",
+        ),
+        "按域名写 APT 代理",
+    )?;
+    ensure(
+        !scoped.contains("Acquire::http::Proxy \""),
+        "按域名模式不写全局代理",
     )?;
     Ok(())
 }

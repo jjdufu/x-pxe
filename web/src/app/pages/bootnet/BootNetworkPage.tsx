@@ -1,15 +1,16 @@
-// 引导网络：顶部守护态势与现网扫描横幅 + 单列全宽网络设置/地址池租约/外部 DHCP 片段/DHCP 规则卡片。
+// 引导网络：一体化吸顶模式顶栏（模式 Tab + 状态 + 诊断/检测/保存）+ 全宽参数与地址池租约卡片。
 import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { CodeBlock } from "../../../components/ui/code";
-import { RadioCards, Switch } from "../../../components/ui/controls";
+import { Switch } from "../../../components/ui/controls";
 import { DataTable } from "../../../components/ui/data-table";
 import { AlertDialog } from "../../../components/ui/dialog";
 import { Alert, Badge } from "../../../components/ui/feedback";
 import { Field, Input } from "../../../components/ui/field";
 import { Card, CardLabel } from "../../../components/ui/layout";
+import { Popover } from "../../../components/ui/overlay";
 import { Select } from "../../../components/ui/select";
-import { Tabs } from "../../../components/ui/tabs";
+import { TabStrip, Tabs } from "../../../components/ui/tabs";
 import { api } from "../../../lib/api";
 import { fmtTime } from "../../../lib/format";
 import type { BootnetStatus, DhcpLease, DhcpServerConfig } from "../../../lib/types";
@@ -27,38 +28,45 @@ import {
 } from "./dhcp-form";
 
 const MODES = [
-  { value: "proxy_dhcp", title: "ProxyDHCP", sub: "补充引导信息" },
-  { value: "dhcp_server", title: "DHCP 服务器", sub: "分配地址池与引导" },
-  { value: "external_dhcp", title: "复用现有 DHCP", sub: "仅提供 TFTP/HTTP" },
-  { value: "redfish_only", title: "仅 Redfish", sub: "BMC 虚拟介质" },
+  { value: "proxy_dhcp", label: "ProxyDHCP" },
+  { value: "dhcp_server", label: "DHCP 服务器" },
+  { value: "external_dhcp", label: "复用现有 DHCP" },
+  { value: "redfish_only", label: "仅 Redfish" },
 ];
 
 const EXTERNAL: Record<string, string> = {
-  correct: "现有 DHCP 已正确配置",
+  correct: "现有 DHCP 配置正确",
   missing_next_server: "缺少 next-server",
   file_mismatch: "引导文件不一致",
-  no_dhcp: "未发现 DHCP 服务器",
+  no_dhcp: "未发现 DHCP 服务",
 };
 
 const COUNTER_LABELS: Record<string, string> = {
-  dhcp_received: "已接收",
-  dhcp_replied: "已应答",
-  dhcp_ignored: "已忽略",
-  dhcp_discovered: "已发现",
-  dhcp_offered: "已分配",
-  dhcp_acked: "已确认",
-  dhcp_nak: "已拒绝",
-  proxy_replied: "Proxy 应答",
-  tftp_served: "TFTP 分发",
-  tftp_errors: "TFTP 错误",
-  http_served: "HTTP 分发",
+  dhcp_received: "DHCP 接收",
+  dhcp_replies: "DHCP 应答",
+  dhcp_ignored: "DHCP 忽略",
+  dhcp_malformed: "格式错误",
+  dhcp_rate_limited: "限速丢弃",
+  dhcp_paused: "冲突暂停",
+  tftp_completed: "TFTP 完成",
+  tftp_failed: "TFTP 失败",
 };
 
 function counterLabel(name: string): string {
   return COUNTER_LABELS[name] ?? name.replaceAll("_", " ");
 }
 
-function HealthProbeStrip({ status }: { status: BootnetStatus | null }) {
+function BootnetHeader({
+  mode,
+  onModeChange,
+  status,
+  saveControl,
+}: {
+  mode: string;
+  onModeChange: (next: string) => void;
+  status: BootnetStatus | null;
+  saveControl: React.ReactNode;
+}) {
   const { perform, busy } = useAction();
   const { canOperate } = useRole();
   const [confirm, setConfirm] = useState(false);
@@ -66,83 +74,102 @@ function HealthProbeStrip({ status }: { status: BootnetStatus | null }) {
   const probe = beat?.probe ?? null;
   const conflicts = probe?.conflicts ?? [];
   const activeCounters = beat === null ? [] : Object.entries(beat.counters).filter(([, value]) => value > 0);
+  const externalWarn =
+    conflicts.length === 0 && probe !== null && probe.external !== null && probe.external !== "correct"
+      ? (EXTERNAL[probe.external] ?? probe.external)
+      : null;
 
   return (
-    <Card className="bootnet-health-strip" data-testid="bootnet-health-strip">
-      <div className="bootnet-health-main">
-        <div className="bootnet-health-metrics">
+    <>
+      <div className="tabs-header" data-testid="bootnet-health-strip">
+        <div className="tabs-header-main">
+          <TabStrip
+            label="DHCP 模式"
+            value={mode}
+            onChange={onModeChange}
+            items={MODES}
+          />
           {beat === null ? (
-            <>
-              <Badge tone="neutral" dot>
-                未上报
-              </Badge>
-              <span className="muted-text">尚未收到引导网络服务心跳</span>
-            </>
+            <Badge tone="neutral" dot>
+              未连接
+            </Badge>
           ) : (
-            <>
-              <Badge tone={status?.healthy === true ? "success" : "danger"} dot>
-                {status?.healthy === true ? "健康" : "异常"}
-              </Badge>
-              {beat.detail !== null && <span className="muted-text">{beat.detail}</span>}
-              <span className="save-bar-sep" aria-hidden="true" />
-              <strong>{bootnetModeLabel(beat.mode)}</strong>
-              <span className="save-bar-sep" aria-hidden="true" />
-              <span className="mono">{beat.listening.join(", ") || "—"}</span>
-              <span className="save-bar-sep" aria-hidden="true" />
-              <span className="muted-text tabular">心跳 {fmtTime(status?.heartbeat?.received_at ?? null)}</span>
-              <div className="bootnet-counter-row">
-                {activeCounters.length === 0 ? (
-                  <span className="bootnet-counter-pill">
-                    计数 <strong>0</strong>
-                  </span>
-                ) : (
-                  activeCounters.map(([name, value]) => (
-                    <span key={name} className="bootnet-counter-pill">
-                      {counterLabel(name)} <strong>{value}</strong>
-                    </span>
-                  ))
-                )}
-              </div>
-            </>
+            <Badge tone={status?.healthy === true ? "success" : "danger"} dot>
+              {status?.healthy === true ? "正常" : "异常"}
+            </Badge>
           )}
+          {conflicts.length > 0 && (
+            <Badge tone="warn">冲突 {conflicts.length}</Badge>
+          )}
+          {externalWarn !== null && <Badge tone="warn">{externalWarn}</Badge>}
         </div>
-        <div className="row-gap">
-          {probe !== null && <span className="muted-text tabular">扫描于 {fmtTime(probe.at)}</span>}
+        <div className="tabs-header-trailing">
+          {beat !== null && (
+            <Popover
+              title="网络诊断"
+              content={
+                <div className="page-stack">
+                  <dl className="kv">
+                    <dt>当前运行</dt>
+                    <dd>{bootnetModeLabel(beat.mode)}</dd>
+                    <dt>监听端口</dt>
+                    <dd className="mono">{beat.listening.join(", ") || "—"}</dd>
+                    <dt>最近通信</dt>
+                    <dd className="tabular">{fmtTime(status?.heartbeat?.received_at ?? null)}</dd>
+                    {probe !== null && (
+                      <>
+                        <dt>上次检测</dt>
+                        <dd className="tabular">{fmtTime(probe.at)}</dd>
+                      </>
+                    )}
+                    {activeCounters.map(([name, value]) => (
+                      <div key={name} className="kv-row">
+                        <dt>{counterLabel(name)}</dt>
+                        <dd className="mono tabular">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {probe !== null && probe.responders.length > 0 && (
+                    <div className="page-stack">
+                      <span className="muted-text">发现的 DHCP 服务</span>
+                      <ul className="list-plain">
+                        {probe.responders.map((item) => (
+                          <li key={item.server} className="row-gap">
+                            <span className="mono">{item.server}</span>
+                            <Badge tone="outline">{item.class}</Badge>
+                            {item.file !== null && <span className="mono muted-text">{item.file}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              }
+            >
+              <Button size="sm" variant="outline">
+                诊断
+              </Button>
+            </Popover>
+          )}
           <Button
             size="sm"
             variant="outline"
             disabled={busy || !canOperate}
             onClick={() => {
-              void perform({ success: "已请求重新扫描", failure: "扫描失败", invalidate: [["bootnet"]], run: () => api("/bootnet/scan", { method: "POST" }) });
+              void perform({ success: "已请求检测", failure: "检测失败", invalidate: [["bootnet"]], run: () => api("/bootnet/scan", { method: "POST" }) });
             }}
           >
-            重新扫描
+            检测冲突
           </Button>
+          <span className="save-bar-sep" aria-hidden="true" />
+          {saveControl}
         </div>
       </div>
-
-      {probe !== null && (
-        <div className="bootnet-probe-row">
-          <span className="muted-text">现网扫描</span>
-          {probe.external !== null && <Badge tone={probe.external === "correct" ? "success" : "warn"}>{EXTERNAL[probe.external] ?? probe.external}</Badge>}
-          {probe.responders.length === 0 ? (
-            <span className="muted-text">未发现其他 DHCP 应答</span>
-          ) : (
-            probe.responders.map((item) => (
-              <span key={item.server} className="row-gap">
-                <span className="mono">{item.server}</span>
-                <Badge>{item.class}</Badge>
-                {item.file !== null && <span className="mono muted-text">{item.file}</span>}
-              </span>
-            ))
-          )}
-        </div>
-      )}
 
       {conflicts.length > 0 && (
         <Alert
           tone="warn"
-          title={`发现 ${String(conflicts.length)} 个冲突的引导应答者`}
+          title={`发现 ${String(conflicts.length)} 个冲突的 DHCP 服务`}
           action={
             <Button
               size="sm"
@@ -163,8 +190,8 @@ function HealthProbeStrip({ status }: { status: BootnetStatus | null }) {
       <AlertDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="确认现网冲突"
-        description="确认后本机将继续应答 PXE 请求；同网段的其他引导服务器可能导致机器从错误来源引导。"
+        title="确认 DHCP 冲突"
+        description="确认后本机将继续响应 PXE 请求；同网段的其他 DHCP 服务可能导致目标机引导异常。"
         confirmLabel="确认冲突"
         busy={busy}
         onConfirm={() => {
@@ -173,7 +200,7 @@ function HealthProbeStrip({ status }: { status: BootnetStatus | null }) {
           });
         }}
       />
-    </Card>
+    </>
   );
 }
 
@@ -379,11 +406,63 @@ function DhcpServerFields({
 
 function LeasesCard({ showEmpty }: { showEmpty: boolean }) {
   const query = useBootnetLeases();
+  const { perform, busy } = useAction();
+  const { canOperate } = useRole();
+  const [confirmAll, setConfirmAll] = useState(false);
   const data = query.data ?? null;
   const pool = data?.pool ?? null;
   const leases = data?.leases ?? [];
   const now = data?.now ?? 0;
+  const expiredCount = leases.filter((lease) => lease.expires_at <= now).length;
   if (!showEmpty && pool === null && leases.length === 0) return null;
+
+  const deleteLeases = (body: { ips: string[] } | { scope: "expired" | "all" }, success: string) =>
+    perform({
+      success,
+      failure: "清除失败",
+      invalidate: [["bootnet", "leases"], ["bootnet"]],
+      run: () => api("/bootnet/leases", { method: "DELETE", body }),
+    });
+
+  const leaseActions = (
+    <div className="inline-actions">
+      {canOperate && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || expiredCount === 0}
+            onClick={() => {
+              void deleteLeases({ scope: "expired" }, "已清除过期租约");
+            }}
+          >
+            清除过期
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || leases.length === 0}
+            onClick={() => {
+              setConfirmAll(true);
+            }}
+          >
+            清空全部
+          </Button>
+        </>
+      )}
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={query.isFetching}
+        onClick={() => {
+          void query.refetch();
+        }}
+      >
+        刷新
+      </Button>
+    </div>
+  );
+
   return (
     <Card data-testid="bootnet-leases-card">
       <div className="page-stack">
@@ -402,16 +481,7 @@ function LeasesCard({ showEmpty }: { showEmpty: boolean }) {
               </>
             )}
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={query.isFetching}
-            onClick={() => {
-              void query.refetch();
-            }}
-          >
-            刷新
-          </Button>
+          {leases.length === 0 && leaseActions}
         </div>
         {leases.length === 0 ? (
           <p className="muted-text">暂无租约</p>
@@ -419,8 +489,40 @@ function LeasesCard({ showEmpty }: { showEmpty: boolean }) {
           <DataTable<DhcpLease>
             id="dhcp-leases"
             label="DHCP 租约"
+            searchLabel="搜索 DHCP 租约"
             rows={leases}
             rowKey={(row) => row.ip}
+            selectable={canOperate}
+            inlineBulk
+            primaryAction={leaseActions}
+            {...(canOperate
+              ? {
+                  bulkActions: (selected: DhcpLease[]) => (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || selected.length === 0}
+                      onClick={() => {
+                        void deleteLeases({ ips: selected.map((item) => item.ip) }, `已清除 ${String(selected.length)} 条租约`);
+                      }}
+                    >
+                      清除选中 ({selected.length})
+                    </Button>
+                  ),
+                  rowAction: (row: DhcpLease) => (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        void deleteLeases({ ips: [row.ip] }, `已清除 ${row.ip}`);
+                      }}
+                    >
+                      清除
+                    </Button>
+                  ),
+                }
+              : {})}
             searchText={(row) => `${row.ip} ${row.mac} ${row.hostname ?? ""}`}
             columns={[
               { id: "ip", header: "IP", cell: (row) => row.ip, data: true },
@@ -440,6 +542,19 @@ function LeasesCard({ showEmpty }: { showEmpty: boolean }) {
           />
         )}
       </div>
+      <AlertDialog
+        open={confirmAll}
+        onOpenChange={setConfirmAll}
+        title="清空全部租约"
+        description="清空后当前在线主机可能出现 IP 冲突。"
+        confirmLabel="清空"
+        busy={busy}
+        onConfirm={() => {
+          void deleteLeases({ scope: "all" }, "已清空全部租约").then(() => {
+            setConfirmAll(false);
+          });
+        }}
+      />
     </Card>
   );
 }
@@ -504,39 +619,35 @@ function Editor() {
             );
           }
         }
+        const handleModeChange = (value: string) => {
+          if (mode === "dhcp_server") setDhcpCache({ key: net.versionKey, cfg: dhcpCfg });
+          const chosenIface = iface === "" ? (ifaces[0] ?? "") : iface;
+          if (value === "redfish_only") {
+            setNet({ mode: value });
+          } else if (value === "dhcp_server") {
+            setNet({ mode: value, iface: chosenIface, dhcp: dhcpCfg });
+          } else {
+            setNet({ mode: value, iface: chosenIface });
+          }
+        };
         return (
           <div className="page-stack" data-testid="bootnet-page">
-            <HealthProbeStrip status={status.data ?? null} />
-            <Card data-testid="bootnet-settings-card">
-              <div className="page-stack">
-                <div className="bootnet-card-head">
-                  <CardLabel>网络设置</CardLabel>
-                  <SingletonSave
-                    kind="boot_network"
-                    state={net}
-                    disabled={!canOperate || (mode === "dhcp_server" && Object.keys(dhcpErrors).length > 0)}
-                    prepareDocument={trimBootNetworkDoc}
-                  />
-                </div>
-                <RadioCards
-                  label="DHCP 模式"
-                  columns={4}
-                  value={mode}
-                  onChange={(value) => {
-                    if (mode === "dhcp_server") setDhcpCache({ key: net.versionKey, cfg: dhcpCfg });
-                    const chosenIface = iface === "" ? (ifaces[0] ?? "") : iface;
-                    if (value === "redfish_only") {
-                      setNet({ mode: value });
-                    } else if (value === "dhcp_server") {
-                      setNet({ mode: value, iface: chosenIface, dhcp: dhcpCfg });
-                    } else {
-                      setNet({ mode: value, iface: chosenIface });
-                    }
-                  }}
-                  options={MODES}
+            <BootnetHeader
+              mode={mode}
+              onModeChange={handleModeChange}
+              status={status.data ?? null}
+              saveControl={
+                <SingletonSave
+                  kind="boot_network"
+                  state={net}
+                  disabled={!canOperate || (mode === "dhcp_server" && Object.keys(dhcpErrors).length > 0)}
+                  prepareDocument={trimBootNetworkDoc}
                 />
-                {mode === "redfish_only" && rules.dirty && <p role="status">DHCP 规则尚未保存，切回原模式可继续编辑。</p>}
-                {mode !== "redfish_only" && (
+              }
+            />
+            {mode !== "redfish_only" ? (
+              <Card data-testid="bootnet-settings-card">
+                <div className="page-stack">
                   <div className="field-grid-3">
                     <Select
                       label="监听网卡"
@@ -553,20 +664,26 @@ function Editor() {
                       placeholder={ifaces.length === 0 ? "未配置白名单" : "ens192"}
                     />
                   </div>
-                )}
-                {mode === "dhcp_server" && (
-                  <DhcpServerFields
-                    value={dhcpCfg}
-                    errors={dhcpErrors}
-                    disabled={!canOperate}
-                    onChange={(nextDhcp) => {
-                      setDhcpCache({ key: net.versionKey, cfg: nextDhcp });
-                      setNet({ mode: "dhcp_server", iface, dhcp: nextDhcp });
-                    }}
-                  />
-                )}
-              </div>
-            </Card>
+                  {mode === "dhcp_server" && (
+                    <DhcpServerFields
+                      value={dhcpCfg}
+                      errors={dhcpErrors}
+                      disabled={!canOperate}
+                      onChange={(nextDhcp) => {
+                        setDhcpCache({ key: net.versionKey, cfg: nextDhcp });
+                        setNet({ mode: "dhcp_server", iface, dhcp: nextDhcp });
+                      }}
+                    />
+                  )}
+                </div>
+              </Card>
+            ) : (
+              rules.dirty && (
+                <Card data-testid="bootnet-settings-card">
+                  <p role="status">DHCP 规则尚未保存，切回原模式可继续编辑。</p>
+                </Card>
+              )
+            )}
             <LeasesCard showEmpty={mode === "dhcp_server"} />
             {mode === "external_dhcp" && <SnippetTabs />}
             {mode !== "redfish_only" && (

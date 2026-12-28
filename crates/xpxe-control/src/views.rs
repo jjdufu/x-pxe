@@ -24,7 +24,7 @@ const fn profile_presets() -> &'static [&'static str] {
     Profile::preset_names()
 }
 /// 初始化计划预设（与 `TargetPlan::PRESETS` 同步）。
-const PLAN_PRESETS: [&str; 3] = TargetPlan::PRESETS;
+const PLAN_PRESETS: [&str; 5] = TargetPlan::PRESETS;
 /// 配置历史覆盖的种类。
 const HISTORY_KINDS: [ConfigKind; 7] = [
     ConfigKind::Profile,
@@ -303,11 +303,11 @@ fn package_groups() -> Value {
         { "id": "perf", "count": 5, "packages": ["sysstat", "iotop", "nmon", "strace", "powertop"] },
         { "id": "storage", "count": 4, "packages": ["xfsprogs", "parted", "nfs-common", "rpcbind"] },
         { "id": "build", "count": 6, "packages": ["gcc", "g++", "make", "pkg-config", "libssl-dev", "liblzma-dev"] },
-        { "id": "security", "count": 3, "packages": ["fail2ban", "rkhunter", "libpam-pwquality"] }
+        { "id": "security", "count": 5, "packages": ["fail2ban", "python3-systemd", "auditd", "rkhunter", "libpam-pwquality"] }
     ])
 }
 
-/// `GET /init-modules`：20 个模块（执行顺序、标题、默认超时、默认设置）、快捷包集、sysctl 预设。
+/// `GET /init-modules`：23 个模块（执行顺序、标题、默认超时、默认设置）、快捷包集、sysctl 预设。
 ///
 /// # Errors
 ///

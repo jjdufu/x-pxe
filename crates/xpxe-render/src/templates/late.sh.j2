@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+wget -q -O /dev/null --post-data {{ stage_late | sh_quote }} {{ stage_url | sh_quote }} || true
 mkdir -p /target/usr/local/sbin /target/var/lib/xpxe /target/etc/systemd/system
 wget -O /target/usr/local/sbin/xpxe-agent {{ agent_url | sh_quote }}
 echo {{ agent_check | sh_quote }} | sha256sum -c
@@ -11,5 +12,12 @@ cat > /target/etc/systemd/system/xpxe-firstboot.service << 'XPXE_UNIT'
 {{ unit }}
 XPXE_UNIT
 in-target systemctl enable xpxe-firstboot.service
-in-target cat /etc/network/interfaces || true
+in-target cat /etc/network/interfaces || true{% if post_install %}
+{{ post_install }}
+{% endif %}
+touch /tmp/xpxe-log.stop
+if [ -f /tmp/xpxe-log.pid ]; then
+    kill "$(cat /tmp/xpxe-log.pid)" 2>/dev/null || true
+fi
+[ -x /tmp/xpxe-log-ship.sh ] && sh /tmp/xpxe-log-ship.sh once || true
 wget -q -O /dev/null --post-data {{ finished | sh_quote }} {{ finished_url | sh_quote }} || true

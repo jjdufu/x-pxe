@@ -41,6 +41,7 @@ fn snapshot(iface: &str) -> TestResult<DirectiveSnapshot> {
         }],
         acknowledged_conflicts: Vec::new(),
         probe_nonce: 0,
+        leases_rev: 0,
     })
 }
 

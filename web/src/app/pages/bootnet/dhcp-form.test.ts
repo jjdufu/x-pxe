@@ -153,7 +153,7 @@ describe("dhcp-form", () => {
     expect(formatObsArch("7")).toBe("UEFI x64");
     expect(formatObsArch("x64-http")).toBe("UEFI HTTP x64");
     expect(formatObsDetail("dhcp_reply", JSON.stringify({ kind: "dhcp_reply", stage: "ACK", file: "ipxe.efi" }))).toBe("ACK · ipxe.efi");
-    expect(formatObsDetail("dhcp_ignore", JSON.stringify({ kind: "dhcp_ignore", reason: "not_armed" }))).toBe("未武装");
+    expect(formatObsDetail("dhcp_ignore", JSON.stringify({ kind: "dhcp_ignore", reason: "not_armed" }))).toBe("未开启装机");
     expect(formatObsDetail("mode_changed", JSON.stringify({ kind: "mode_changed", from: "redfish_only", to: "dhcp_server" }))).toBe("仅 Redfish → DHCP 服务器");
     expect(formatObsKind("probe")).toBe("探测");
     expect(formatObsKind("mode_changed")).toBe("模式变更");

@@ -210,6 +210,7 @@ const fn template_for(id: ModuleId) -> (&'static str, &'static str) {
             include_str!("templates/init/apt_sources.sh.j2"),
         ),
         ModuleId::Packages => ("packages", include_str!("templates/init/packages.sh.j2")),
+        ModuleId::Docker => ("docker", include_str!("templates/init/docker.sh.j2")),
         ModuleId::UsersKeys => (
             "users_keys",
             include_str!("templates/init/users_keys.sh.j2"),
@@ -227,6 +228,7 @@ const fn template_for(id: ModuleId) -> (&'static str, &'static str) {
         ),
         ModuleId::Sshd => ("sshd", include_str!("templates/init/sshd.sh.j2")),
         ModuleId::Sudoers => ("sudoers", include_str!("templates/init/sudoers.sh.j2")),
+        ModuleId::Fail2ban => ("fail2ban", include_str!("templates/init/fail2ban.sh.j2")),
         ModuleId::ShellProfile => (
             "shell_profile",
             include_str!("templates/init/shell_profile.sh.j2"),
@@ -240,6 +242,7 @@ const fn template_for(id: ModuleId) -> (&'static str, &'static str) {
             "history_audit",
             include_str!("templates/init/history_audit.sh.j2"),
         ),
+        ModuleId::Auditd => ("auditd", include_str!("templates/init/auditd.sh.j2")),
         ModuleId::Fstrim => ("fstrim", include_str!("templates/init/fstrim.sh.j2")),
         ModuleId::CustomSnippet => (
             "custom_snippet",

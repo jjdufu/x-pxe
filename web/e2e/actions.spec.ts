@@ -1,23 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, mockApi, NODES, POPULATED, test } from "./fixtures";
 
-async function confirmSave(page: Page, name: string, previous = "") {
+async function confirmSave(page: Page, name: string) {
   await page.getByRole("button", { name, exact: true }).click();
-  const dialog = page.getByRole("dialog", { name });
-  const submit = dialog.getByRole("button", { name: "保存", exact: true });
-  const comment = dialog.getByLabel("变更说明");
-  await expect(comment).toHaveValue(previous);
-  await comment.clear();
-  await expect(submit).toBeDisabled();
-  await dialog.getByLabel("变更说明").fill("隔离验证");
-  await submit.click();
-  await expect(dialog).toBeHidden();
 }
 
 test("网络与规则各保存一次，隐藏的规则草稿可恢复", async ({ page, external }) => {
   const api = await mockApi(page);
   await page.goto("/boot-network");
-  await expect(page.getByText("v1", { exact: true })).toBeVisible();
+  await expect(page.getByText("ProxyDHCP").first()).toBeVisible();
   await page.getByText("UEFI HTTP Boot", { exact: true }).click();
   await page.getByText("DHCP 服务器", { exact: true }).click();
   await expect(page.getByRole("button", { name: "添加租约" })).toBeVisible();
@@ -77,21 +68,23 @@ test("配置冲突后重做保留草稿并使用最新版本", async ({ page, ex
       : route.fulfill({ json: { version: 4 } });
   });
   await page.goto("/profiles/1");
+  await page.locator('[data-path="/ntp"]').getByRole("button", { name: "移除 192.168.2.2" }).click();
   const input = page.locator('[data-path="/ntp"] input');
   await input.fill("10.0.0.1");
+  await input.press("Enter");
   await page.getByTestId("profile-preview-btn").click();
   await expect(page.getByTestId("preview-pane")).toContainText("clock-setup/ntp-server string 10.0.0.1");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("profile-preview-drawer")).toBeHidden();
   await confirmSave(page, "保存配置");
-  await expect(page.getByRole("button", { name: "载入新版本" })).toBeVisible();
-  await page.getByRole("button", { name: "基于最新版本重做" }).click();
-  await expect(page.getByRole("dialog", { name: "与头版本的差异" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(input).toHaveValue("10.0.0.1");
-  await expect(page.getByText("头版本 v3")).toBeVisible();
-  await confirmSave(page, "保存配置", "隔离验证");
-  expect(heads).toEqual([2, 3]);
+  await expect(page.getByRole("button", { name: "重新加载" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "继续保存" })).toBeVisible();
+  await page.getByRole("button", { name: "继续保存" }).click();
+  await expect(page.getByRole("dialog", { name: "与头版本的差异" })).toHaveCount(0);
+  await expect(page.getByText(/头版本 v/u)).toHaveCount(0);
+  await expect(page.locator('[data-path="/ntp"] .tag-chip')).toHaveText(["10.0.0.1"]);
+  await confirmSave(page, "保存配置");
+  await expect.poll(() => heads).toEqual([2, 3]);
   expect(api.writes()).toEqual([]);
   expect(external).toEqual([]);
 });
@@ -103,14 +96,14 @@ test("节点跨页全选和筛选后可执行计数", async ({ page, external })
   await page.goto("/nodes");
   await page.getByRole("checkbox", { name: "全选筛选结果（所有页）" }).check();
   await expect(page.getByText("筛选结果中已选 25 行")).toBeVisible();
-  await expect(page.getByRole("button", { name: "批量武装 (9)" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "批量取消武装 (4)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "批量开始装机 (9)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "批量取消装机 (4)" })).toBeEnabled();
   await page.getByLabel("下一页").click();
   await expect(page.getByRole("checkbox", { name: "选择 25" })).toBeChecked();
   const search = page.getByRole("searchbox");
   await search.fill("fixture-25");
   await expect(page.getByText("筛选结果中已选 1 行")).toBeVisible();
-  await expect(page.getByRole("button", { name: "批量取消武装 (0)" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "批量取消装机 (0)" })).toBeDisabled();
   await search.clear();
   await expect(page.getByText("筛选结果中已选 25 行")).toBeVisible();
   expect(api.writes()).toEqual([]);
@@ -172,16 +165,18 @@ test("空库只批量获取五种资产，筛空不再获取", async ({ page, ex
     if (request.url().endsWith("/assets/fetch")) kinds.push((request.postDataJSON() as { kind: string }).kind);
   });
   await page.goto("/assets");
-  await page.getByRole("button", { name: "从官方源获取全部五类" }).click();
+  await page.getByRole("button", { name: "获取全部默认资产" }).click();
   await expect.poll(() => api.writes()).toEqual(Array<string>(5).fill("POST /api/v1/assets/fetch"));
   expect(new Set(kinds).size).toBe(5);
   const assets = POPULATED["/api/v1/assets"] as { assets: Record<string, unknown>[] };
   await page.route("**/api/v1/assets", (route) => route.fulfill({ json: { ...assets, assets: [...assets.assets, { ...assets.assets[0], id: 999 }] } }));
   await page.goto("/assets");
-  await expect(page.getByRole("button", { name: "回滚", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "操作 1" }).click();
+  await expect(page.getByRole("menuitem", { name: "回滚" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await page.getByRole("searchbox").fill("无匹配的版本");
   await expect(page.getByRole("button", { name: "重置筛选" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "从官方源获取全部五类" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "获取全部默认资产" })).toHaveCount(0);
   expect(api.writes()).toHaveLength(5);
   expect(external).toEqual([]);
 });
@@ -244,25 +239,160 @@ test("窄屏长名配置往返预览还原表单焦点与位置", async ({ page,
   expect(external).toEqual([]);
 });
 
+test("地址观测支持单行清除、勾选清除与清空全部", async ({ page, external }) => {
+  const api = await mockApi(page);
+  const rows = [
+    { id: 1, at: 1795060000, mac: "52:54:00:aa:bb:01", arch: "x64-uefi", user_class: "", kind: "unknown_mac", detail: "未登记的 MAC" },
+    { id: 2, at: 1795060001, mac: "52:54:00:aa:bb:02", arch: "x64-uefi", user_class: "", kind: "unknown_mac", detail: "未登记的 MAC" },
+  ];
+  await page.route("**/api/v1/bootnet/observations", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: rows });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/observations");
+  await page.locator("tbody tr").first().getByRole("button", { name: "清除", exact: true }).click();
+  await expect.poll(() => api.writes()).toContain("DELETE /api/v1/bootnet/observations");
+  await page.locator("tbody tr").first().getByRole("checkbox").check();
+  await page.getByRole("button", { name: "清除选中 (1)" }).click();
+  await page.getByRole("button", { name: "清空", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "清空", exact: true }).click();
+  await expect.poll(() => api.writes().filter((item) => item === "DELETE /api/v1/bootnet/observations").length).toBeGreaterThanOrEqual(3);
+  expect(external).toEqual([]);
+});
+
+test("NodeDrawer 展示实时装机子阶段进度与日志内容", async ({ page, external }) => {
+  await mockApi(page);
+  await page.goto("/nodes");
+  await page.getByRole("cell", { name: "node-03" }).click();
+  const drawer = page.getByRole("dialog", { name: "节点详情" });
+  await expect(drawer.getByText("磁盘分区")).toBeVisible();
+  await drawer.getByRole("tab", { name: "日志" }).click();
+  await expect(drawer.getByTestId("node-log-viewer")).toContainText("partman-base");
+  expect(external).toEqual([]);
+});
+
+test("NodeDrawer 对 ready 节点自动拉全多分片日志并切入日志页自动滚到底部", async ({ page, external }) => {
+  await mockApi(page);
+  const part1 = Array.from({ length: 80 }, (_, index) => `Dec 28 04:00:00 installer: chunk1 line ${String(index + 1)}`).join("\n") + "\n";
+  const part2 =
+    Array.from({ length: 80 }, (_, index) => `Dec 28 04:01:00 installer: chunk2 line ${String(index + 1)}`).join("\n") +
+    "\nDec 28 04:02:00 installer: LATEST_LOG_TAIL_MARKER\n";
+  await page.route("**/api/v1/nodes/4/timeline", (route) =>
+    route.fulfill({
+      json: [
+        { id: 10, node_id: 4, hostname: "node-04", session_id: "sess-4", event_id: "e4", at: 1795059900, source: "control", kind: "agent.finished", from_state: "configuring", to_state: "ready", payload: {} },
+      ],
+    }),
+  );
+  await page.route("**/api/v1/nodes/4/sessions/sess-4", (route) =>
+    route.fulfill({ json: null }),
+  );
+  await page.route("**/api/v1/nodes/4/logs*", (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset") ?? "0");
+    if (offset === 0) {
+      return route.fulfill({
+        json: { session_id: "sess-4", offset: 0, next_offset: 3000, size: 6000, truncated: false, text: part1 },
+      });
+    }
+    return route.fulfill({
+      json: { session_id: "sess-4", offset: 3000, next_offset: 6000, size: 6000, truncated: false, text: part2 },
+    });
+  });
+
+  await page.goto("/nodes");
+  await page.getByRole("cell", { name: "node-04" }).click();
+  const drawer = page.getByRole("dialog", { name: "节点详情" });
+  await expect(drawer.getByText("已完成", { exact: true })).toBeVisible();
+  await drawer.getByRole("tab", { name: "日志" }).click();
+  const viewer = drawer.getByTestId("node-log-viewer");
+  await expect(viewer).toContainText("LATEST_LOG_TAIL_MARKER");
+
+  const pre = viewer.locator("pre");
+  await expect
+    .poll(() =>
+      pre.evaluate((el) => el.scrollHeight - el.clientHeight > 100 && el.scrollHeight - el.clientHeight - el.scrollTop <= 24),
+    )
+    .toBe(true);
+
+  await pre.evaluate((el) => {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  const autoScrollCheckbox = drawer.getByRole("checkbox", { name: "自动滚动" });
+  await expect(autoScrollCheckbox).not.toBeChecked();
+
+  await drawer.getByText("自动滚动", { exact: true }).click();
+  await expect(autoScrollCheckbox).toBeChecked();
+  await expect
+    .poll(() => pre.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThanOrEqual(24);
+  await drawer.getByRole("tab", { name: "会话" }).click();
+  await expect(drawer.getByText("暂无会话")).toBeVisible();
+  expect(external).toEqual([]);
+});
+
 test("离线资产入口仍区分种类与来源，取消不写入", async ({ page, external }) => {
   const api = await mockApi(page);
   await page.goto("/assets");
   await expect(page.getByText("离线模式", { exact: true })).toBeVisible();
-  const get = page.getByRole("button", { name: /^获取 /u });
-  await expect(get).toHaveCount(5);
-  await get.nth(3).click();
-  await expect(page.getByRole("menuitem", { name: "官方源 · trixie" })).toHaveAttribute("data-disabled", "");
-  await expect(page.getByRole("menuitem", { name: "官方源 · bookworm" })).toHaveAttribute("data-disabled", "");
-  await expect(page.getByRole("menuitem")).toHaveCount(3);
-  await page.getByRole("menuitem", { name: "从镜像源获取" }).click();
-  await expect(page.getByRole("dialog", { name: /从镜像源获取 · Debian 网络引导/u })).toBeVisible();
-  await page.getByRole("button", { name: "取消" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await get.nth(4).click();
-  await expect(page.getByRole("menuitem", { name: "官方源 · trixie" })).toHaveAttribute("data-disabled", "");
-  await expect(page.getByRole("menuitem", { name: "从 URL 获取" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "获取资产" }).click();
+  const dialog = page.getByRole("dialog", { name: "获取资产" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("官方源", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("URL", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("上传文件", { exact: true })).toBeVisible();
+  await dialog.getByRole("combobox", { name: "资产类型" }).click();
+  await page.getByRole("option", { name: "Debian 网络引导" }).click();
+  await expect(dialog.getByText("镜像源", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("镜像根地址")).toBeVisible();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
   expect(api.writes()).toEqual([]);
+  expect(external).toEqual([]);
+});
+
+test("地址池租约支持勾选清除与一键清除过期/全部", async ({ page, external }) => {
+  const deletedBodies: unknown[] = [];
+  await mockApi(page);
+  await page.route("**/api/v1/bootnet/leases", async (route) => {
+    const req = route.request();
+    if (req.method() === "GET") {
+      return route.fulfill({
+        json: {
+          now: 2000,
+          pool: { range_start: "192.168.26.201", range_end: "192.168.26.220", total: 20, active: 1, declined: 0, available: 19 },
+          leases: [
+            { ip: "192.168.26.201", mac: "bc:24:11:00:00:01", client_id: null, hostname: null, state: "active", issued_at: 1000, expires_at: 1500 },
+            { ip: "192.168.26.202", mac: "bc:24:11:00:00:02", client_id: null, hostname: "host-02", state: "active", issued_at: 1800, expires_at: 5000 },
+          ],
+        },
+      });
+    }
+    if (req.method() === "DELETE") {
+      deletedBodies.push(req.postDataJSON());
+      return route.fulfill({ json: { deleted: 1 } });
+    }
+    return route.fallback();
+  });
+  await page.goto("/boot-network");
+  const card = page.getByTestId("bootnet-leases-card");
+  await expect(card).toBeVisible();
+  await card.getByRole("checkbox", { name: "选择 192.168.26.202" }).check();
+  await card.getByRole("button", { name: "清除选中 (1)" }).click();
+  await expect.poll(() => deletedBodies.at(-1)).toEqual({ ips: ["192.168.26.202"] });
+  await card.getByRole("checkbox", { name: "选择 192.168.26.202" }).uncheck();
+  // 单行清除按钮
+  await card.locator('tr[data-row="192.168.26.201"]').getByRole("button", { name: "清除" }).click();
+  await expect.poll(() => deletedBodies.at(-1)).toEqual({ ips: ["192.168.26.201"] });
+  await card.getByRole("button", { name: "清除过期" }).click();
+  await expect.poll(() => deletedBodies.at(-1)).toEqual({ scope: "expired" });
+  await card.getByRole("button", { name: "清空全部" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "清空全部租约" });
+  await confirm.getByRole("button", { name: "清空" }).click();
+  await expect.poll(() => deletedBodies.at(-1)).toEqual({ scope: "all" });
   expect(external).toEqual([]);
 });
 

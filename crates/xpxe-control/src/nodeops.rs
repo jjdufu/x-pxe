@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use xpxe_domain::{NodeState, SessionId};
@@ -144,32 +144,128 @@ fn token_tail(app: &App, session: &str) -> Outcome<Option<String>> {
     )
 }
 
+/// 提取 `log_tail` 字段，兼容字符串与行数组。
+fn format_log_tail(payload: &Value) -> Option<String> {
+    match payload.get("log_tail")? {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(items) => {
+            let lines: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+            if lines.is_empty() {
+                None
+            } else {
+                Some(lines.join("\n"))
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => None,
+    }
+}
+
 /// 会话日志：d-i 失败上报（选盘清单等）与 agent 日志尾部，取自事件附加数据。
 fn session_log(events: &[xpxe_store::EventDetail]) -> String {
     events
         .iter()
         .filter(|event| event.kind.ends_with(".failed") || event.payload.get("log_tail").is_some())
         .fold(String::new(), |mut log, event| {
-            let body = event
-                .payload
-                .get("log_tail")
-                .and_then(Value::as_str)
-                .map_or_else(|| event.payload.to_string(), str::to_owned);
+            let body = format_log_tail(&event.payload).unwrap_or_else(|| event.payload.to_string());
             for part in [
                 "# ",
                 event.kind.as_str(),
                 " ",
                 &event.at.unix_seconds().to_string(),
-                "
-",
+                "\n",
                 &body,
-                "
-",
+                "\n",
             ] {
                 log.push_str(part);
             }
             log
         })
+}
+
+/// 增量日志查询参数。
+#[derive(Debug, Deserialize)]
+pub(crate) struct LogQuery {
+    /// 指定会话 ID；缺省取活动会话或最近一次会话。
+    session: Option<String>,
+    /// 已读取字节偏移。
+    #[serde(default)]
+    offset: u64,
+}
+
+/// 单次日志响应字节上限。
+const LOG_READ_CAP: usize = 256 * 1024;
+
+/// 确定要读取日志的会话 ID。
+///
+/// # Errors
+///
+/// 显式会话 ID 非法、不属于该节点或存储读取失败时返回错误。
+fn resolve_log_session(
+    app: &App,
+    node_id: i64,
+    explicit: Option<&str>,
+) -> Outcome<Option<SessionId>> {
+    if let Some(raw) = explicit {
+        let session_id = SessionId::parse(raw)
+            .map_err(|_error| Failure::bad_request("BAD_SESSION", "会话 ID 不合法"))?;
+        let record = app.store.tokens().get(&session_id)?;
+        if record.node_id != node_id {
+            return Err(Failure::not_found("会话不存在"));
+        }
+        return Ok(Some(session_id));
+    }
+    let row = app.store.nodes().get(node_id)?;
+    if let Some(active) = row.active_session_id {
+        return Ok(Some(active));
+    }
+    let recent = app.store.nodes().details(Some(node_id), 50)?;
+    Ok(recent.into_iter().find_map(|event| {
+        let sid = event.session_id?;
+        SessionId::parse(&sid).ok()
+    }))
+}
+
+/// `GET /nodes/{id}/logs`：按字节偏移增量读取会话 `install.log`，无文件时回退事件日志。
+///
+/// # Errors
+///
+/// 节点或会话不存在、读取失败时返回错误。
+pub(crate) async fn logs(
+    State(app): State<Arc<App>>,
+    _principal: Principal,
+    Path(id): Path<i64>,
+    Query(query): Query<LogQuery>,
+) -> Outcome<Json<Value>> {
+    let Some(session_id) = resolve_log_session(&app, id, query.session.as_deref())? else {
+        return Ok(Json(json!({
+            "session_id": Value::Null,
+            "offset": 0,
+            "next_offset": 0,
+            "size": 0,
+            "truncated": false,
+            "text": "",
+        })));
+    };
+    let slice = artifacts::read_log_from(
+        &app.settings,
+        session_id.as_str(),
+        query.offset,
+        LOG_READ_CAP,
+    )?;
+    let text = if slice.size == 0 && query.offset == 0 {
+        let events = app.store.nodes().session_events(session_id.as_str())?;
+        session_log(&events)
+    } else {
+        slice.text
+    };
+    Ok(Json(json!({
+        "session_id": session_id.as_str(),
+        "offset": query.offset,
+        "next_offset": slice.next_offset,
+        "size": slice.size,
+        "truncated": slice.truncated,
+        "text": text,
+    })))
 }
 
 /// `GET /nodes/{id}/sessions/{sid}`：固定的 Profile/计划/资产版本、令牌末 4 位、事件与日志。
@@ -190,11 +286,17 @@ pub(crate) async fn session(
     }
     let events = app.store.nodes().session_events(session_id.as_str())?;
     let pinned = serde_json::to_value(&record.pinned).map_err(internal)?;
+    let live = artifacts::read_log_from(&app.settings, session_id.as_str(), 0, LOG_READ_CAP)?;
+    let log = if live.size > 0 {
+        live.text
+    } else {
+        session_log(&events)
+    };
     Ok(Json(json!({
         "id": record.id.as_str(), "channel": record.channel, "expires_at": record.expires_at,
         "closed_at": record.closed_at, "outcome": record.outcome,
         "preseed_served_at": record.preseed_served_at, "plan_served_at": record.plan_served_at,
         "pinned": pinned, "token_tail": token_tail(&app, session_id.as_str())?,
-        "log": session_log(&events), "events": events,
+        "log": log, "events": events,
     })))
 }

@@ -49,5 +49,8 @@ Components: main non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 XPXE_EOF
 fi
+cat > /etc/apt/apt.conf.d/99nopipelining << 'XPXE_EOF'
+Acquire::http::Pipeline-Depth "0";
+XPXE_EOF
 apt-get autoclean -y || true
 apt-get update

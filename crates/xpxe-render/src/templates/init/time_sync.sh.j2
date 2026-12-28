@@ -9,6 +9,9 @@ mkdir -p /etc/systemd/timesyncd.conf.d
 cat > /etc/systemd/timesyncd.conf.d/ntp.conf << 'XPXE_EOF'
 [Time]
 NTP={{ servers }}
+{% if fallback_servers %}
+FallbackNTP={{ fallback_servers }}
+{% endif %}
 XPXE_EOF
 systemctl enable --now systemd-timesyncd
 systemctl restart systemd-timesyncd

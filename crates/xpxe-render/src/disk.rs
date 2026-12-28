@@ -10,6 +10,8 @@ use crate::filters::sh_quote;
 use crate::request::RenderRequest;
 use crate::template::render_named;
 
+/// early 钩子。
+const EARLY: &str = include_str!("templates/early.sh.j2");
 /// 选盘脚本模板。
 const DISK_SELECT: &str = include_str!("templates/disk-select.sh.j2");
 /// partman early 钩子。
@@ -22,6 +24,8 @@ const FIRSTBOOT: &str = include_str!("templates/firstboot.service.j2");
 /// 与选盘相关的渲染产物。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DiskArtifacts {
+    /// early 日志上报钩子。
+    pub early: String,
     /// 选盘脚本。
     pub disk_select: String,
     /// partman early 钩子。
@@ -32,32 +36,60 @@ pub(crate) struct DiskArtifacts {
     pub firstboot_unit: String,
 }
 
+/// 规范化可选钩子脚本：CRLF/CR 转 LF，纯空白返回 `None`。
+pub(crate) fn normalize_hook(raw: &str) -> Option<String> {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let trimmed = normalized.trim_matches('\n');
+    if trimmed.trim().is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
 /// 渲染选盘脚本、partman / late 钩子。
 ///
 /// # Errors
 ///
 /// 模板失败时返回错误。
 pub(crate) fn render_disk_artifacts(request: &RenderRequest) -> Result<DiskArtifacts, RenderError> {
+    let base = request.session_base();
+    let early = render_named(
+        "early.sh",
+        EARLY,
+        &EarlyContext {
+            logs_url: format!("{base}/logs"),
+        },
+    )?;
     let disk_select = render_disk_select(request)?;
     let recipes = custom_recipes(request.profile().partitioning());
+    let pre_partition = normalize_hook(&request.profile().hooks().pre_partition);
+    let stage_url = format!("{base}/events/installer.stage");
     let partman_early = render_named(
         "partman-early.sh",
         PARTMAN_EARLY,
         &PartmanContext {
-            disk_url: format!("{}/disk-select.sh", request.session_base()),
+            disk_url: format!("{base}/disk-select.sh"),
             fail_prefix: format!(
                 "event=installer.failed event_id={} reason=disk_selection inventory=",
                 request.event_id().as_str()
             ),
-            fail_url: format!("{}/events/installer.failed", request.session_base()),
+            fail_url: format!("{base}/events/installer.failed"),
+            stage_prefix: format!(
+                "event=installer.stage event_id={}.installer.stage.partman stage=partman disk=",
+                request.event_id().as_str()
+            ),
+            stage_url: stage_url.clone(),
             custom: recipes.is_some(),
             uefi_recipe: recipes.as_ref().map_or("", |pair| pair.uefi.as_str()),
             bios_recipe: recipes.as_ref().map_or("", |pair| pair.bios.as_str()),
+            pre_partition: pre_partition.as_deref(),
         },
     )?;
     let unit = render_named("firstboot.service", FIRSTBOOT, &Empty)?;
-    let late = render_late(request, &unit)?;
+    let late = render_late(request, &unit, stage_url)?;
     Ok(DiskArtifacts {
+        early,
         disk_select,
         partman_early,
         late,
@@ -239,6 +271,13 @@ fn mount_text(mount: &MountPoint) -> String {
     }
 }
 
+/// early 钩子上下文。
+#[derive(Serialize)]
+struct EarlyContext {
+    /// 日志上报 URL。
+    logs_url: String,
+}
+
 /// partman 钩子上下文。
 #[derive(Serialize)]
 struct PartmanContext<'input> {
@@ -248,12 +287,18 @@ struct PartmanContext<'input> {
     fail_prefix: String,
     /// 失败 URL。
     fail_url: String,
+    /// 阶段事件 POST 前缀。
+    stage_prefix: String,
+    /// 阶段事件 URL。
+    stage_url: String,
     /// 是否自定义分区。
     custom: bool,
     /// UEFI 配方。
     uefi_recipe: &'input str,
     /// BIOS 配方。
     bios_recipe: &'input str,
+    /// 可选分区前钩子脚本。
+    pre_partition: Option<&'input str>,
 }
 
 /// 空上下文。
@@ -273,6 +318,12 @@ struct LateContext<'input> {
     plan_check: String,
     /// 单元文件正文。
     unit: &'input str,
+    /// 可选装机后钩子脚本。
+    post_install: Option<&'input str>,
+    /// 阶段事件正文。
+    stage_late: String,
+    /// 阶段事件 URL。
+    stage_url: String,
     /// finished 事件正文。
     finished: String,
     /// finished URL。
@@ -284,13 +335,18 @@ struct LateContext<'input> {
 /// # Errors
 ///
 /// 模板失败时返回错误。
-fn render_late(request: &RenderRequest, unit: &str) -> Result<String, RenderError> {
+fn render_late(
+    request: &RenderRequest,
+    unit: &str,
+    stage_url: String,
+) -> Result<String, RenderError> {
     let agent_url = format!("{}/agent", request.session_base());
     let plan_url = format!(
         "{}/p/{}/plan.json",
         request.boot_base().as_str(),
         request.agent_token().as_str()
     );
+    let post_install = normalize_hook(&request.profile().hooks().post_install);
     render_named(
         "late.sh",
         LATE,
@@ -303,6 +359,12 @@ fn render_late(request: &RenderRequest, unit: &str) -> Result<String, RenderErro
             agent_url,
             plan_url,
             unit,
+            post_install: post_install.as_deref(),
+            stage_late: format!(
+                "event=installer.stage event_id={}.installer.stage.late stage=late",
+                request.event_id().as_str()
+            ),
+            stage_url,
             finished: format!(
                 "event=installer.finished event_id={}",
                 request.event_id().as_str()

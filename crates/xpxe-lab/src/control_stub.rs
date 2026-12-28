@@ -296,6 +296,7 @@ fn config(args: &Args) -> LabResult<Config> {
         directives: entries(args, &set)?,
         acknowledged_conflicts: Vec::new(),
         probe_nonce: 0,
+        leases_rev: 0,
     };
     Ok(Config {
         authorization: format!("Bearer {}", token.trim()),

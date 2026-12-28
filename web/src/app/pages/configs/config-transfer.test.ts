@@ -23,20 +23,42 @@ describe("config-transfer", () => {
     expect(profileNeedsPassword(filled)).toBeNull();
   });
 
-  it("脱敏导出 InitPlan 会锁定受管用户密码", () => {
+  it("脱敏导出 InitPlan 仅将附加用户 hash 置为 keep，保留 locked", () => {
     const doc = {
       name: "ops-plan",
       modules: {
         users_keys: {
           settings: {
-            users: [{ name: "ops", password: { type: "hash", hash: { secret_ref: "crypt_hash", fingerprint: "a", hash: "$6$s$h" } } }],
+            users: [
+              { name: "ops", password: { type: "hash", hash: { secret_ref: "crypt_hash", fingerprint: "a", hash: "$6$s$h" } } },
+              { name: "keyonly", password: { type: "locked" } },
+            ],
           },
         },
       },
     };
     const stripped = stripSecrets("init_plan", doc);
     const users = ((stripped.modules as Record<string, unknown>).users_keys as Record<string, unknown>).settings as { users: { password: { type: string } }[] };
-    expect(users.users[0]?.password).toEqual({ type: "locked" });
+    expect(users.users[0]?.password).toEqual({ type: "keep" });
+    expect(users.users[1]?.password).toEqual({ type: "locked" });
+  });
+
+  it("脱敏导出 InitPlan 清除带认证 proxy.url，保留无认证 proxy.url", () => {
+    const withCreds = {
+      name: "ops",
+      proxy: { url: "socks5h://user:pass@192.168.1.1:7890", no_proxy: ["127.0.0.1"] },
+      modules: {},
+    };
+    const env = buildExportPayload("init_plan", withCreds, true);
+    expect(env.schema).toBe(3);
+    expect((env.document.proxy as { url: string | null }).url).toBeNull();
+
+    const plain = {
+      name: "ops",
+      proxy: { url: "socks5://192.168.1.1:7890", no_proxy: ["127.0.0.1"] },
+      modules: {},
+    };
+    expect((stripSecrets("init_plan", plain).proxy as { url: string | null }).url).toBe("socks5://192.168.1.1:7890");
   });
 
   it("支持裸文档导入并拒绝类型不匹配", () => {

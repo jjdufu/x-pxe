@@ -1,5 +1,63 @@
 #!/bin/sh
 set -eu
+cat > /tmp/xpxe-log-ship.sh << 'XPXE_SHIP'
+#!/bin/sh
+OFF_FILE="/tmp/xpxe-log.off"
+CHUNK_FILE="/tmp/xpxe-log.chunk"
+STOP_FILE="/tmp/xpxe-log.stop"
+LOGS_URL={{ logs_url | sh_quote }}
+CHUNK_BYTES=32768
+
+pick_log() {
+    if [ -f /var/log/installer/subiquity-server-info.log ]; then
+        echo /var/log/installer/subiquity-server-info.log
+    elif [ -f /var/log/cloud-init-output.log ]; then
+        echo /var/log/cloud-init-output.log
+    fi
+}
+
+ship_once() {
+    log_file=$(pick_log)
+    [ -n "$log_file" ] && [ -f "$log_file" ] || return 0
+    off=$(cat "$OFF_FILE" 2>/dev/null || echo 0)
+    case "$off" in ''|*[!0-9]*) off=0 ;; esac
+    size=$(wc -c < "$log_file" 2>/dev/null || echo 0)
+    case "$size" in ''|*[!0-9]*) size=0 ;; esac
+    [ "$size" -lt "$off" ] && off=0
+    tries=0
+    while [ "$size" -gt "$off" ] && [ "$tries" -lt 8 ]; do
+        start=$((off + 1))
+        tail -c +"$start" "$log_file" 2>/dev/null | head -c "$CHUNK_BYTES" > "$CHUNK_FILE" || break
+        n=$(wc -c < "$CHUNK_FILE" 2>/dev/null || echo 0)
+        [ "$n" -gt 0 ] || break
+        if ! wget -q -T 5 -t 1 -O /dev/null --post-file="$CHUNK_FILE" "$LOGS_URL" 2>/dev/null; then
+            break
+        fi
+        off=$((off + n))
+        echo "$off" > "$OFF_FILE"
+        tries=$((tries + 1))
+        size=$(wc -c < "$log_file" 2>/dev/null || echo 0)
+        case "$size" in ''|*[!0-9]*) break ;; esac
+    done
+    rm -f "$CHUNK_FILE"
+}
+
+if [ "${1:-once}" = "loop" ]; then
+    iter=0
+    while [ ! -f "$STOP_FILE" ] && [ "$iter" -lt 1200 ]; do
+        ship_once || true
+        sleep 5
+        iter=$((iter + 1))
+    done
+else
+    ship_once || true
+fi
+XPXE_SHIP
+chmod +x /tmp/xpxe-log-ship.sh
+if [ ! -f /tmp/xpxe-log.pid ]; then
+    sh /tmp/xpxe-log-ship.sh loop </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+    echo "$!" > /tmp/xpxe-log.pid
+fi
 wget -q -O /tmp/xpxe-disk-select.sh {{ disk_url | sh_quote }}
 chmod +x /tmp/xpxe-disk-select.sh
 out="$(mktemp)"
@@ -9,7 +67,7 @@ if ! sh /tmp/xpxe-disk-select.sh >"$out" 2>/tmp/xpxe-disk-err; then
   wget -q -O /dev/null --post-data {{ fail_prefix | sh_quote }}"$inv $err" {{ fail_url | sh_quote }} || true
   exit 1
 fi
-disk="$(sed -n 's/^DISK=//p' "$out" | head -n1)"
+disk="$(sed -n 's/^SELECTED=//p' "$out" | head -n1)"
 if [ -z "$disk" ] || [ ! -b "$disk" ]; then
   wget -q -O /dev/null --post-data {{ fail_prefix | sh_quote }}"missing-disk:$disk" {{ fail_url | sh_quote }} || true
   exit 1
@@ -75,3 +133,6 @@ else:
 with open("/autoinstall.yaml", "w", encoding="utf-8") as fh:
     yaml.safe_dump(data, fh, sort_keys=False)
 XPXE_PY
+wget -q -O /dev/null --post-data {{ stage_prefix | sh_quote }}"$disk" {{ stage_url | sh_quote }} || true{% if pre_partition %}
+{{ pre_partition }}
+{% endif %}

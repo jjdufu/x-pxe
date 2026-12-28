@@ -114,6 +114,57 @@ async fn bootnet_observations(
     )))
 }
 
+/// 删除观测记录请求体（指定 `ids`、`macs` 或 `scope=all` 其一）。
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteObservationsBody {
+    /// 指定要删除的记录 ID 列表。
+    #[serde(default)]
+    ids: Option<Vec<i64>>,
+    /// 指定要删除的 MAC 列表。
+    #[serde(default)]
+    macs: Option<Vec<xpxe_domain::MacAddr>>,
+    /// 批量清理范围：`all`。
+    #[serde(default)]
+    scope: Option<String>,
+}
+
+/// `DELETE /bootnet/observations`：按 ID、按 MAC 或清空全部历史观测记录。
+///
+/// # Errors
+///
+/// 角色不足、请求参数无效或数据库写入失败时返回错误。
+async fn bootnet_observations_delete(
+    State(app): State<Arc<App>>,
+    principal: Principal,
+    Json(body): Json<DeleteObservationsBody>,
+) -> Outcome<Json<Value>> {
+    principal.require(xpxe_store::Role::Operator)?;
+    let deleted = match (body.ids, body.macs, body.scope.as_deref()) {
+        (Some(ids), None, None) if !ids.is_empty() => app.store.observations().remove_ids(&ids)?,
+        (None, Some(macs), None) if !macs.is_empty() => {
+            app.store.observations().remove_macs(&macs)?
+        }
+        (None, None, Some("all")) => app.store.observations().clear()?,
+        _ => {
+            return Err(Failure::bad_request(
+                "BAD_BODY",
+                "请指定非空 ids、macs 或 scope=all",
+            ));
+        }
+    };
+    if deleted > 0 {
+        app.push("bootnet.observations", json!({ "deleted": deleted }));
+    }
+    app.log_op(
+        &principal.actor(),
+        "bootnet.observations.delete",
+        "bootnet",
+        "ok",
+    );
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
 /// `GET /bootnet/leases`：返回当前地址池汇总与租约列表。
 ///
 /// # Errors
@@ -135,6 +186,52 @@ async fn bootnet_leases(
         "pool": pool,
         "leases": leases,
     })))
+}
+
+/// 删除租约请求体（指定 `ips` 或 `scope` 其一）。
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteLeasesBody {
+    /// 指定要删除的 IP 列表。
+    #[serde(default)]
+    ips: Option<Vec<std::net::Ipv4Addr>>,
+    /// 批量清理范围：`expired` 或 `all`。
+    #[serde(default)]
+    scope: Option<String>,
+}
+
+/// `DELETE /bootnet/leases`：按选中 IP 或范围（`expired` / `all`）清除持久化租约，并通知 `bootnet` 重载。
+///
+/// # Errors
+///
+/// 角色不足、请求参数无效或数据库写入失败时返回错误。
+async fn bootnet_leases_delete(
+    State(app): State<Arc<App>>,
+    principal: Principal,
+    Json(body): Json<DeleteLeasesBody>,
+) -> Outcome<Json<Value>> {
+    principal.require(xpxe_store::Role::Operator)?;
+    let deleted = match (body.ips, body.scope.as_deref()) {
+        (Some(ips), None) if !ips.is_empty() => app.store.leases().remove_many(&ips)?,
+        (None, Some("expired")) => app.store.leases().remove_expired(app.now())?,
+        (None, Some("all")) => app.store.leases().clear()?,
+        _ => {
+            return Err(Failure::bad_request(
+                "BAD_BODY",
+                "请指定非空 ips 或 scope（expired / all）",
+            ));
+        }
+    };
+    if deleted > 0 {
+        {
+            let mut volatile = app.volatile();
+            volatile.leases_rev = volatile.leases_rev.saturating_add(1);
+        }
+        app.bump_directives();
+        app.push("bootnet.leases", json!({ "updated": true }));
+    }
+    app.log_op(&principal.actor(), "bootnet.leases.delete", "bootnet", "ok");
+    Ok(Json(json!({ "deleted": deleted })))
 }
 
 /// `GET /system/info`：只读展示静态配置。
@@ -242,6 +339,7 @@ fn nodes_api() -> Router<Arc<App>> {
         .route("/nodes/{id}/spec", get(nodeops::spec))
         .route("/nodes/{id}/timeline", get(nodeops::timeline))
         .route("/nodes/{id}/sessions/{sid}", get(nodeops::session))
+        .route("/nodes/{id}/logs", get(nodeops::logs))
         .route("/nodes/{id}/events", get(nodes::events))
         .route("/nodes/{id}/arm", post(arm::arm))
         .route("/nodes/{id}/rearm", post(arm::rearm))
@@ -271,10 +369,12 @@ fn api() -> Router<Arc<App>> {
         .route("/users/{id}", patch(views::patch_user))
         .merge(nodes_api())
         .route("/configs/{kind}", get(configs::list).post(configs::create))
-        .route("/configs/{kind}/{id}", get(configs::get).put(configs::save))
+        .route(
+            "/configs/{kind}/{id}",
+            get(configs::get).put(configs::save).delete(configs::delete),
+        )
         .route("/configs/{kind}/{id}/versions", get(configs::versions))
         .route("/configs/{kind}/{id}/rollback", post(configs::rollback))
-        .route("/configs/{kind}/{id}/archive", post(configs::archive))
         .route("/configs/{kind}/{id}/diff", get(preview::diff))
         .route("/configs/{kind}/preview", post(preview::preview))
         .route("/configs/{kind}/validate", post(preview::validate))
@@ -294,8 +394,14 @@ fn api() -> Router<Arc<App>> {
         .route("/assets/{id}/verify", post(assets::verify))
         .merge(manual_api())
         .route("/bootnet/status", get(bootnet_status))
-        .route("/bootnet/observations", get(bootnet_observations))
-        .route("/bootnet/leases", get(bootnet_leases))
+        .route(
+            "/bootnet/observations",
+            get(bootnet_observations).delete(bootnet_observations_delete),
+        )
+        .route(
+            "/bootnet/leases",
+            get(bootnet_leases).delete(bootnet_leases_delete),
+        )
         .route("/bootnet/scan", post(bootnet_scan))
         .route("/bootnet/acknowledge", post(bootnet_acknowledge))
         .route("/bootnet/snippets", get(preview::snippets))

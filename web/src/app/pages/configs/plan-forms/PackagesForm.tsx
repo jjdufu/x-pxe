@@ -1,7 +1,7 @@
 // packages 专有表单：扁平可编辑软件包清单 + 跨发行版快捷包集一键追加 + 安装选项。
 import { Button } from "../../../../components/ui/button";
 import type { InitModules } from "../../../../lib/types";
-import { LinesInput } from "../inputs";
+import { TagInput } from "../inputs";
 import { PACKAGE_GROUP_LABELS } from "../plan-labels";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
 
@@ -69,10 +69,11 @@ export function PackagesForm({
               </Button>
             ))}
           </div>
-          <LinesInput
-            label="待安装包（每行一个）"
+          <TagInput
+            label="待安装包"
             path="/modules/packages/settings/items"
             mono
+            placeholder="vim"
             value={items}
             onChange={(value) => {
               onChange({ ...settings, items: value });

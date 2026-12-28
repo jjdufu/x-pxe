@@ -2,10 +2,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../../../components/ui/button";
-import { NumberField, RadioCards } from "../../../../components/ui/controls";
+import { NumberField } from "../../../../components/ui/controls";
 import { Field, Input } from "../../../../components/ui/field";
 import { Select } from "../../../../components/ui/select";
-import { Tabs } from "../../../../components/ui/tabs";
+import { Segmented, Tabs } from "../../../../components/ui/tabs";
 import { TextInput } from "../inputs";
 import { enumLabel } from "../plan-labels";
 import { PlanSectionCard, SettingList, SettingRow } from "./PlanSection";
@@ -71,6 +71,7 @@ export function sysctlPresetParams(preset: "deb13_init_scripts" | "web_server" |
     watch: {
       fanotify_max_queued_events: 65_536,
       inotify_max_user_watches: 524_288,
+      inotify_max_user_instances: null,
     },
     security: {
       accept_redirects: false,
@@ -81,9 +82,9 @@ export function sysctlPresetParams(preset: "deb13_init_scripts" | "web_server" |
 }
 
 const PRESET_OPTIONS = [
-  { value: "deb13_init_scripts", title: enumLabel("deb13_init_scripts"), sub: "开启转发 · 关闭 IPv6 · 高并发" },
-  { value: "web_server", title: enumLabel("web_server"), sub: "不转发 · 保留 IPv6 · 高并发" },
-  { value: "minimal", title: enumLabel("minimal"), sub: "接近发行版默认，仅扩连接表与监控" },
+  { value: "deb13_init_scripts", label: enumLabel("deb13_init_scripts") },
+  { value: "web_server", label: enumLabel("web_server") },
+  { value: "minimal", label: enumLabel("minimal") },
 ] as const;
 
 const CONGESTION_OPTIONS = [
@@ -569,6 +570,18 @@ export function SysctlForm({
                 setSub("watch", watch, { inotify_max_user_watches: value });
               }}
             />
+            <div data-path="/modules/sysctl/settings/params/watch/inotify_max_user_instances">
+              <NumberField
+                label="inotify 实例上限"
+                hint="0 表示不写入"
+                min={0}
+                max={2_147_483_647}
+                value={asNum(watch.inotify_max_user_instances, 0)}
+                onChange={(value) => {
+                  setSub("watch", watch, { inotify_max_user_instances: value === 0 ? null : value });
+                }}
+              />
+            </div>
           </div>
 
           <div className="plan-section-sep page-stack">
@@ -674,12 +687,11 @@ export function SysctlForm({
 
   return (
     <div className="page-stack">
-      <PlanSectionCard title="调优预设与落盘" description="选择预设后立即填充下方全部内核参数，可再逐项微调">
+      <PlanSectionCard title="调优预设与落盘">
         <div className="page-stack">
           <div data-path="/modules/sysctl/settings/preset">
-            <RadioCards
+            <Segmented
               label="调优预设"
-              columns={3}
               value={preset}
               options={PRESET_OPTIONS}
               onChange={(next) => {

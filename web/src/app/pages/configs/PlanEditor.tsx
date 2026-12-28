@@ -15,7 +15,9 @@ import { useConfigHead, useInitModules } from "../../data";
 import { ExportConfigDialog, ImportConfigDialog } from "./ConfigTransferDialogs";
 import { AptSourcesForm } from "./plan-forms/AptSourcesForm";
 import { CustomSnippetForm } from "./plan-forms/CustomSnippetForm";
+import { DockerForm } from "./plan-forms/DockerForm";
 import { PackagesForm } from "./plan-forms/PackagesForm";
+import { PlanProxyDialog, readPlanProxy } from "./plan-forms/PlanProxyDialog";
 import { SettingList, SettingRow } from "./plan-forms/PlanSection";
 import { ServicesForm } from "./plan-forms/ServicesForm";
 import { SshdForm } from "./plan-forms/SshdForm";
@@ -24,7 +26,7 @@ import { SysctlForm } from "./plan-forms/SysctlForm";
 import { TimeSyncForm } from "./plan-forms/TimeSyncForm";
 import { UsersKeysForm } from "./plan-forms/UsersKeysForm";
 import { SchemaForm } from "./SchemaForm";
-import { DiffContent, getPath, IssuesAlert, issueMap, SaveBar, setPath, StaleBanner, useDraft, usePreview, type Doc } from "./shared";
+import { getPath, IssuesAlert, issueMap, SaveBar, setPath, StaleBanner, useDraft, usePreview, type Doc } from "./shared";
 
 interface ModuleGroupDef {
   id: string;
@@ -33,39 +35,12 @@ interface ModuleGroupDef {
 }
 
 const MODULE_GROUPS: readonly ModuleGroupDef[] = [
-  { id: "base", label: "基础与软件", ids: ["apt_sources", "packages"] },
+  { id: "base", label: "基础与软件", ids: ["apt_sources", "packages", "docker"] },
   { id: "identity", label: "账户与区域", ids: ["users_keys", "timezone", "time_sync", "locale"] },
-  { id: "access", label: "访问与安全", ids: ["systemd_manager", "ssh_generator_fix", "sshd", "sudoers"] },
+  { id: "access", label: "访问与安全", ids: ["systemd_manager", "ssh_generator_fix", "sshd", "sudoers", "fail2ban"] },
   { id: "ops", label: "运维与环境", ids: ["shell_profile", "vimrc", "services", "motd"] },
-  { id: "kernel", label: "内核与收尾", ids: ["sysctl", "limits", "history_audit", "fstrim", "custom_snippet", "cleanup"] },
+  { id: "kernel", label: "内核与收尾", ids: ["sysctl", "limits", "history_audit", "auditd", "fstrim", "custom_snippet", "cleanup"] },
 ];
-
-const MODULE_DESCRIPTIONS: Record<string, string> = {
-  apt_sources: "清理光盘源、恢复网络源并在无源时写入兜底配置。",
-  packages: "编辑扁平软件包清单，或从常用包集一键追加。",
-  users_keys: "配置 root 公钥与受管运维账号、Shell 及口令策略。",
-  timezone: "设置系统时区与硬件时钟 UTC 策略。",
-  time_sync: "选择 systemd-timesyncd 或 chrony 并配置上游 NTP 源。",
-  locale: "设置系统语言环境与 Locale 生成清单。",
-  systemd_manager: "限制系统服务默认启动与停止超时上限。",
-  ssh_generator_fix: "屏蔽 ssh-generator 与 socket 单元避免日志刷屏。",
-  sshd: "管理 sshd drop-in 认证安全、端口转发与会话保活。",
-  sudoers: "管理 sudoers 默认策略、免密命令别名与日志轮转。",
-  shell_profile: "配置 Shell 别名、PATH 追加与登录 ssh-agent。",
-  vimrc: "为指定用户写入预置 ~/.vimrc 配置模板。",
-  services: "并行编排需禁用、启用与屏蔽的 systemd 单元。",
-  motd: "清空默认登录横幅并配置自定义磁盘状态头部。",
-  sysctl: "套用内核调优预设并按分组配置网络、缓冲与内存参数。",
-  limits: "设置打开文件数、进程数上限与 Core 转储限制。",
-  history_audit: "集中留存 Shell 命令历史并记录来源 IP。",
-  fstrim: "启用 SSD 定时 TRIM 维护计时器。",
-  custom_snippet: "以 root 身份执行自定义 Shell 片段。",
-  cleanup: "装机收尾清理缓存、历史日志与临时目录。",
-};
-
-function groupLabelOf(moduleId: string): string {
-  return MODULE_GROUPS.find((group) => group.ids.includes(moduleId))?.label ?? "其他";
-}
 
 function slotOf(doc: Doc, info: InitModuleInfo): Required<ModuleSlot> {
   const own = getPath(doc, ["modules", info.id]) as ModuleSlot | undefined;
@@ -86,9 +61,10 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
   const [policyOpen, setPolicyOpen] = useState(false);
   const [tab, setTab] = useState("module");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [proxyOpen, setProxyOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const live = usePreview("init_plan", draft.doc === null ? null : { document: draft.doc, base: { object_id: id, version: draft.base } });
+  const live = usePreview("init_plan", draft.doc === null ? null : { document: draft.doc });
   const issues = live.result?.fields ?? [];
   const errors = issueMap(issues);
   const info = catalog.modules.find((item) => item.id === selected) ?? catalog.modules[0];
@@ -122,15 +98,37 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
     return out;
   })();
 
-  const renderModuleSettings = (moduleId: string, slot: Required<ModuleSlot>) => {
+  const renderModuleSettings = (moduleId: string, slot: Required<ModuleSlot>, proxyUrl: string | null) => {
     const onSettingsChange = (value: unknown) => {
       update(["modules", moduleId, "settings"], value);
     };
+    const openProxy = () => {
+      setProxyOpen(true);
+    };
     if (moduleId === "apt_sources") {
-      return <AptSourcesForm settings={slot.settings} errors={errors} onChange={onSettingsChange} />;
+      return (
+        <AptSourcesForm
+          settings={slot.settings}
+          errors={errors}
+          proxyUrl={proxyUrl}
+          onOpenProxy={openProxy}
+          onChange={onSettingsChange}
+        />
+      );
     }
     if (moduleId === "packages") {
       return <PackagesForm settings={slot.settings} catalog={catalog} errors={errors} onChange={onSettingsChange} />;
+    }
+    if (moduleId === "docker") {
+      return (
+        <DockerForm
+          settings={slot.settings}
+          errors={errors}
+          proxyUrl={proxyUrl}
+          onOpenProxy={openProxy}
+          onChange={onSettingsChange}
+        />
+      );
     }
     if (moduleId === "users_keys") {
       return <UsersKeysForm settings={slot.settings} errors={errors} onChange={onSettingsChange} />;
@@ -172,7 +170,6 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
         const effectiveTimeout = currentSlot.timeout_s ?? info.default_timeout_s;
         const timeoutSuffix = currentSlot.timeout_s === null ? "（默认）" : "（自定义）";
         const policySummary = `超时 ${String(effectiveTimeout)} 秒${timeoutSuffix} · ${currentSlot.continue_on_error ? "失败后继续" : "失败时中止"}`;
-        const desc = MODULE_DESCRIPTIONS[info.id];
         const activeGroup = groupedModules.find((group) => group.items.some((item) => item.id === info.id)) ?? groupedModules[0];
         const visiblePills =
           activeGroup === undefined
@@ -197,13 +194,16 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
           nextBtn?.click();
         };
 
+        const planProxy = readPlanProxy(doc);
+        const proxyUrl = planProxy.url === "" ? null : planProxy.url;
+        const hasProxyError = issues.some((issue) => issue.path.startsWith("/proxy"));
+
         return (
           <div className="page-stack">
             <SaveBar
               kind="init_plan"
               objectId={id}
               draft={draft}
-              diffPreview={live.result}
               valid={(live.result?.modules ?? []).length > 0}
               meta={
                 <div className="save-bar-meta">
@@ -234,6 +234,18 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                 <div className="inline-actions">
                   <Button
                     variant="outline"
+                    data-testid="plan-proxy-btn"
+                    onClick={() => {
+                      setProxyOpen(true);
+                    }}
+                  >
+                    {(hasProxyError || proxyUrl !== null) && (
+                      <span className={cx("status-dot", hasProxyError ? "is-danger" : "is-success")} aria-hidden="true" />
+                    )}
+                    网络代理
+                  </Button>
+                  <Button
+                    variant="outline"
                     onClick={() => {
                       setImportOpen(true);
                     }}
@@ -259,105 +271,106 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                   </Button>
                 </div>
               }
+              footer={
+                <div className="plan-stage-card" data-testid="plan-stage-nav">
+                  <div className="plan-stage-bar">
+                    <div className="stage-tabs" role="group" aria-label="系统优化阶段" onKeyDown={onStageKeyDown}>
+                      {groupedModules.map((group) => {
+                        const groupActive = group.id === activeGroup?.id;
+                        const groupEnabled = group.items.filter((item) => slotOf(doc, item).enabled).length;
+                        const groupError = group.items.some((item) => hasError(item.id));
+                        return (
+                          <button
+                            key={group.id}
+                            type="button"
+                            className={cx("stage-tab", groupActive && "is-active")}
+                            aria-pressed={groupActive}
+                            data-stage={group.id}
+                            onClick={() => {
+                              const target =
+                                navFilter === "enabled"
+                                  ? (group.items.find((item) => slotOf(doc, item).enabled) ?? group.items[0])
+                                  : group.items[0];
+                              if (target !== undefined) setSelected(target.id);
+                            }}
+                          >
+                            <span>{group.label}</span>
+                            <span className="stage-tab-count tabular">
+                              {groupEnabled}/{group.items.length}
+                            </span>
+                            {groupError && <span className="status-dot is-danger" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="plan-stage-filter" role="group" aria-label="筛选模块">
+                      <button
+                        type="button"
+                        className={cx("plan-nav-filter-btn", navFilter === "all" && "is-active")}
+                        aria-pressed={navFilter === "all"}
+                        onClick={() => {
+                          setNavFilter("all");
+                        }}
+                      >
+                        全部 <span className="tabular">{catalog.modules.length}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={cx("plan-nav-filter-btn", navFilter === "enabled" && "is-active")}
+                        aria-pressed={navFilter === "enabled"}
+                        onClick={() => {
+                          setNavFilter("enabled");
+                        }}
+                      >
+                        已启用 <span className="tabular">{enabledCount}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <nav className="module-list plan-module-pills" aria-label="模块">
+                    {visiblePills.map((item) => {
+                      const slot = slotOf(doc, item);
+                      const active = item.id === info.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={cx("module-pick", active && "is-active", !slot.enabled && "is-disabled")}
+                          aria-current={active}
+                          data-enabled={slot.enabled ? "true" : "false"}
+                          onClick={() => {
+                            setSelected(item.id);
+                          }}
+                        >
+                          <span className="nav-num tabular">{item.order}</span>
+                          <span>{item.title}</span>
+                          <span className={cx("status-dot", hasError(item.id) ? "is-danger" : slot.enabled ? "is-success" : "is-muted")} aria-hidden="true" />
+                          <span className="sr-only">{slot.enabled ? "（启用）" : "（关闭）"}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
+              }
             />
             <StaleBanner show={draft.stale && draft.dirty} onReload={draft.reload} />
             <IssuesAlert
               issues={issues}
               title="跨模块检查"
               onSelectPath={(path) => {
+                if (path.startsWith("/proxy")) {
+                  setProxyOpen(true);
+                  return;
+                }
                 const match = path.match(/^\/modules\/([^/]+)/u);
                 if (match?.[1] !== undefined) setSelected(match[1]);
               }}
             />
 
-            <div className="ui-card plan-stage-card" data-testid="plan-stage-nav">
-              <div className="plan-stage-bar">
-                <div className="stage-tabs" role="group" aria-label="系统优化阶段" onKeyDown={onStageKeyDown}>
-                  {groupedModules.map((group) => {
-                    const groupActive = group.id === activeGroup?.id;
-                    const groupEnabled = group.items.filter((item) => slotOf(doc, item).enabled).length;
-                    const groupError = group.items.some((item) => hasError(item.id));
-                    return (
-                      <button
-                        key={group.id}
-                        type="button"
-                        className={cx("stage-tab", groupActive && "is-active")}
-                        aria-pressed={groupActive}
-                        data-stage={group.id}
-                        onClick={() => {
-                          const target =
-                            navFilter === "enabled"
-                              ? (group.items.find((item) => slotOf(doc, item).enabled) ?? group.items[0])
-                              : group.items[0];
-                          if (target !== undefined) setSelected(target.id);
-                        }}
-                      >
-                        <span>{group.label}</span>
-                        <span className="stage-tab-count tabular">
-                          {groupEnabled}/{group.items.length}
-                        </span>
-                        {groupError && <span className="status-dot is-danger" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="plan-stage-filter" role="group" aria-label="筛选模块">
-                  <button
-                    type="button"
-                    className={cx("plan-nav-filter-btn", navFilter === "all" && "is-active")}
-                    aria-pressed={navFilter === "all"}
-                    onClick={() => {
-                      setNavFilter("all");
-                    }}
-                  >
-                    全部 <span className="tabular">{catalog.modules.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={cx("plan-nav-filter-btn", navFilter === "enabled" && "is-active")}
-                    aria-pressed={navFilter === "enabled"}
-                    onClick={() => {
-                      setNavFilter("enabled");
-                    }}
-                  >
-                    已启用 <span className="tabular">{enabledCount}</span>
-                  </button>
-                </div>
-              </div>
-              <nav className="module-list plan-module-pills" aria-label="模块">
-                {visiblePills.map((item) => {
-                  const slot = slotOf(doc, item);
-                  const active = item.id === info.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={cx("module-pick", active && "is-active", !slot.enabled && "is-disabled")}
-                      aria-current={active}
-                      data-enabled={slot.enabled ? "true" : "false"}
-                      onClick={() => {
-                        setSelected(item.id);
-                      }}
-                    >
-                      <span className="nav-num tabular">{item.order}</span>
-                      <span>{item.title}</span>
-                      <span className={cx("status-dot", hasError(item.id) ? "is-danger" : slot.enabled ? "is-success" : "is-muted")} aria-hidden="true" />
-                      <span className="sr-only">{slot.enabled ? "（启用）" : "（关闭）"}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
             <div className="page-stack" data-testid="module-form">
-              <div className="ui-card plan-module-head">
+              <div className="ui-card plan-module-head plan-module-head-compact">
                 <div className="module-detail-head">
                   <div className="plan-module-title-row">
-                    <span className="plan-order-badge mono tabular" aria-hidden="true">
-                      {String(info.order).padStart(2, "0")}
-                    </span>
                     <h3 className="h3">{info.title}</h3>
-                    <span className="plan-group-chip">{groupLabelOf(info.id)}</span>
                   </div>
                   <div className="module-detail-toggle">
                     <Switch
@@ -375,17 +388,16 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                     />
                   </div>
                 </div>
-                {desc !== undefined && <p className="plan-module-desc muted-text">{desc}</p>}
               </div>
 
               {info.id === "custom_snippet" && (
-                <Alert tone="warn" title="自定义片段">
+                <Alert tone="warn" title="root 权限执行">
                   片段以 root 执行，请确认内容可信。
                 </Alert>
               )}
 
               <fieldset className={cx("page-stack", "module-form-body", !currentSlot.enabled && "is-disabled")} disabled={!currentSlot.enabled}>
-                {renderModuleSettings(info.id, currentSlot)}
+                {renderModuleSettings(info.id, currentSlot, proxyUrl)}
 
                 <section className="ui-card plan-policy-card">
                   <button
@@ -445,7 +457,6 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                   items={[
                     { value: "module", label: "本模块脚本", content: <CodeBlock code={moduleScript} label={`${info.id} 脚本`} defaultWrap /> },
                     { value: "plan", label: "整份计划", content: <CodeBlock code={plan} label="plan.json" defaultWrap /> },
-                    { value: "diff", label: "与头版本差异", content: <DiffContent preview={live.result} /> },
                   ]}
                 />
                 {live.error !== null && (
@@ -455,6 +466,16 @@ function Editor({ id, catalog }: { id: number; catalog: InitModules }) {
                 )}
               </div>
             </Drawer>
+            <PlanProxyDialog
+              open={proxyOpen}
+              onOpenChange={setProxyOpen}
+              url={planProxy.url}
+              noProxy={planProxy.noProxy}
+              errors={errors}
+              onChange={(next) => {
+                update(["proxy"], { url: next.url === "" ? null : next.url, no_proxy: next.noProxy });
+              }}
+            />
             <ExportConfigDialog
               open={exportOpen}
               onOpenChange={setExportOpen}

@@ -21,5 +21,23 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
   sed -i -E 's/^#[[:space:]]*(deb(-src)?[[:space:]]+https?:)/\1/' "$f"
 done
 shopt -u nullglob
+cat > /etc/apt/apt.conf.d/95xpxe-retries << 'XPXE_EOF'
+Acquire::Retries "5";
+Acquire::http::Timeout "60";
+Acquire::https::Timeout "60";
+XPXE_EOF
+chmod 644 /etc/apt/apt.conf.d/95xpxe-retries
 apt-get autoclean -y || true
-apt-get update
+_xpxe_rc=0
+for _attempt in 1 2 3; do
+  if apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60; then
+    _xpxe_rc=0
+    break
+  fi
+  _xpxe_rc=$?
+  if [ "$_attempt" -eq 3 ]; then
+    exit "$_xpxe_rc"
+  fi
+  echo "apt-get update 失败（exit=${_xpxe_rc}），$((_attempt * 5))s 后重试..." >&2
+  sleep $((_attempt * 5))
+done

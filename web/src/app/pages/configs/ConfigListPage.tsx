@@ -183,17 +183,17 @@ export function ConfigListPage(spec: ListSpec) {
   const columns: Column<Row>[] =
     spec.kind === "profile"
       ? [
-          { id: "name", header: "名称", cell: (row) => <span className="config-name" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
+          { id: "name", header: "名称", cell: (row) => <span className="config-name truncate-cell-sm" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
           { id: "system", header: "系统", cell: (row) => <span className="mono">{row.system}</span>, width: "164px" },
-          { id: "summary", header: "镜像源", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
+          { id: "summary", header: "镜像源", className: "col-grow", cell: (row) => <span className="mono truncate-cell" title={row.summary}>{row.summary}</span> },
           { id: "detail", header: "分区方案", cell: (row) => row.detail, width: "108px" },
           { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
           { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
           { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },
         ]
       : [
-          { id: "name", header: "名称", cell: (row) => <span className="config-name" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
-          { id: "summary", header: "模块", cell: (row) => <span className="tabular">{row.summary}</span> },
+          { id: "name", header: "名称", cell: (row) => <span className="config-name truncate-cell-sm" title={row.name}>{row.name}</span>, sortValue: (row) => row.name },
+          { id: "summary", header: "模块", className: "col-grow", cell: (row) => <span className="tabular truncate-cell" title={row.summary}>{row.summary}</span> },
           { id: "refs", header: "引用节点", cell: (row) => row.refs, sortValue: (row) => row.refs, data: true, width: "88px" },
           { id: "author", header: "更新人", cell: (row) => row.author, width: "90px" },
           { id: "updated", header: "更新时间", cell: (row) => fmtTime(row.updated), sortValue: (row) => row.updated ?? 0, data: true, width: "168px" },

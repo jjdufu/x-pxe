@@ -717,3 +717,61 @@ fn apt_sources_proxy_rendering() -> TestResult {
     )?;
     Ok(())
 }
+
+/// 验证 `apt_sources`、`packages`、`docker` 具备 APT 超时、重试与退避加固且语法有效。
+///
+/// # Errors
+///
+/// 渲染内容或 bash 语法不符时返回错误。
+#[test]
+fn apt_and_packages_retry_hardening() -> TestResult {
+    let mut plan = TargetPlan::load_preset("debian-13-ops")?;
+    plan.modules.docker.enabled = Flag::ON;
+    let rendered = render(&plan)?;
+
+    let find = |id: ModuleId| -> TestResult<String> {
+        rendered
+            .modules
+            .iter()
+            .find(|module| module.id == id)
+            .map(|module| module.script.clone())
+            .ok_or_else(|| format!("缺少模块 {}", id.as_str()).into())
+    };
+
+    let apt_sh = find(ModuleId::AptSources)?;
+    bash_syntax("apt-retry-hardened", &apt_sh)?;
+    ensure(
+        apt_sh.contains("/etc/apt/apt.conf.d/95xpxe-retries")
+            && apt_sh.contains("Acquire::Retries \"5\";")
+            && apt_sh.contains("Acquire::http::Timeout \"60\";")
+            && apt_sh.contains("Acquire::https::Timeout \"60\";"),
+        "写入全局 APT 重试与超时配置",
+    )?;
+    ensure(
+        apt_sh.contains("Acquire::http::Pipeline-Depth \"0\";")
+            && apt_sh.contains("Acquire::https::Pipeline-Depth \"0\";"),
+        "debian-13-ops 默认禁用 HTTP/HTTPS 流水线",
+    )?;
+    ensure(
+        apt_sh.contains("for _attempt in 1 2 3;"),
+        "apt-get update 具备退避重试",
+    )?;
+
+    let pkg_sh = find(ModuleId::Packages)?;
+    bash_syntax("packages-retry-hardened", &pkg_sh)?;
+    ensure(
+        pkg_sh.contains(
+            "-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60",
+        ) && pkg_sh.contains("for _attempt in 1 2 3;"),
+        "packages 显式带重试超时参数并退避重试",
+    )?;
+
+    let docker_sh = find(ModuleId::Docker)?;
+    bash_syntax("docker-retry-hardened", &docker_sh)?;
+    ensure(
+        docker_sh.contains("_xpxe_apt_retry()")
+            && docker_sh.contains("--connect-timeout 20 --max-time 60"),
+        "docker 模块具备 APT 退避重试与 curl 超时",
+    )?;
+    Ok(())
+}

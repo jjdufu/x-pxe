@@ -133,7 +133,7 @@ export function formatLogTail(payload: unknown): string | null {
 
 export function formatEventTitle(event: EventDetail): string {
   const rec = payloadRecord(event.payload);
-  let base = EVENT_LABELS[event.kind] ?? event.kind;
+  let base = event.kind === "rearm" && rec.retry === true ? "失败重试" : (EVENT_LABELS[event.kind] ?? event.kind);
   if (event.kind === "installer.stage") {
     const stage = asString(rec.stage);
     const disk = asString(rec.disk);

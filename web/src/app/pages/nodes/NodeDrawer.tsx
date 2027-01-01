@@ -12,7 +12,7 @@ import { api } from "../../../lib/api";
 import { fmtBytes, fmtTime, stateLabel } from "../../../lib/format";
 import type { EventDetail, NodeLogChunk, NodeRow, SessionDetail } from "../../../lib/types";
 import { useAction, useBmcs, useRole, useTimeline } from "../../data";
-import { Countdown, StateBadge } from "./common";
+import { canRetry, Countdown, StateBadge } from "./common";
 import { drainNodeLogs, formatEventTitle, formatLogTail, parseInstallProgress, type InstallProgressView, type LogBuffer } from "./node-drawer-progress";
 import { BMC_PROFILES, BmcFormDialog, draftOf, fieldErrors, SpecFields, specOf, type SpecDraft } from "./NodeDialogs";
 
@@ -47,12 +47,16 @@ function OverviewTab({
   node,
   progress,
   onOpenLogs,
+  onRetry,
 }: {
   node: NodeRow;
   progress: InstallProgressView | null;
   onOpenLogs: () => void;
+  onRetry?: () => void;
 }) {
   const index = FLOW.indexOf(node.state);
+  const role = useRole();
+  const showRetry = role.canOperate && canRetry(node) && onRetry !== undefined;
   return (
     <div className="page-stack">
       <Steps labels={FLOW_LABELS} current={node.state === "ready" ? FLOW.length : Math.max(index, 0)} label="装机进度" />
@@ -67,9 +71,16 @@ function OverviewTab({
           tone="danger"
           title={progress.label}
           action={
-            <Button size="sm" variant="outline" onClick={onOpenLogs}>
-              查看日志
-            </Button>
+            <div className="inline-actions">
+              {showRetry && (
+                <Button size="sm" variant="primary" onClick={onRetry}>
+                  重试
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={onOpenLogs}>
+                查看日志
+              </Button>
+            </div>
           }
         >
           {progress.failureReason ?? "详情见日志。"}
@@ -435,7 +446,15 @@ function SessionTab({ node, sessionId }: { node: NodeRow; sessionId: string | nu
   );
 }
 
-export function NodeDrawer({ node, onClose }: { node: NodeRow | undefined; onClose: () => void }) {
+export function NodeDrawer({
+  node,
+  onClose,
+  onRetry,
+}: {
+  node: NodeRow | undefined;
+  onClose: () => void;
+  onRetry?: (node: NodeRow) => void;
+}) {
   const [tab, setTab] = useState("overview");
   const timeline = useTimeline(node?.id ?? null);
   const events = useMemo(() => timeline.data ?? [], [timeline.data]);
@@ -473,6 +492,13 @@ export function NodeDrawer({ node, onClose }: { node: NodeRow | undefined; onClo
                   onOpenLogs={() => {
                     setTab("log");
                   }}
+                  {...(onRetry !== undefined
+                    ? {
+                        onRetry: () => {
+                          onRetry(node);
+                        },
+                      }
+                    : {})}
                 />
               ),
             },

@@ -564,7 +564,19 @@ function NetbootAssets({ tabs }: { tabs: ReactNode }) {
                 filter={{ label: "种类", options: KINDS.map((item) => ({ value: item.kind, label: item.title })), match: (row, value) => row.kind === value }}
                 columns={[
                   { id: "kind", header: "种类", width: "148px", cell: (row) => kindLabel(row.kind), sortValue: (row) => kindLabel(row.kind) },
-                  { id: "label", header: "标签", cell: (row) => cleanAssetLabel(row) },
+                  {
+                    id: "label",
+                    header: "标签",
+                    className: "col-grow",
+                    cell: (row) => {
+                      const label = cleanAssetLabel(row);
+                      return (
+                        <span className="truncate-cell" title={label}>
+                          {label}
+                        </span>
+                      );
+                    },
+                  },
                   { id: "sha", header: "SHA-256", width: "152px", cell: (row) => <Sha value={row.sha256} />, data: true },
                   { id: "size", header: "大小", width: "96px", cell: (row) => fmtBytes(assetDisplaySize(row)), sortValue: (row) => assetDisplaySize(row), data: true },
                   { id: "source", header: "来源", width: "92px", cell: (row) => SOURCE_LABEL[row.source] ?? row.source },

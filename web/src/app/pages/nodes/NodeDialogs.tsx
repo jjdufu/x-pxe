@@ -584,10 +584,11 @@ export function ImportDialog({ open, onOpenChange, known, onPick }: { open: bool
   );
 }
 
-export type Pending = { kind: "arm" | "disarm" | "rearm" | "deploy" | "eject" | "reset" | "delete"; nodes: NodeRow[] } | null;
+export type Pending = { kind: "arm" | "retry" | "disarm" | "rearm" | "deploy" | "eject" | "reset" | "delete"; nodes: NodeRow[] } | null;
 
 const TITLES: Record<NonNullable<Pending>["kind"], string> = {
   arm: "开始装机",
+  retry: "失败重试",
   disarm: "取消装机",
   rearm: "重装系统",
   deploy: "Redfish 部署",
@@ -598,6 +599,7 @@ const TITLES: Record<NonNullable<Pending>["kind"], string> = {
 
 const CONFIRM_LABELS: Record<NonNullable<Pending>["kind"], string> = {
   arm: "开始装机",
+  retry: "重试",
   disarm: "取消装机",
   rearm: "重装系统",
   deploy: "部署",
@@ -608,6 +610,7 @@ const CONFIRM_LABELS: Record<NonNullable<Pending>["kind"], string> = {
 
 const PATHS: Record<Exclude<NonNullable<Pending>["kind"], "delete">, string> = {
   arm: "arm",
+  retry: "retry",
   disarm: "disarm",
   rearm: "rearm",
   deploy: "redfish/deploy",
@@ -615,14 +618,18 @@ const PATHS: Record<Exclude<NonNullable<Pending>["kind"], "delete">, string> = {
   reset: "reset",
 };
 
-/** 危险操作确认：批量时列出受影响主机名；重新装机与删除节点须输入主机名。 */
+function retryKeyOf(node: NodeRow): string {
+  return `retry-${String(node.id)}-${String(node.state_since)}-${node.last_event_id ?? "none"}`.slice(0, 120);
+}
+
+/** 危险操作确认：批量时列出受影响主机名；重装系统须输入主机名。 */
 export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const { perform, busy } = useAction();
   const kind = pending?.kind ?? "arm";
   const nodes = pending?.nodes ?? [];
   const single = nodes.length === 1 ? nodes[0] : undefined;
-  const needsName = kind === "rearm" || kind === "delete";
+  const needsName = kind === "rearm";
   const actionLabel = CONFIRM_LABELS[kind];
   const confirm = async () => {
     for (const node of nodes) {
@@ -634,11 +641,16 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
           run: () => deleteNode(node.id),
         });
       } else {
+        const body = needsName
+          ? { confirmation: typed }
+          : kind === "retry"
+            ? { idempotency_key: retryKeyOf(node) }
+            : {};
         await perform({
           success: `${node.hostname}：${actionLabel}完成`,
           failure: `${node.hostname}：${actionLabel}失败`,
           invalidate: [["nodes"], ["overview"]],
-          run: () => api(`/nodes/${String(node.id)}/${PATHS[kind]}`, { method: "POST", body: needsName ? { confirmation: typed } : {} }),
+          run: () => api(`/nodes/${String(node.id)}/${PATHS[kind]}`, { method: "POST", body }),
         });
       }
     }
@@ -663,6 +675,7 @@ export function ConfirmAction({ pending, onClose }: { pending: Pending; onClose:
         void confirm();
       }}
     >
+      {kind === "retry" && <p className="muted-text">将使用最新配置重新下发装机；重复提交复用当前会话。</p>}
       {kind === "deploy" && <p className="muted-text">将强制重启目标服务器，并从虚拟介质引导安装程序。</p>}
       {kind === "delete" && <p className="muted-text">删除后节点及其历史会话与事件将被移除，不可恢复。</p>}
       {nodes.length > 1 && (

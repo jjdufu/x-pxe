@@ -142,8 +142,24 @@ export function IsoTab({ tabs }: { tabs?: ReactNode }) {
                 rowKey={(row) => row.iso.sha256}
                 searchText={(row) => `${row.iso.label} ${row.iso.volume_id} ${row.iso.sha256} ${row.iso.detected_family}`}
                 columns={[
-                  { id: "label", header: "标签", cell: (row) => row.iso.label },
-                  { id: "volume", header: "卷标", cell: (row) => <span className="mono">{row.iso.volume_id || "—"}</span> },
+                  {
+                    id: "label",
+                    header: "标签",
+                    cell: (row) => (
+                      <span className="truncate-cell truncate-cell-sm" title={row.iso.label}>
+                        {row.iso.label}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "volume",
+                    header: "卷标",
+                    cell: (row) => (
+                      <span className="mono truncate-cell truncate-cell-sm" {...(row.iso.volume_id !== "" ? { title: row.iso.volume_id } : {})}>
+                        {row.iso.volume_id || "—"}
+                      </span>
+                    ),
+                  },
                   { id: "size", header: "大小", cell: (row) => fmtBytes(row.iso.size), sortValue: (row) => row.iso.size, data: true },
                   {
                     id: "sha",
@@ -152,7 +168,7 @@ export function IsoTab({ tabs }: { tabs?: ReactNode }) {
                     cell: (row) => (
                       <span className="row-gap">
                         <span className="mono">{shortSha(row.iso.sha256)}</span>
-                        <CopyButton value={row.iso.sha256} label="复制 SHA-256" />
+                        <CopyButton value={row.iso.sha256} label="复制 SHA-256" compact />
                       </span>
                     ),
                   },
@@ -166,7 +182,19 @@ export function IsoTab({ tabs }: { tabs?: ReactNode }) {
                       </span>
                     ),
                   },
-                  { id: "refs", header: "引用条目", cell: (row) => (row.referenced_by.length === 0 ? "—" : row.referenced_by.join("、")) },
+                  {
+                    id: "refs",
+                    header: "引用条目",
+                    className: "col-grow",
+                    cell: (row) => {
+                      const refs = row.referenced_by.length === 0 ? "—" : row.referenced_by.join("、");
+                      return (
+                        <span className="truncate-cell" {...(row.referenced_by.length > 0 ? { title: refs } : {})}>
+                          {refs}
+                        </span>
+                      );
+                    },
+                  },
                   { id: "at", header: "上传时间", cell: (row) => fmtTime(row.iso.uploaded_at), data: true },
                 ]}
                 rowMenu={() => [{ kind: "item", value: "delete", label: "删除", danger: true, disabled: !admin }]}

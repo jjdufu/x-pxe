@@ -3,9 +3,6 @@
 .table-wrap { position: relative; }
 .ui-table tbody tr.row-clickable { cursor: pointer; }
 .ui-table tbody tr[data-active] td { background: var(--surface-2); }
-.ui-table .col-menu { width: 56px; text-align: right; }
-.ui-table td { overflow-wrap: break-word; word-break: normal; }
-.ui-table td.tabular.mono { white-space: nowrap; }
 
 .page-stack { display: grid; gap: 16px; min-width: 0; }
 .page-stack > * { min-width: 0; }
@@ -769,7 +766,7 @@
 .stat-card:focus-visible { box-shadow: var(--ring); }
 .stat-arrow { margin-left: 8px; }
 .menu-entry > span + span { border-left: 1px solid var(--border); padding-left: 8px; }
-.config-name { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.config-name { color: var(--accent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 [data-theme="dark"] .config-name { color: #99baff; }
 tr:is(:hover, :focus-within) .config-name { text-decoration: underline; }
 .table-toolbar { gap: 16px; }
@@ -803,7 +800,9 @@ tr:is(:hover, :focus-within) .config-name { text-decoration: underline; }
   margin-left: auto;
 }
 .data-table, .table-wrap { min-width: 0; max-width: 100%; }
-.data-table .ui-table .col-menu { white-space: nowrap; }
+.data-table .ui-table .col-menu { width: 1%; white-space: nowrap; }
+.data-table .ui-table th.col-grow { min-width: 160px; }
+.data-table .ui-table td.col-grow { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .data-table .table-wrap[data-overflow-x="true"] .ui-table .col-menu {
   position: sticky;
   right: 0;
@@ -815,13 +814,10 @@ tr:is(:hover, :focus-within) .config-name { text-decoration: underline; }
 .data-table .table-wrap[data-overflow-x="true"] .ui-table tbody tr:hover td.col-menu { background: var(--surface-hover); }
 .data-table .table-wrap[data-overflow-x="true"] .ui-table tbody tr[data-active] td.col-menu { background: var(--surface-2); }
 .data-table .ui-table td:not(.col-menu, .col-check, .table-empty) { min-width: 5em; }
-[data-table="observations"] .ui-table .col-menu,
-[data-table="observations-hosts"] .ui-table .col-menu { width: 156px; }
-[data-table="nodes"] .ui-table .col-menu { width: 132px; }
-[data-table="dhcp-leases"] .ui-table .col-menu { width: 72px; }
-[data-table="observations"] td:nth-child(5) { min-width: 160px; }
 .log-viewer .code-block { max-height: 58vh; overflow: auto; }
-.data-table .ui-table .truncate-cell, .config-name { max-width: min(42vw, 420px); }
+.data-table .ui-table .truncate-cell, .config-name { max-width: min(36vw, 320px); }
+.data-table .ui-table .truncate-cell-sm { max-width: min(24vw, 200px); }
+.data-table .ui-table td.col-grow .truncate-cell { max-width: 100%; }
 .config-name { display: inline-block; }
 @media (max-width: 768px) {
   .field-grid-4, .schema-bool-grid { grid-template-columns: minmax(0, 1fr); }
@@ -841,7 +837,6 @@ tr:is(:hover, :focus-within) .config-name { text-decoration: underline; }
   [data-table="observations"] .table-search,
   [data-table="observations-hosts"] .table-search { width: 100%; }
   .data-table .ui-table { min-width: 680px; }
-  .data-table .ui-table td { overflow-wrap: anywhere; }
   .save-bar { padding: 8px 10px; }
   .document-status { flex-basis: 100%; }
   .document-actions { flex-wrap: wrap-reverse; }

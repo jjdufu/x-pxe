@@ -96,14 +96,17 @@ test("节点跨页全选和筛选后可执行计数", async ({ page, external })
   await page.goto("/nodes");
   await page.getByRole("checkbox", { name: "全选筛选结果（所有页）" }).check();
   await expect(page.getByText("筛选结果中已选 25 行")).toBeVisible();
-  await expect(page.getByRole("button", { name: "批量开始装机 (9)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "批量开始装机 (5)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "批量重试 (4)" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "批量取消装机 (4)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "批量删除 (17)" })).toBeEnabled();
   await page.getByLabel("下一页").click();
   await expect(page.getByRole("checkbox", { name: "选择 25" })).toBeChecked();
   const search = page.getByRole("searchbox");
   await search.fill("fixture-25");
   await expect(page.getByText("筛选结果中已选 1 行")).toBeVisible();
   await expect(page.getByRole("button", { name: "批量取消装机 (0)" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "批量删除 (1)" })).toBeEnabled();
   await search.clear();
   await expect(page.getByText("筛选结果中已选 25 行")).toBeVisible();
   expect(api.writes()).toEqual([]);
@@ -412,5 +415,108 @@ test("改密弹窗区分普通取消与强制改密", async ({ page, external })
   await page.mouse.click(2, 2);
   await expect(dialog).toBeVisible();
   expect(api.writes()).toEqual([]);
+  expect(external).toEqual([]);
+});
+
+test("失败节点支持行快捷重试、抽屉重试并携带稳定幂等键", async ({ page, external }) => {
+  const retryBodies: unknown[] = [];
+  await mockApi(page);
+  await page.route("**/api/v1/nodes/5/timeline", (route) =>
+    route.fulfill({
+      json: [
+        { id: 20, node_id: 5, hostname: "node-05", session_id: "sess-5", event_id: "e5", at: 1795059900, source: "agent", kind: "agent_failed", from_state: "configuring", to_state: "failed", payload: { module: "packages" } },
+      ],
+    }),
+  );
+  await page.route("**/api/v1/nodes/5/logs*", (route) =>
+    route.fulfill({
+      json: { session_id: "sess-5", offset: 0, next_offset: 0, size: 0, truncated: false, text: "" },
+    }),
+  );
+  await page.route("**/api/v1/nodes/5/sessions/sess-5", (route) => route.fulfill({ json: null }));
+  await page.route("**/api/v1/nodes/5/retry", async (route) => {
+    retryBodies.push(route.request().postDataJSON());
+    await route.fulfill({ json: { from: "failed", to: "armed", session_id: "sess-retry-1", expires_at: 1795069999, duplicate: false } });
+  });
+  await page.goto("/nodes");
+
+  const failedRow = page.locator('tr[data-row="5"]');
+  await failedRow.getByRole("button", { name: "重试", exact: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: "失败重试" });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect.poll(() => retryBodies.length).toBe(1);
+
+  await page.getByRole("cell", { name: "node-05" }).click();
+  const drawer = page.getByRole("dialog", { name: "节点详情" });
+  await drawer.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "重试", exact: true }).click();
+  await expect.poll(() => retryBodies.length).toBe(2);
+  expect(retryBodies[0]).toEqual(retryBodies[1]);
+  expect((retryBodies[0] as { idempotency_key?: string }).idempotency_key).toMatch(/^retry-5-/u);
+  expect(external).toEqual([]);
+});
+
+test("删除节点免输入直接确认，支持管理员批量删除，重装系统仍须输入主机名", async ({ page, external }) => {
+  const deleted: string[] = [];
+  await mockApi(page);
+  await page.route("**/api/v1/nodes/*", async (route) => {
+    if (route.request().method() === "DELETE") {
+      deleted.push(new URL(route.request().url()).pathname);
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/nodes");
+
+  // 1. 单节点删除（ready）：直接弹窗确认，无主机名输入框
+  await page.getByRole("button", { name: "操作 4" }).click();
+  await page.getByRole("menuitem", { name: "删除节点" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "删除节点" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  const confirmDelete = dialog.getByRole("button", { name: "删除", exact: true });
+  await expect(confirmDelete).toBeEnabled();
+  await confirmDelete.click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => deleted).toEqual(["/api/v1/nodes/4"]);
+
+  // 2. 管理员批量删除：自动排除 armed，仅删除 idle / ready / failed
+  await page.getByRole("checkbox", { name: "选择 1" }).check();
+  await page.getByRole("checkbox", { name: "选择 2" }).check();
+  await page.getByRole("checkbox", { name: "选择 4" }).check();
+  await page.getByRole("button", { name: "批量删除 (2)" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog).toContainText("node-01");
+  await expect(dialog).toContainText("node-04");
+  await expect(dialog).not.toContainText("node-02");
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => deleted).toEqual(["/api/v1/nodes/4", "/api/v1/nodes/1", "/api/v1/nodes/4"]);
+
+  // 3. 重装系统（rearm）仍须输入主机名确认
+  await page.getByRole("button", { name: "操作 4" }).click();
+  await page.getByRole("menuitem", { name: "重装系统" }).click();
+  const rearm = page.getByRole("alertdialog", { name: "重装系统" });
+  await expect(rearm).toBeVisible();
+  const confirmRearm = rearm.getByRole("button", { name: "重装系统", exact: true });
+  await expect(confirmRearm).toBeDisabled();
+  await rearm.getByRole("textbox").fill("node-04");
+  await expect(confirmRearm).toBeEnabled();
+  await rearm.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(rearm).toBeHidden();
+
+  // 4. 操作员无批量删除按钮且行菜单删除禁用
+  await page.route("**/api/v1/me", (route) => route.fulfill({ json: { user: { id: 2, username: "op", role: "operator" }, role: "operator" } }));
+  await page.goto("/nodes");
+  await page.getByRole("checkbox", { name: "选择 1" }).check();
+  await expect(page.getByRole("button", { name: /批量删除/u })).toHaveCount(0);
+  await page.getByRole("button", { name: "操作 4" }).click();
+  await expect(page.getByRole("menuitem", { name: "删除节点" })).toBeDisabled();
+  await page.keyboard.press("Escape");
   expect(external).toEqual([]);
 });

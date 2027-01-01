@@ -6,7 +6,7 @@
         "disable_cdrom": true,
         "uncomment_http": true,
         "autoclean_before_update": true,
-        "disable_http_pipelining": false,
+        "disable_http_pipelining": true,
         "fallback": {
           "type": "official",
           "suite": null,

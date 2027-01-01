@@ -46,7 +46,11 @@ export function Countdown({ deadline }: { deadline: number | null }) {
 }
 
 export function canArm(node: NodeRow): boolean {
-  return node.state === "idle" || node.state === "failed";
+  return node.state === "idle";
+}
+
+export function canRetry(node: NodeRow): boolean {
+  return node.state === "failed";
 }
 
 export function canDisarm(node: NodeRow): boolean {

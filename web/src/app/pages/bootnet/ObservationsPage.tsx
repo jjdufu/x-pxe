@@ -214,13 +214,13 @@ export function ObservationsPage() {
                         }
                       : {})}
                     columns={[
-                      { id: "at", header: "最近活跃", width: "168px", cell: (row) => fmtTime(row.lastAt), sortValue: (row) => row.lastAt, data: true },
-                      { id: "mac", header: "MAC", width: "152px", cell: (row) => row.mac, data: true },
-                      { id: "arch", header: "架构", width: "104px", cell: (row) => row.arch },
+                      { id: "at", header: "最近活跃", width: "164px", cell: (row) => fmtTime(row.lastAt), sortValue: (row) => row.lastAt, data: true },
+                      { id: "mac", header: "MAC", width: "148px", cell: (row) => row.mac, data: true },
+                      { id: "arch", header: "架构", width: "96px", cell: (row) => row.arch },
                       {
                         id: "status",
                         header: "登记状态",
-                        width: "136px",
+                        width: "120px",
                         cell: (row) =>
                           row.node !== null ? (
                             <Badge tone="success">{row.node.hostname}</Badge>
@@ -231,13 +231,14 @@ export function ObservationsPage() {
                       {
                         id: "detail",
                         header: "最近动态",
+                        className: "col-grow",
                         cell: (row) => (
                           <span className="truncate-cell" title={`${formatObsKind(row.lastKind)} · ${row.lastDetail}`}>
                             {formatObsKind(row.lastKind)} · {row.lastDetail}
                           </span>
                         ),
                       },
-                      { id: "count", header: "次数", width: "76px", cell: (row) => String(row.count), sortValue: (row) => row.count, data: true },
+                      { id: "count", header: "次数", width: "68px", cell: (row) => String(row.count), sortValue: (row) => row.count, data: true },
                     ]}
                     rowMenu={(row) => {
                       const primary =
@@ -328,13 +329,14 @@ export function ObservationsPage() {
                       }
                     : {})}
                   columns={[
-                    { id: "at", header: "时间", width: "168px", cell: (row) => fmtTime(row.at), sortValue: (row) => row.at, data: true },
-                    { id: "mac", header: "MAC", width: "152px", cell: (row) => row.mac || "—", data: true },
-                    { id: "arch", header: "架构", width: "104px", cell: (row) => formatObsArch(row.arch) },
-                    { id: "kind", header: "类型", width: "108px", cell: (row) => <Badge>{formatObsKind(row.kind)}</Badge> },
+                    { id: "at", header: "时间", width: "164px", cell: (row) => fmtTime(row.at), sortValue: (row) => row.at, data: true },
+                    { id: "mac", header: "MAC", width: "148px", cell: (row) => row.mac || "—", data: true },
+                    { id: "arch", header: "架构", width: "96px", cell: (row) => formatObsArch(row.arch) },
+                    { id: "kind", header: "类型", width: "104px", cell: (row) => <Badge>{formatObsKind(row.kind)}</Badge> },
                     {
                       id: "detail",
                       header: "说明",
+                      className: "col-grow",
                       cell: (row) => {
                         const summary = formatObsDetail(row.kind, row.detail);
                         return (

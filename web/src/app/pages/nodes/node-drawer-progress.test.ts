@@ -86,6 +86,7 @@ describe("node-drawer-progress", () => {
 
     expect(formatEventTitle(makeEvent(5, "installer.stage", { stage: "partman", disk: "/dev/sda" }))).toBe("开始分区（/dev/sda）");
     expect(formatEventTitle(makeEvent(6, "module.started", { title: "SSH 配置" }))).toBe("执行模块 · SSH 配置");
+    expect(formatEventTitle(makeEvent(7, "rearm", { retry: true }))).toBe("失败重试");
   });
 });
 

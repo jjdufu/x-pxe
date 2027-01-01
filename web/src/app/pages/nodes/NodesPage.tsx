@@ -12,15 +12,17 @@ import { fmtTime, stateLabel } from "../../../lib/format";
 import type { NodeRow } from "../../../lib/types";
 import { AsyncView, EmptyState } from "../../AsyncView";
 import { useConfigs, useNodes, useRole } from "../../data";
-import { ACTIVE_STATES, canArm, canDisarm, Countdown, StateBadge, STATES } from "./common";
+import { ACTIVE_STATES, canArm, canDisarm, canRetry, Countdown, StateBadge, STATES } from "./common";
 import { ConfirmAction, ImportDialog, NewNodeDialog, type Pending } from "./NodeDialogs";
 import { NodeDrawer } from "./NodeDrawer";
 
 const DELETABLE_STATES = new Set(["idle", "ready", "failed"]);
+const canDelete = (node: NodeRow): boolean => DELETABLE_STATES.has(node.state);
 
 function rowMenu(node: NodeRow, role: { canOperate: boolean; isAdmin: boolean }): MenuEntry[] {
   return [
     { kind: "item", value: "arm", label: "开始装机", disabled: !role.canOperate || !canArm(node) },
+    { kind: "item", value: "retry", label: "失败重试", disabled: !role.canOperate || !canRetry(node) },
     { kind: "item", value: "disarm", label: "取消装机", disabled: !role.canOperate || !canDisarm(node) },
     { kind: "divider", value: "arm-end" },
     { kind: "item", value: "eject", label: "弹出介质", disabled: !role.canOperate || node.channel.type !== "redfish" },
@@ -87,15 +89,46 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
   }, [profiles.data, plans.data]);
 
   const columns: Column<NodeRow>[] = [
-    { id: "hostname", header: "主机名", cell: (row) => row.hostname, sortValue: (row) => row.hostname },
-    { id: "mac", header: "MAC", width: "155px", cell: (row) => row.mac, sortValue: (row) => row.mac, data: true },
-    { id: "channel", header: "通道", width: "88px", cell: (row) => <Badge tone="outline">{row.channel.type === "redfish" ? "Redfish" : "LAN"}</Badge> },
-    { id: "firmware", header: "固件", width: "72px", cell: (row) => row.firmware.toUpperCase() },
-    { id: "profile", header: "装机配置", cell: (row) => names.get(`p${String(row.profile_id)}`) ?? `#${String(row.profile_id)}` },
-    { id: "plan", header: "系统优化", cell: (row) => names.get(`i${String(row.init_plan_id)}`) ?? `#${String(row.init_plan_id)}` },
-    { id: "state", header: "状态", width: "88px", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state },
-    { id: "deadline", header: "截止", width: "88px", cell: (row) => <Countdown deadline={row.deadline_at} />, data: true },
-    { id: "since", header: "状态起始", width: "164px", cell: (row) => fmtTime(row.state_since), sortValue: (row) => row.state_since, data: true },
+    {
+      id: "hostname",
+      header: "主机名",
+      cell: (row) => (
+        <span className="truncate-cell truncate-cell-sm" title={row.hostname}>
+          {row.hostname}
+        </span>
+      ),
+      sortValue: (row) => row.hostname,
+    },
+    { id: "mac", header: "MAC", width: "148px", cell: (row) => row.mac, sortValue: (row) => row.mac, data: true },
+    { id: "channel", header: "通道", width: "80px", cell: (row) => <Badge tone="outline">{row.channel.type === "redfish" ? "Redfish" : "LAN"}</Badge> },
+    { id: "firmware", header: "固件", width: "64px", cell: (row) => row.firmware.toUpperCase() },
+    {
+      id: "profile",
+      header: "装机配置",
+      cell: (row) => {
+        const text = names.get(`p${String(row.profile_id)}`) ?? `#${String(row.profile_id)}`;
+        return (
+          <span className="truncate-cell truncate-cell-sm" title={text}>
+            {text}
+          </span>
+        );
+      },
+    },
+    {
+      id: "plan",
+      header: "系统优化",
+      cell: (row) => {
+        const text = names.get(`i${String(row.init_plan_id)}`) ?? `#${String(row.init_plan_id)}`;
+        return (
+          <span className="truncate-cell truncate-cell-sm" title={text}>
+            {text}
+          </span>
+        );
+      },
+    },
+    { id: "state", header: "状态", width: "84px", cell: (row) => <StateBadge state={row.state} />, sortValue: (row) => row.state },
+    { id: "deadline", header: "截止", width: "72px", cell: (row) => <Countdown deadline={row.deadline_at} />, data: true },
+    { id: "since", header: "状态起始", width: "160px", cell: (row) => fmtTime(row.state_since), sortValue: (row) => row.state_since, data: true },
   ];
 
   const onMenu = (row: NodeRow, value: string) => {
@@ -104,7 +137,7 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
       void copyText(row.mac).then((result) => {
         notify(result === "failed" ? "复制失败" : "已复制 MAC", result === "failed" ? "danger" : "success");
       });
-    } else if (["arm", "disarm", "rearm", "deploy", "eject", "reset", "delete"].includes(value)) {
+    } else if (["arm", "retry", "disarm", "rearm", "deploy", "eject", "reset", "delete"].includes(value)) {
       if (value === "delete" && !role.isAdmin) return;
       if (value !== "delete" && !role.canOperate) return;
       setPending({ kind: value as NonNullable<Pending>["kind"], nodes: [row] });
@@ -187,6 +220,19 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                 </Button>
               );
             }
+            if (canRetry(row)) {
+              return (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setPending({ kind: "retry", nodes: [row] });
+                  }}
+                >
+                  重试
+                </Button>
+              );
+            }
             if (canDisarm(row)) {
               return (
                 <Button
@@ -224,6 +270,16 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={selected.filter(canRetry).length === 0}
+                      onClick={() => {
+                        setPending({ kind: "retry", nodes: selected.filter(canRetry) });
+                      }}
+                    >
+                      批量重试 ({selected.filter(canRetry).length})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
                       disabled={selected.filter(canDisarm).length === 0}
                       onClick={() => {
                         setPending({ kind: "disarm", nodes: selected.filter(canDisarm) });
@@ -231,6 +287,18 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
                     >
                       批量取消装机 ({selected.filter(canDisarm).length})
                     </Button>
+                    {role.isAdmin && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={selected.filter(canDelete).length === 0}
+                        onClick={() => {
+                          setPending({ kind: "delete", nodes: selected.filter(canDelete) });
+                        }}
+                      >
+                        批量删除 ({selected.filter(canDelete).length})
+                      </Button>
+                    )}
                   </>
                 ),
                 primaryAction: (
@@ -266,6 +334,9 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
         onClose={() => {
           setOpen(null);
         }}
+        onRetry={(target) => {
+          setPending({ kind: "retry", nodes: [target] });
+        }}
       />
       <ConfirmAction
         pending={shown}
@@ -295,14 +366,14 @@ function NodesTable({ rows }: { rows: NodeRow[] }) {
 
 const LOADING_COLUMNS: Column<NodeRow>[] = [
   { id: "hostname", header: "主机名", cell: () => null },
-  { id: "mac", header: "MAC", width: "155px", cell: () => null },
-  { id: "channel", header: "通道", width: "88px", cell: () => null },
-  { id: "firmware", header: "固件", width: "72px", cell: () => null },
+  { id: "mac", header: "MAC", width: "148px", cell: () => null },
+  { id: "channel", header: "通道", width: "80px", cell: () => null },
+  { id: "firmware", header: "固件", width: "64px", cell: () => null },
   { id: "profile", header: "装机配置", cell: () => null },
   { id: "plan", header: "系统优化", cell: () => null },
-  { id: "state", header: "状态", width: "88px", cell: () => null },
-  { id: "deadline", header: "截止", width: "88px", cell: () => null },
-  { id: "since", header: "状态起始", width: "164px", cell: () => null },
+  { id: "state", header: "状态", width: "84px", cell: () => null },
+  { id: "deadline", header: "截止", width: "72px", cell: () => null },
+  { id: "since", header: "状态起始", width: "160px", cell: () => null },
 ];
 
 export function NodesPage() {

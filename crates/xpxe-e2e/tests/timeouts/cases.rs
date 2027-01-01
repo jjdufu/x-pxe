@@ -180,3 +180,86 @@ fn every_deadline_fires() -> Outcome {
         Ok(())
     })
 }
+
+/// 校验失败重试响应中的 `duplicate` 与 `session_id`。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+fn assert_retry_reply(
+    reply: &serde_json::Value,
+    want_dup: bool,
+    want_session: Option<&str>,
+    label: &str,
+) -> Outcome<String> {
+    ensure_eq(
+        &reply.get("duplicate").and_then(serde_json::Value::as_bool),
+        &Some(want_dup),
+        label,
+    )?;
+    let sid = reply
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if let Some(expected) = want_session {
+        ensure_eq(&sid.as_str(), &expected, label)?;
+    }
+    Ok(sid)
+}
+
+/// 节点失败幂等重试：仅 `failed` 允许，重复提交（无键或同幂等键）复用会话不报 409，非失败态返回 409。
+///
+/// # Errors
+///
+/// 断言失败时返回错误。
+#[test]
+fn failed_node_idempotent_retry() -> Outcome {
+    run(async {
+        let harness = Harness::start(Launch::default()).await?;
+        let (login, ids) = seed::lan(&harness).await?;
+        let spec = seed::lan_spec("e2e-retry", "52:54:00:77:01:e3", "uefi");
+        let node = seed::register(&harness, &login, &spec, ids).await?;
+        let retry_url = format!("/api/v1/nodes/{node}/retry");
+
+        let on_idle = harness
+            .admin("POST", &retry_url, Some(&login), Some(&json!({})))
+            .await?;
+        ensure_eq(&on_idle.status, &409, "idle 节点拒绝失败重试")?;
+
+        let first = arm(&harness, &login, node).await?;
+        accepted(
+            &installer_event(&harness, &first.boot, &first.session, "installer.started").await?,
+            "installer.started",
+        )?;
+        accepted(
+            &installer_event(&harness, &first.boot, &first.session, "installer.failed").await?,
+            "installer.failed",
+        )?;
+        harness.wait_state(&login, node, "failed").await?;
+        seed::heartbeat(&harness).await?;
+
+        let retry_body = json!({ "idempotency_key": "retry-fail-1" });
+        let retried = harness
+            .ok("POST", &retry_url, &login, Some(&retry_body))
+            .await?;
+        ensure_eq(
+            &retried.get("to").and_then(serde_json::Value::as_str),
+            &Some("armed"),
+            "失败重试进入 armed",
+        )?;
+        let sid = assert_retry_reply(&retried, false, None, "首次失败重试")?;
+        ensure(!sid.is_empty() && sid != first.session, "签发了新会话")?;
+
+        let dup_with_key = harness
+            .ok("POST", &retry_url, &login, Some(&retry_body))
+            .await?;
+        let _same_key = assert_retry_reply(&dup_with_key, true, Some(&sid), "同幂等键去重")?;
+
+        let dup_no_key = harness
+            .ok("POST", &retry_url, &login, Some(&json!({})))
+            .await?;
+        let _same_no_key = assert_retry_reply(&dup_no_key, true, Some(&sid), "无键去重")?;
+        Ok(())
+    })
+}

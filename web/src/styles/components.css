@@ -720,6 +720,8 @@ input[type="password"]::-ms-clear {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 /* Checkbox & Radio */
@@ -1151,15 +1153,19 @@ input.ui-checkbox {
 }
 .ui-table th.sortable { cursor: pointer; user-select: none; }
 .ui-table th.sortable:hover { color: var(--text); }
-.ui-table .col-menu { width: 56px; text-align: right; }
+.ui-table .col-menu { width: 1%; white-space: nowrap; text-align: right; }
+.ui-table .col-menu .inline-actions { flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
 .ui-table .col-menu .icon-btn,
 .ui-table .col-menu .ui-btn-icon { width: 26px; height: 26px; }
 .ui-table td {
   padding: 6px 10px;
   line-height: 18px;
   border-bottom: 1px solid var(--border-hairline);
+  white-space: nowrap;
   transition: background-color 0.12s ease;
 }
+.ui-table td.table-empty { white-space: normal; }
+.ui-table td .row-gap { flex-wrap: nowrap; }
 .ui-table tbody tr:last-child td { border-bottom: none; }
 .ui-table tbody tr:hover td { background: var(--row-hover); }
 .table-footer {

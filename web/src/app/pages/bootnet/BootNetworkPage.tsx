@@ -527,7 +527,16 @@ function LeasesCard({ showEmpty }: { showEmpty: boolean }) {
             columns={[
               { id: "ip", header: "IP", cell: (row) => row.ip, data: true },
               { id: "mac", header: "MAC", cell: (row) => row.mac, data: true },
-              { id: "hostname", header: "主机名", cell: (row) => row.hostname ?? "—" },
+              {
+                id: "hostname",
+                header: "主机名",
+                className: "col-grow",
+                cell: (row) => (
+                  <span className="truncate-cell" {...(row.hostname !== null && row.hostname !== "" ? { title: row.hostname } : {})}>
+                    {row.hostname ?? "—"}
+                  </span>
+                ),
+              },
               {
                 id: "state",
                 header: "状态",

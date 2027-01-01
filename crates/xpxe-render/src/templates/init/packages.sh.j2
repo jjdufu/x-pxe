@@ -1,10 +1,26 @@
 export DEBIAN_FRONTEND=noninteractive
 {% if packages %}
-apt-get install -y{% if not recommends %} --no-install-recommends{% endif %} \
+_xpxe_pkgs=(
 {% for name in packages %}
-  {{ name | sh_quote }}{% if not loop.last %} \{% endif %}
-
+  {{ name | sh_quote }}
 {% endfor %}
+)
+_xpxe_rc=0
+for _attempt in 1 2 3; do
+  if apt-get install -y{% if not recommends %} --no-install-recommends{% endif %} \
+    -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 \
+    "${_xpxe_pkgs[@]}"; then
+    _xpxe_rc=0
+    break
+  fi
+  _xpxe_rc=$?
+  if [ "$_attempt" -eq 3 ]; then
+    exit "$_xpxe_rc"
+  fi
+  echo "apt-get install 失败（exit=${_xpxe_rc}），$((_attempt * 5))s 后重试..." >&2
+  sleep $((_attempt * 5))
+  apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 || true
+done
 {% else %}
 echo "没有需要安装的软件包"
 {% endif %}

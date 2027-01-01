@@ -607,6 +607,72 @@ for (const viewport of VIEWPORTS) {
 
       expect(external).toHaveLength(0);
     });
+
+    test("表格操作列与短字段单行不换行（观测与节点）", async ({ page, external }) => {
+      await mockApi(page);
+      const longUrl = "http://192.168.26.9:8080/p/6LNabcdef1234567890/boot.ipxe";
+      await page.route("**/api/v1/bootnet/observations", (route) =>
+        route.fulfill({
+          json: [
+            { id: 1, at: 1795060000, mac: "52:54:00:00:00:01", arch: "x64-uefi", user_class: "", kind: "dhcp_reply", detail: `ack · 192.168.26.206 -> ${longUrl}` },
+            { id: 2, at: 1795059990, mac: "52:54:00:aa:bb:cc", arch: "x64-uefi", user_class: "", kind: "unknown_mac", detail: `discover · 192.168.26.207 -> ${longUrl}` },
+          ],
+        }),
+      );
+
+      for (const tab of ["hosts", "events"] as const) {
+        await page.goto("/observations");
+        if (tab === "events") await page.getByRole("tab", { name: "事件流水" }).click();
+        await expect(page.locator("tbody tr")).toHaveCount(2);
+        const obsMetrics = await page.evaluate(() => {
+          const wrap = document.querySelector<HTMLElement>(".table-wrap");
+          const rows = Array.from(document.querySelectorAll<HTMLTableRowElement>(".ui-table tbody tr"));
+          const maxCellHeight = Math.max(
+            ...rows.flatMap((row) => Array.from(row.querySelectorAll<HTMLElement>("td")).map((td) => td.getBoundingClientRect().height)),
+          );
+          const actionButtonsSameRow = rows.every((row) => {
+            const buttons = Array.from(row.querySelectorAll<HTMLElement>("td.col-menu button"));
+            if (buttons.length < 2) return true;
+            const first = buttons[0];
+            if (first === undefined) return true;
+            const baseMid = first.getBoundingClientRect().top + first.getBoundingClientRect().height / 2;
+            return buttons.every((btn) => Math.abs(btn.getBoundingClientRect().top + btn.getBoundingClientRect().height / 2 - baseMid) <= 2);
+          });
+          const growWidth = document.querySelector<HTMLElement>(".ui-table tbody td.col-grow")?.getBoundingClientRect().width ?? 0;
+          return {
+            overflowDelta: wrap === null ? 0 : wrap.scrollWidth - wrap.clientWidth,
+            maxCellHeight,
+            actionButtonsSameRow,
+            growWidth,
+          };
+        });
+        expect(obsMetrics.maxCellHeight, `observations(${tab}) 单元格发生换行`).toBeLessThanOrEqual(42);
+        expect(obsMetrics.actionButtonsSameRow, `observations(${tab}) 操作按钮未同行`).toBe(true);
+        expect(obsMetrics.growWidth, `observations(${tab}) 弹性列被压扁`).toBeGreaterThanOrEqual(160);
+        expect(obsMetrics.overflowDelta, `observations(${tab}) 桌面出现横向溢出`).toBeLessThanOrEqual(1);
+      }
+
+      await page.goto("/nodes");
+      await expect(page.locator("tbody tr").first()).toBeVisible();
+      const nodeMetrics = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll<HTMLTableRowElement>(".ui-table tbody tr"));
+        const maxCellHeight = Math.max(
+          ...rows.flatMap((row) => Array.from(row.querySelectorAll<HTMLElement>("td")).map((td) => td.getBoundingClientRect().height)),
+        );
+        const actionButtonsSameRow = rows.every((row) => {
+          const buttons = Array.from(row.querySelectorAll<HTMLElement>("td.col-menu button"));
+          if (buttons.length < 2) return true;
+          const first = buttons[0];
+          if (first === undefined) return true;
+          const baseMid = first.getBoundingClientRect().top + first.getBoundingClientRect().height / 2;
+          return buttons.every((btn) => Math.abs(btn.getBoundingClientRect().top + btn.getBoundingClientRect().height / 2 - baseMid) <= 2);
+        });
+        return { maxCellHeight, actionButtonsSameRow };
+      });
+      expect(nodeMetrics.maxCellHeight).toBeLessThanOrEqual(42);
+      expect(nodeMetrics.actionButtonsSameRow).toBe(true);
+      expect(external).toHaveLength(0);
+    });
   });
 }
 

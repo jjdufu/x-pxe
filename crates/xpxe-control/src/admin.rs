@@ -343,6 +343,7 @@ fn nodes_api() -> Router<Arc<App>> {
         .route("/nodes/{id}/events", get(nodes::events))
         .route("/nodes/{id}/arm", post(arm::arm))
         .route("/nodes/{id}/rearm", post(arm::rearm))
+        .route("/nodes/{id}/retry", post(arm::retry))
         .route("/nodes/{id}/disarm", post(nodes::disarm))
         .route("/nodes/{id}/reset", post(nodes::reset))
         .route("/nodes/{id}/redfish/deploy", post(bmc::deploy))

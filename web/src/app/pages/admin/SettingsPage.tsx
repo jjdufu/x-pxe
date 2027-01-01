@@ -51,6 +51,7 @@ function Sessions() {
             {
               id: "ua",
               header: "客户端",
+              className: "col-grow",
               cell: (row) => (
                 <span className="truncate-cell" title={row.user_agent}>
                   {formatUserAgent(row.user_agent)}
@@ -116,7 +117,16 @@ function Tokens() {
                 rowKey={(row) => String(row.id)}
                 searchText={(row) => `${row.name} ${row.prefix ?? ""} ${row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join(" ")} ${row.scopes.join(" ")}`}
                 columns={[
-                  { id: "name", header: "名称", cell: (row) => row.name },
+                  {
+                    id: "name",
+                    header: "名称",
+                    className: "col-grow",
+                    cell: (row) => (
+                      <span className="truncate-cell" title={row.name}>
+                        {row.name}
+                      </span>
+                    ),
+                  },
                   { id: "prefix", header: "前缀", width: "160px", cell: (row) => row.prefix ?? "—", data: true },
                   { id: "scopes", header: "作用域", width: "150px", cell: (row) => row.scopes.map((scope) => SCOPE_LABEL[scope] ?? scope).join("、") },
                   { id: "expires", header: "过期时间", width: "176px", cell: (row) => fmtTime(row.expires_at), sortValue: (row) => row.expires_at, data: true },
@@ -245,7 +255,17 @@ function Users() {
             primaryAction={createButton}
             searchText={(row) => row.username}
             columns={[
-              { id: "name", header: "用户名", cell: (row) => row.username, sortValue: (row) => row.username },
+              {
+                id: "name",
+                header: "用户名",
+                className: "col-grow",
+                cell: (row) => (
+                  <span className="truncate-cell" title={row.username}>
+                    {row.username}
+                  </span>
+                ),
+                sortValue: (row) => row.username,
+              },
               { id: "role", header: "角色", width: "110px", cell: (row) => ROLES.find((item) => item.value === row.role)?.label ?? row.role },
               { id: "state", header: "状态", width: "96px", cell: (row) => (row.disabled ? <Badge tone="danger">已禁用</Badge> : row.must_change_password ? <Badge tone="warn">待改密</Badge> : <Badge tone="success">正常</Badge>) },
               { id: "created", header: "创建时间", width: "168px", cell: (row) => fmtTime(row.created_at), sortValue: (row) => row.created_at, data: true },
